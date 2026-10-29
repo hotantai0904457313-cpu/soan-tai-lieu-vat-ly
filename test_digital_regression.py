@@ -39,6 +39,7 @@ SCAN_FILES = {
     "8612013141174ec391af017ca38c9559", "89ce138647bf4760ad426f26034cda15",
     "ad51cbaf92b946f1812c95a9a0e0a122", "dd94bfd864da44aaae85d2ca73e0b7cb",
     "dfafed1c23fe453daeefd2849870c3a5",
+    "4f2b96954dac46018677ad02daaeecc6",  # nhập 21/10/2026: ảnh phủ 100%, chữ chỉ là watermark TaiLieuOnThi
 }
 # File digital 4 trang, 0 trang phức tạp → đi ODL thuần, không gọi AI, tất định
 DIGITAL_E2E = f"{ORIG}/24794017ca6a48cb9804e1e3aec703f9.pdf"

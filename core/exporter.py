@@ -297,6 +297,21 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
             for q in section.questions:
                 q_block = []
 
+                # Câu ghép: đoạn dữ liệu chung in MỘT lần, ngay trước câu đầu nhóm
+                if (q.shared_context or q.shared_images) and q.group_id:
+                    if q.shared_context:
+                        story.extend(_math_paragraph(q.shared_context, style_q_math,
+                                                     tmp_dir, fontsize=12))
+                    for img in q.shared_images or []:
+                        img_path = _raster_path(os.path.join(IMG_DIR, img.filename), tmp_dir)
+                        if img_path:
+                            try:
+                                story.append(RLImage(img_path, kind='proportional',
+                                                     width=min(10*cm, CONTENT_W * 0.7),
+                                                     height=8*cm))
+                            except Exception:
+                                pass
+
                 # Câu hỏi — LUÔN qua _math_paragraph: LaTeX có thể xuất hiện cả
                 # khi không có dấu $ (AI/file gốc viết \frac, \sqrt trần)
                 q_prefix = f'<b>Câu {q.number}.</b> '
@@ -547,6 +562,14 @@ def _correct_subs(q) -> set:
     for m in re.finditer(r'\b([a-d])\)\s*\**\s*(Đúng|đúng|Sai|sai)', sol):
         if m.group(2).lower().startswith('đ'):
             res.add(m.group(1))
+    # Thầy ghi tay ở bảng xuất Azota: 'ĐSĐ?' (? = theo lời giải AI) — thắng lời giải AI
+    manual = re.sub(r'[\s,;/|\-]', '', getattr(q, 'correct_answer', '') or '')
+    if re.fullmatch(r'[ĐđDdSs?]{4}', manual):
+        for letter, c in zip('abcd', manual):
+            if c in 'ĐđDd':
+                res.add(letter)
+            elif c in 'Ss':
+                res.discard(letter)
     return res
 
 
@@ -565,7 +588,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
     import shutil
     from core.latex_normalize import (normalize_latex, unicode_to_latex,
                                   to_mau_standard, strip_accents_in_math,
-                                  unwrap_pseudo_math)
+                                  unwrap_pseudo_math, prepare_word_math)
     from core.importer import split_options_from_text
 
     if settings is None:
@@ -671,10 +694,8 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
         # thức (AIOMT không chuyển được chữ có dấu, unwrap còn gỡ luôn $) rồi chuẩn
         # hoá theo mẫu — chuẩn hoá chạy theo từng dòng nên phải tách dòng trước,
         # nếu không "h = 20\nA. 2 s" thành "$h = 20\\text{A}$. 2 s" (A = Ampe).
-        text = unwrap_pseudo_math(unicode_to_latex(text or ''))
-        if split_answers:
-            text = _format_exam_text(text)   # tách đáp án A/B/C/D, Câu/Bài xuống dòng
-        text = to_mau_standard(normalize_latex(strip_accents_in_math(text)))
+        text = prepare_word_math(
+            text, split_fn=_format_exam_text if split_answers else None)
         if not text.strip() and lead_para is None:
             return
         _ans_re = re.compile(r'^\s*\*{0,2}[A-Da-d][.)]')
@@ -807,14 +828,6 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
             q_text, q_options = split_options_from_text(q.text, q.options)
             opt_imgs = _opt_images_for(q, len(q_options))
 
-            p = docx.add_paragraph()
-            p.paragraph_format.space_before = Pt(6)   # tách câu, nội dung trong câu sát nhau
-            r_num = p.add_run(f'Câu {q.number}. ')
-            set_font(r_num, bold=True, size=12)
-            # Đáp án có thể nằm inline trong q.text → truyền correct để gạch chân
-            emit_field(q_text, size=12, lead_para=p,
-                       correct_letter=correct_letter, correct_subs=correct_subs)
-
             # Hình ảnh của câu (.wmf cũ → PNG tạm; không đọc được → bỏ, không ném)
             def add_picture_para(container, img, width_cm, indent_cm=None):
                 p_img = _raster_path(os.path.join(IMG_DIR, img.filename), tmp_dir)
@@ -828,6 +841,22 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
                 except Exception:
                     pass
 
+            # Câu ghép: đoạn dữ liệu chung in MỘT lần, ngay trước câu đầu nhóm
+            if (q.shared_context or q.shared_images) and q.group_id:
+                p_ctx = docx.add_paragraph()
+                p_ctx.paragraph_format.space_before = Pt(6)
+                emit_field(q.shared_context or '', size=12, lead_para=p_ctx)
+                for img in q.shared_images or []:
+                    add_picture_para(docx, img, 8)
+
+            p = docx.add_paragraph()
+            p.paragraph_format.space_before = Pt(6)   # tách câu, nội dung trong câu sát nhau
+            r_num = p.add_run(f'Câu {q.number}. ')
+            set_font(r_num, bold=True, size=12)
+            # Đáp án có thể nằm inline trong q.text → truyền correct để gạch chân
+            emit_field(q_text, size=12, lead_para=p,
+                       correct_letter=correct_letter, correct_subs=correct_subs)
+
             for img in q.images:
                 add_picture_para(docx, img, 8)
 
@@ -835,8 +864,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
             # Đủ 4 phương án đều có hình (4 đồ thị) → LƯỚI 2×2: mỗi ô chữ A/B/C/D + hình;
             # còn lại → hình đặt ngay sau dòng phương án
             def _emit_opt(para, opt):
-                opt_txt = to_mau_standard(normalize_latex(
-                    strip_accents_in_math(unicode_to_latex(opt))))
+                opt_txt = prepare_word_math(opt)
                 if correct_letter and _opt_letter(opt) == correct_letter:
                     write_letter_underline(para, opt_txt, 12)
                 else:

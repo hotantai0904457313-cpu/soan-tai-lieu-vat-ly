@@ -54,6 +54,9 @@ _PY_SCRIPTS = Path(os.path.dirname(os.path.abspath(__file__))).parent / (
     r"..\AppData\Local\Python\pythoncore-3.14-64\Scripts"
     if os.name == "nt" else ""
 )
+# Model Vision: 'auto' = thử lần lượt config.VISION_MODELS, model chết tự chuyển model kế
+from core.model_chain import VISION_AUTO
+
 # Tim Scripts directory tu sys.executable
 import sys as _sys
 _SCRIPTS_DIR = Path(_sys.executable).parent / "Scripts" if os.name == "nt" else Path(_sys.executable).parent
@@ -285,6 +288,18 @@ def _run_pandoc(md_path: Path, out_docx: Path) -> Path:
     except Exception:
         pass
 
+    # Câu ghép: nối câu dẫn vắt dòng ("…trả lời Câu 3 và" / "Câu 4: …" — dòng 2
+    # không được thành "Câu 4" giả khi in đậm) và tách câu dẫn dính đuôi câu
+    # trước xuống đoạn riêng. Phải chạy TRƯỚC _apply_bold_formatting.
+    try:
+        from core.shared_stem import fix_markdown_stems
+        raw = md_path.read_text(encoding="utf-8", errors="replace")
+        fixed = fix_markdown_stems(raw)
+        if fixed != raw:
+            md_path.write_text(fixed, encoding="utf-8")
+    except Exception as e:
+        print(f'[PDF→Word] Lỗi xử lý câu ghép: {e!r}', flush=True)
+
     # Định dạng đề (CHOKEPOINT cho MỌI method odl/gemini/hybrid/marker):
     # tách đáp án A/B/C/D mỗi cái 1 dòng, Câu/Bài/PHẦN xuống dòng, xoá bullet,
     # gỡ $$ bọc nhầm. Idempotent nên ODL đã chạy rồi vẫn an toàn; quan trọng cho
@@ -299,13 +314,25 @@ def _run_pandoc(md_path: Path, out_docx: Path) -> Path:
     # $...$, chuẩn hoá, rồi đưa về chuẩn file mẫu AIOMT (\text{đơn vị}, ^\circ,
     # .10^n — xem to_mau_standard). Áp dụng cho MỌI method.
     try:
-        from core.latex_normalize import (normalize_latex, unicode_to_latex,
-                                          to_mau_standard)
+        # prepare_word_math: chuỗi chung với xuất Word từ editor — gồm cả bọc
+        # LaTeX trần thành cụm và bỏ dấu tiếng Việt trong công thức (trước đây
+        # đường PDF→Word thiếu bước này → AIOMT không dịch được \text{đến}).
+        import re
+        from core.latex_normalize import prepare_word_math
         raw = md_path.read_text(encoding="utf-8", errors="replace")
-        md_path.write_text(to_mau_standard(normalize_latex(unicode_to_latex(raw))),
-                           encoding="utf-8")
-    except Exception:
-        pass
+        md = prepare_word_math(raw)
+        # Pandoc chạy với -tex_math_dollars → nội dung $...$ là Markdown thường,
+        # mà Markdown coi "\%" "\," "\{" là ký tự thoát và NUỐT dấu "\" → Word
+        # nhận "100%" trần (với AIOMT, % là chú thích LaTeX → nuốt phần sau).
+        # Nhân đôi "\" trước dấu câu ASCII trong công thức để Pandoc trả lại "\%".
+        md = re.sub(r'\$[^$\n]+\$',
+                    lambda m: re.sub(r'\\(?=[!-/:-@\[-`{-~])', r'\\\\', m.group(0)),
+                    md)
+        md_path.write_text(md, encoding="utf-8")
+    except Exception as e:
+        # Không chặn xuất Word, nhưng KHÔNG được im lặng: lỗi ở đây = công thức
+        # không qua chuẩn hoá AIOMT (từng nuốt NameError khiến cả bước bị bỏ qua)
+        print(f'[PDF→Word] Lỗi chuẩn hoá công thức: {e!r}', flush=True)
 
     # GIỮ $...$ dạng TEXT literal (không chuyển OMML) để công cụ LaTeX trên Word
     # của thầy tự chuyển. -tex_math_dollars: $ là text; -raw_tex: \vec, \frac... giữ nguyên.
@@ -455,7 +482,7 @@ def _call_ai_fix(prompt_text: str, gemini_api_key: str,
                   niner_url: str = "", niner_key: str = "") -> str:
     """
     Goi AI de sua cong thuc. Uu tien:
-    1. 9Router Gemini CLI (ag/gemini-3.7-flash-low) neu 9Router dang chay
+    1. 9Router (model dau tien con song trong config.VISION_MODELS) neu 9Router dang chay
     2. Gemini API truc tiep neu co key
     Fail-fast: timeout ngan, KHONG retry; gap rate-limit thi ngat mach (skip).
     Tra ve text da sua, hoac '' neu khong sua duoc.
@@ -476,12 +503,19 @@ def _call_ai_fix(prompt_text: str, gemini_api_key: str,
                     timeout=20.0,      # fail nhanh, khong treo
                     max_retries=0,     # KHONG tu retry (tranh backoff lau khi 429)
                 )
+                from core.model_chain import looks_dead, mark_dead, primary
+                _mdl = primary()
                 resp = client.chat.completions.create(
-                    model="ag/gemini-3.7-flash-low",
+                    model=_mdl,
                     messages=[{"role": "user", "content": prompt_text}],
                     temperature=0.1,
                 )
-                return resp.choices[0].message.content.strip()
+                _out = (resp.choices[0].message.content or "").strip()
+                if looks_dead(text=_out):
+                    # Model bi khai tu tra HTTP 200 + cau thong bao → dung coi la ket qua
+                    mark_dead(_mdl, _out)
+                    raise RuntimeError(_out[:160])
+                return _out
         except Exception as e:
             msg = str(e)
             # Rate-limit / het quota -> ngat mach 9Router cho ca tai lieu
@@ -494,7 +528,7 @@ def _call_ai_fix(prompt_text: str, gemini_api_key: str,
         try:
             import google.generativeai as genai
             genai.configure(api_key=gemini_api_key)
-            gm = genai.GenerativeModel("gemini-2.5-flash")
+            gm = genai.GenerativeModel(_GEMINI_DIRECT_MODELS[0])
             resp = gm.generate_content(
                 prompt_text,
                 request_options={"timeout": 30},
@@ -514,7 +548,7 @@ def _fix_formulas_with_gemini(md_path: Path, api_key: str,
                                niner_url: str = "", niner_key: str = "") -> Path:
     """
     Sua cong thuc trong Markdown sau khi ODL convert.
-    Uu tien: 9Router ag/gemini-3.7-flash-low → Gemini API direct fallback.
+    Uu tien: 9Router (config.VISION_MODELS) → Gemini API direct fallback.
     """
     PROMPT = (
         "Bạn là chuyên gia LaTeX và Vật lý THPT Việt Nam.\n"
@@ -1227,9 +1261,12 @@ _BLOCK_REASONS = ('recitation', 'content_filter', 'safety', 'blocklist', 'prohib
 _VISION_MAX_TOKENS = 16000              # nhánh 9Router (bằng core/importer.py)
 _VISION_MAX_OUTPUT_GEMINI = 32768       # nhánh Gemini API trực tiếp
 
-# Đường dự phòng bằng key Gemini trực tiếp của thầy, thử lần lượt.
-# Đã kiểm 01/10/2026: key truy cập được cả 2 model này.
-_GEMINI_DIRECT_MODELS = ("gemini-3.5-flash", "gemini-2.5-flash")
+# Đường dự phòng bằng key Gemini trực tiếp của thầy, thử lần lượt — khai báo ở config.py
+try:
+    from config import GEMINI_DIRECT_MODELS as _GDM
+    _GEMINI_DIRECT_MODELS = tuple(_GDM)
+except Exception:  # chạy lẻ ngoài app
+    _GEMINI_DIRECT_MODELS = ("gemini-3.5-flash", "gemini-2.5-flash")
 
 
 def _resp_text(resp) -> str:
@@ -1252,20 +1289,99 @@ def _resp_text(resp) -> str:
         return ""
 
 
+def _hedged(fn, after: float):
+    """Chạy fn(); quá `after` giây chưa xong → gửi thêm 1 lần y hệt, lấy kết quả về
+    TRƯỚC (lần kia bỏ). Đo 16/10/2026: 1 trang AI trả chậm bất thường 72 s (bình
+    thường ~10 s) kéo cả đề 23 trang từ 57 s lên 98 s. Lỗi trước `after` → ném ngay."""
+    import concurrent.futures as cf
+    ex = cf.ThreadPoolExecutor(max_workers=2)
+    try:
+        f1 = ex.submit(fn)
+        try:
+            return f1.result(timeout=after)
+        except cf.TimeoutError:
+            pass
+        pending = {f1, ex.submit(fn)}
+        last = None
+        while pending:
+            done, pending = cf.wait(pending, return_when=cf.FIRST_COMPLETED)
+            for f in done:
+                try:
+                    return f.result()
+                except Exception as e:  # noqa: BLE001
+                    last = e
+        raise last
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
 def _vision_call(model: str, img_bytes: bytes, prompt: str,
                  niner_url: str = "", niner_key: str = "",
                  gemini_api_key: str = "", max_retries: int = 2) -> str:
+    """Như _vision_call_chain, kèm chống trang trả chậm bất thường (_hedged)."""
+    call = lambda: _vision_call_chain(model, img_bytes, prompt, niner_url, niner_key,  # noqa: E731
+                                      gemini_api_key, max_retries)
+    if VISION_HEDGE_AFTER:
+        return _hedged(call, VISION_HEDGE_AFTER)
+    return call()
+
+
+def _vision_call_chain(model: str, img_bytes: bytes, prompt: str,
+                       niner_url: str = "", niner_key: str = "",
+                       gemini_api_key: str = "", max_retries: int = 2) -> str:
     """
-    Gửi 1 ảnh trang + prompt cho model Vision, trả về text. Tự lùi (backoff) khi 429.
-      - model có '/' (vd ag/gemini-3.7-flash-low) → gọi 9Router (OpenAI-compatible, ảnh base64).
+    Gửi 1 ảnh trang + prompt cho model Vision, trả về text.
+      - model 'auto'/rỗng → thử lần lượt config.VISION_MODELS qua 9Router; model bị
+        khai tử (404 / "no longer available") thì tự chuyển model kế. Mọi model 9Router
+        đều chết + có Gemini key → khóa Gemini trực tiếp.
+      - model có '/' (vd ag/gemini-3-flash) → chỉ gọi đúng model đó qua 9Router.
       - model không '/' (vd gemini-2.5-flash) → gọi Gemini API trực tiếp.
-    Fallback: 9Router lỗi + có Gemini key → thử gemini-2.5-flash trực tiếp.
+    """
+    from core.model_chain import ModelDead, is_auto, is_dead, run_chain, vision_models
+
+    if not is_auto(model) and "/" not in model:
+        return _vision_call_one(model, img_bytes, prompt, niner_url, niner_key,
+                                gemini_api_key, max_retries)
+    try:
+        # Mọi model 9Router đang bị nhớ là hết lượt / chết → đi thẳng khóa Gemini,
+        # khỏi tốn 1 lượt gọi hỏng cho mỗi trang (sách 50 trang = 50 lượt)
+        if gemini_api_key and all(is_dead(m) for m in vision_models(model)):
+            raise ModelDead("mọi model 9Router đang hết lượt / không dùng được")
+        return run_chain(
+            lambda m: _vision_call_one(m, img_bytes, prompt, niner_url, niner_key,
+                                       gemini_api_key, max_retries),
+            preferred=model, passthrough=(VisionBlocked, VisionTruncated))
+    except ModelDead as dead:
+        if not gemini_api_key:
+            raise
+        last = dead
+        for fb_model in _GEMINI_DIRECT_MODELS:
+            try:
+                return _vision_call_one(fb_model, img_bytes, prompt,
+                                        gemini_api_key=gemini_api_key, max_retries=1)
+            except VisionTruncated:
+                raise
+            except Exception as e:
+                last = e
+        raise last
+
+
+def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
+                     niner_url: str = "", niner_key: str = "",
+                     gemini_api_key: str = "", max_retries: int = 2) -> str:
+    """
+    Gọi ĐÚNG 1 model, trả về text. Tự lùi (backoff) khi 429.
+      - model có '/' → 9Router (OpenAI-compatible, ảnh base64).
+      - model không '/' → Gemini API trực tiếp.
+    Fallback: 9Router lỗi (không phải do model chết) + có Gemini key → Gemini trực tiếp.
+    Model bị khai tử → ModelDead (để _vision_call thử model kế trong danh sách).
     Trả rỗng / finish_reason recitation → VisionBlocked ngay (trước đây trả "" im lặng
     → trang mất trắng trong Word; và fallback Gemini trực tiếp cũng bị chặn y hệt).
     """
     import time as _t
     import re as _re
     import base64 as _b64
+    from core.model_chain import ModelDead, looks_dead, looks_exhausted
 
     is_router = "/" in model
     last = None
@@ -1290,6 +1406,9 @@ def _vision_call(model: str, img_bytes: bytes, prompt: str,
                 reason = (getattr(ch, "finish_reason", "") or "").lower()
                 if reason in _BLOCK_REASONS or not text:
                     raise VisionBlocked(f"Gemini bị Google chặn ({reason or 'rỗng'})")
+                if looks_dead(text=text):
+                    # HTTP 200 nhưng nội dung là câu "… is no longer available"
+                    raise ModelDead(text[:160])
                 if reason == "length":
                     # Bị cắt giữa đường: trước đây vẫn coi là hợp lệ → mất nửa
                     # cuối trang mà không ai biết. Mang theo phần đã đọc để
@@ -1317,11 +1436,17 @@ def _vision_call(model: str, img_bytes: bytes, prompt: str,
                 if fr_name == "MAX_TOKENS":
                     raise VisionTruncated(text)
                 return text
-        except VisionBlocked:
+        except (VisionBlocked, ModelDead):
             raise
         except Exception as e:
             last = e
             msg = str(e)
+            if is_router and not isinstance(e, VisionTruncated) and looks_dead(e):
+                raise ModelDead(msg[:200])
+            if is_router and not isinstance(e, VisionTruncated) and looks_exhausted(e):
+                # HẾT LƯỢT ("reset after 2h…") → chờ thử lại vô ích; run_chain đánh dấu
+                # model, thử model kế, hết cả thì _vision_call chuyển khóa Gemini
+                raise
             rate = ('429' in msg or 'RESOURCE_EXHAUSTED' in msg
                     or 'quota' in msg.lower() or 'exhausted' in msg.lower())
             if rate and attempt < max_retries:
@@ -1337,9 +1462,9 @@ def _vision_call(model: str, img_bytes: bytes, prompt: str,
     if is_router and gemini_api_key:
         for fb_model in _GEMINI_DIRECT_MODELS:
             try:
-                return _vision_call(fb_model, img_bytes, prompt,
-                                    gemini_api_key=gemini_api_key,
-                                    max_retries=1)
+                return _vision_call_one(fb_model, img_bytes, prompt,
+                                        gemini_api_key=gemini_api_key,
+                                        max_retries=1)
             except VisionTruncated:
                 raise
             except Exception as e:
@@ -1446,7 +1571,11 @@ def _page_cache_key(pdf_path: Path, model: str) -> str:
     with open(pdf_path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-    for part in (model, _SCAN_PROMPT, _GEMINI_PROMPT, _PAGE_CACHE_VERSION):
+    from core.model_chain import configured, is_auto
+    # 'auto' → khoá theo cả danh sách model: đổi thứ tự/đổi model trong config là
+    # đọc lại, không lấy nhầm trang do model cũ đọc
+    model_part = "auto:" + ",".join(configured()) if is_auto(model) else model
+    for part in (model_part, _SCAN_PROMPT, _GEMINI_PROMPT, _PAGE_CACHE_VERSION):
         h.update((part or "").encode("utf-8"))
     return h.hexdigest()[:20]
 
@@ -1514,6 +1643,13 @@ LARGE_SCAN_PAGES = 80
 SCAN_SEC_PER_PAGE = 10
 SCAN_CHUNK = 50
 
+# Số trang gửi AI Vision CÙNG LÚC (đường lai) — nút thắt thời gian. Đo 16/10/2026 đề
+# 23 trang (18 trang qua AI): 4 luồng 52 s pha đọc AI, 8 luồng 34 s, 0 lỗi 429. Sách
+# scan lớn (> 40 trang scan) giữ ít luồng cho đỡ dính 429 kéo dài.
+VISION_WORKERS = 8
+VISION_WORKERS_BIG_SCAN = 4
+VISION_HEDGE_AFTER = 40     # s — xem _hedged; 0 = tắt
+
 
 def scan_size_check(pdf_path: str, page_range: str | None = None) -> dict:
     """Đếm trang scan trong dải trang sẽ chuyển → {pages, scan_pages, large,
@@ -1540,7 +1676,7 @@ def scan_size_check(pdf_path: str, page_range: str | None = None) -> dict:
 
 
 def _gemini_one_page(img_bytes: bytes, page_w: int, page_h: int, idx: int,
-                     fig_dir: Path, model: str = "ag/gemini-3.7-flash-low",
+                     fig_dir: Path, model: str = VISION_AUTO,
                      niner_url: str = "", niner_key: str = "",
                      gemini_api_key: str = "", scan: bool = False,
                      prompt_extra: str = "", part: int = 0,
@@ -1890,7 +2026,7 @@ def _looks_truncated(md: str) -> bool:
 
 
 def _convert_via_gemini(pdf_path: Path, work_dir: Path, api_key: str,
-                        model: str = "ag/gemini-3.7-flash-low",
+                        model: str = VISION_AUTO,
                         page_range: str | None = None,
                         niner_url: str = "", niner_key: str = "",
                         progress_cb=None) -> tuple:
@@ -1921,6 +2057,7 @@ def _convert_via_gemini(pdf_path: Path, work_dir: Path, api_key: str,
     doc = fitz.open(str(pdf_path))
     n = doc.page_count
     page_indices = _parse_page_range(page_range, n) if page_range else list(range(n))
+    page_indices = _skip_blank_pages(doc, page_indices, _emit)
     detect = detect_text_layer(str(pdf_path), page_indices=page_indices)
     scan_set = set(detect.get("scan_pages") or ())
     doc.close()
@@ -2048,7 +2185,7 @@ def convert_pdf_to_markdown(pdf_path: str, out_md: str | None = None,
                             page_range: str | None = None, progress_cb=None,
                             gemini_api_key: str = "", niner_url: str = "",
                             niner_key: str = "",
-                            model: str = "ag/gemini-3.7-flash-low") -> dict:
+                            model: str = VISION_AUTO) -> dict:
     """
     OCR PDF (kể cả bản scan) bằng Gemini Vision → 1 file Markdown SẠCH cho NotebookLM.
     Mỗi trang 1 request Vision (song song), công thức $...$, hình mô tả bằng chữ,
@@ -2253,6 +2390,27 @@ def _odl_text_only(pdf_path: Path, work_dir: Path, page_range: str,
     return txt
 
 
+def _skip_blank_pages(doc, page_indices: list, emit=None) -> list:
+    """Bỏ TRANG TRẮNG (chỉ có logo chìm / dải chân trang của tác giả, không chữ nội
+    dung): không gửi AI, không chèn ảnh nguyên trang. Trước đây trang như vậy đọc
+    ra rỗng → bị coi là "không đọc được" → chèn nguyên trang logo vào Word."""
+    try:
+        from core.figure_rules import is_blank_page
+    except Exception:
+        return page_indices
+    blank = []
+    for i in page_indices:
+        try:
+            if is_blank_page(doc[i]):
+                blank.append(i)
+        except Exception:
+            continue
+    if blank and emit:
+        emit("detect", "Bỏ qua trang trắng (chỉ có logo/chân trang): "
+                       + ", ".join(str(i + 1) for i in blank))
+    return [i for i in page_indices if i not in blank]
+
+
 def _page_failure_marker(idx: int, reason: str, fig_dir: Path,
                          pdf_path: Path, partial: str = "") -> str:
     """
@@ -2285,7 +2443,7 @@ def _page_failure_marker(idx: int, reason: str, fig_dir: Path,
 def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
                         gemini_api_key: str = "", page_range: str | None = None,
                         niner_url: str = "", niner_key: str = "",
-                        gemini_model: str = "ag/gemini-3.7-flash-low",
+                        gemini_model: str = VISION_AUTO,
                         progress_cb=None) -> tuple:
     """
     LAI theo trang: ODL cho trang chữ (gom cụm liên tiếp → ít lần gọi), Gemini
@@ -2314,6 +2472,7 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
     doc = fitz.open(str(pdf_path))
     n = doc.page_count
     page_indices = _parse_page_range(page_range, n) if page_range else list(range(n))
+    page_indices = _skip_blank_pages(doc, page_indices, _emit)
 
     # Nhận diện trang scan TRƯỚC (chống watermark) rồi mới phân loại phức tạp.
     # Trang scan BẮT BUỘC đi Gemini: ODL không có gì để lấy ở trang không có chữ.
@@ -2481,11 +2640,14 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
             for i in idxs:
                 tasks.append(("C", i, [i]))
 
-    # Sách scan lớn → 3 luồng (đỡ dính 429); đề ngắn giữ 4 luồng cho nhanh
-    n_workers = 3 if len(scan_set) > 40 else 4
+    n_workers = VISION_WORKERS_BIG_SCAN if len(scan_set) > 40 else VISION_WORKERS
     try:
-        with ThreadPoolExecutor(max_workers=n_workers) as ex:
-            futs = [ex.submit(_do_simple, st, ix) if k == "S"
+        # ODL (Java, 1 server → vốn tuần tự) chạy ở luồng RIÊNG: trước đây dải trang
+        # chữ chiếm chỗ của luồng AI trong lúc chờ khoá ODL → AI bớt 1 luồng (đo đề 23
+        # trang: ODL giữ chỗ 16,6 s)
+        with ThreadPoolExecutor(max_workers=n_workers) as ex, \
+                ThreadPoolExecutor(max_workers=1) as ex_odl:
+            futs = [ex_odl.submit(_do_simple, st, ix) if k == "S"
                     else ex.submit(_do_complex, st)
                     for (k, st, ix) in tasks]
             for f in as_completed(futs):

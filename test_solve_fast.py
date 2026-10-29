@@ -1,0 +1,323 @@
+"""
+test_solve_fast.py — Giải bài song song + tự chuyển khóa khi AI hết lượt (16/10/2026).
+Không gọi AI thật: mọi lời gọi được thay bằng hàm giả.
+
+Bảo vệ:
+  - chia đề thành phần đều, số [CÂU n] toàn cục giữ nguyên, nhóm câu ghép không bị tách;
+  - 9Router hết lượt GIỮA CHỪNG → phần đó + mọi phần còn lại sang khóa Gemini, có notice;
+  - câu có hình đi Vision (không nằm trong prompt chữ), Vision hỏng → giải bù bằng chữ;
+  - AI bỏ sót câu → giải bù; model chết trả HTTP 200 + câu thông báo → chuyển đường;
+  - _call_9router báo ngay khi hết lượt (không chờ thử lại);
+  - model_chain: looks_exhausted, cooldown_for, run_chain bỏ model hết lượt;
+  - PDF→Word: mọi model 9Router đang hết lượt → đi thẳng khóa Gemini; _hedged.
+"""
+import os
+import re
+import sys
+import time
+
+APP = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, APP)
+os.chdir(APP)
+if sys.stdout:
+    sys.stdout.reconfigure(encoding='utf-8')
+
+from core.document_model import Document, Section, Question, Image
+from core import ai_solver as A
+from core import model_chain as MC
+
+ok = fail = 0
+
+
+def check(name, cond, extra=''):
+    global ok, fail
+    if cond:
+        ok += 1
+        print('  PASS', name)
+    else:
+        fail += 1
+        print('  FAIL', name, extra)
+
+
+def make_doc(n1=18, n2=4, n3=6, img_q=(), group=None):
+    """Đề 3 phần; img_q = [(phần, số câu)] có hình; group = (phần, [số câu]) câu ghép."""
+    secs = []
+    for si, (typ, n) in enumerate((('trac_nghiem_lua_chon', n1), ('dung_sai', n2),
+                                   ('tra_loi_ngan', n3))):
+        qs = []
+        for k in range(1, n + 1):
+            q = Question(number=k, text=f'Đề P{si + 1} câu {k}',
+                         options=['A. 1', 'B. 2', 'C. 3', 'D. 4'] if si == 0 else [])
+            if (si, k) in img_q:
+                q.images = [Image(filename='x.png')]
+            qs.append(q)
+        secs.append(Section(type=typ, label=f'PHẦN {si + 1}', questions=qs))
+    if group:
+        si, nums = group
+        for k in nums:
+            q = secs[si].questions[k - 1]
+            q.group_id = 'g1'
+        secs[si].questions[nums[0] - 1].shared_context = 'Dữ liệu chung: một vật rơi.'
+    return Document(title='t', sections=secs)
+
+
+def fake_answer(prompt, skip=()):
+    """Trả lời đúng mọi [CÂU n] có trong prompt (trừ skip)."""
+    nums = re.findall(r'^\[CÂU (\d+)\]', prompt, re.M)
+    return '\n'.join(f'[CÂU {n}] Lời giải câu {n}' for n in nums if int(n) not in skip)
+
+
+def run(doc, model='ag/test-model', gkey='AIzaTEST', nkey='sk-test', ckey=''):
+    evs = list(A._solve_events(doc, model, gkey, ckey, nkey, 'http://x/v1'))
+    done = [e for e in evs if e['type'] == 'done']
+    return evs, (done[0]['solutions'] if done else None)
+
+
+# ── giả lập lời gọi AI ─────────────────────────────────────────
+CALLS = []
+
+
+def patch(router=None, gemini=None, vision=None):
+    MC.reset()
+    CALLS.clear()
+
+    def r(prompt, model, key, url='', **k):
+        CALLS.append(('router', model, prompt))
+        return (router or fake_answer)(prompt)
+
+    def g(prompt, model, key):
+        CALLS.append(('gemini', model, prompt))
+        return (gemini or fake_answer)(prompt)
+
+    def v(q, model, nk, nu, gk, scope, ctx, imgs, skip_router=False):
+        CALLS.append(('vision', model, q.text, skip_router))
+        return vision(q) if vision else f'Vision giải {q.text}'
+
+    A._call_9router, A._call_gemini, A._vision_solve_one = r, g, v
+
+
+orig = (A._call_9router, A._call_gemini, A._vision_solve_one)
+try:
+    print('== chia phần')
+    doc = make_doc()
+    ids = [q.id for s in doc.sections for q in s.questions]
+    ch = A._make_chunks(doc, ids, 4)
+    check('28 câu, 4 luồng → 4 phần × 7', [len(c) for c in ch] == [7, 7, 7, 7], [len(c) for c in ch])
+    check('giữ đúng thứ tự, không mất câu', sum(ch, []) == ids)
+    check('1 câu → 1 phần', A._make_chunks(doc, ids[:1], 4) == [ids[:1]])
+    ch10 = A._make_chunks(doc, ids[:10], 4)
+    check('10 câu → 4 phần đều (3,3,2,2)', [len(c) for c in ch10] == [3, 3, 2, 2], [len(c) for c in ch10])
+    big = make_doc(n1=60, n2=0, n3=0)
+    bids = [q.id for s in big.sections for q in s.questions]
+    check('60 câu → 8 phần ≤ 8 câu', len(A._make_chunks(big, bids, 4)) == 8
+          and max(map(len, A._make_chunks(big, bids, 4))) <= 8)
+    gdoc = make_doc(group=(0, [7, 8, 9]))
+    gids = [q.id for s in gdoc.sections for q in s.questions]
+    gch = A._make_chunks(gdoc, gids, 4)
+    gset = {q.id for q in gdoc.sections[0].questions[6:9]}
+    check('nhóm câu ghép 7–9 nằm trọn 1 phần', any(gset <= set(c) for c in gch), [len(c) for c in gch])
+
+    print('== giải song song, số câu toàn cục')
+    patch()
+    doc = make_doc()
+    evs, sols = run(doc)
+    want = {q.id: f'Lời giải câu {i + 1}' for i, q in enumerate(q for s in doc.sections for q in s.questions)}
+    check('28/28 lời giải, đúng câu (số toàn cục)', sols == want)
+    check('4 lượt gọi 9Router', sum(1 for c in CALLS if c[0] == 'router') == 4)
+    parts = [e for e in evs if e['type'] == 'partial']
+    check('gửi từng phần (partial) về giao diện', len(parts) == 4 and parts[-1]['done'] == 28
+          and parts[-1]['total'] == 28)
+    check('câu Phần II số 1 = [CÂU 19]', any('[CÂU 19]\nĐề P2 câu 1' in c[2] for c in CALLS))
+
+    print('== 9Router HẾT LƯỢT giữa chừng → khóa Gemini')
+    n = [0]
+
+    def router_quota(prompt):
+        n[0] += 1
+        if n[0] >= 2:
+            raise RuntimeError('9Router lỗi 503: {"error":{"message":"All accounts unavailable '
+                               '(reset after 2h 30m)"}}')
+        return fake_answer(prompt)
+
+    patch(router=router_quota)
+    evs, sols = run(make_doc())
+    check('vẫn đủ 28/28 lời giải', sols is not None and len(sols) == 28
+          and not any('không giải được' in v for v in sols.values()))
+    check('phần lỗi được giải lại bằng khóa Gemini', sum(1 for c in CALLS if c[0] == 'gemini') >= 3)
+    notes = [e['text'] for e in evs if e['type'] == 'notice']
+    check('báo thầy đã tự chuyển (1 lần)', len(notes) == 1 and 'đã hết lượt' in notes[0] and '{' not in notes[0]
+          and 'khóa Gemini' in notes[0], notes)
+    check('model được nhớ là hết lượt 30 phút (kẹp)', MC.is_dead('ag/test-model')
+          and MC._dead['ag/test-model'][1] == MC.QUOTA_TTL_MAX)
+    # lượt giải SAU: đi thẳng khóa Gemini, không gọi 9Router
+    CALLS.clear()
+    evs, sols = run(make_doc())
+    check('lượt sau đi thẳng khóa Gemini', CALLS and all(c[0] == 'gemini' for c in CALLS)
+          and len(sols) == 28)
+
+    print('== model chết trả HTTP 200 + câu thông báo')
+    patch(router=lambda p: 'Gemini 3.8 Flash is no longer available. Please switch to 3.9.')
+    evs, sols = run(make_doc())
+    check('chuyển khóa Gemini, đủ lời giải', len(sols) == 28 and all('Lời giải' in v for v in sols.values()))
+
+    print('== không có khóa Gemini, 9Router hỏng hết → báo lỗi rõ')
+    patch(router=lambda p: (_ for _ in ()).throw(RuntimeError('Không kết nối được 9Router')))
+    evs, sols = run(make_doc(), gkey='')
+    err = [e for e in evs if e['type'] == 'error']
+    check('event error có lý do', sols is None and err and '9Router' in err[0]['text'], evs[-1])
+
+    print('== model Gemini trực tiếp hết hạn mức → 9Router')
+    patch(gemini=lambda p: (_ for _ in ()).throw(RuntimeError('429 Resource has been exhausted (quota)')))
+    evs, sols = run(make_doc(), model='gemini-3.5-flash')
+    check('chuyển sang 9Router, đủ 28', len(sols) == 28 and any(c[0] == 'router' for c in CALLS))
+
+    print('== câu có hình → Vision; Vision hỏng → giải bù bằng chữ')
+    patch()
+    doc = make_doc(img_q={(0, 3), (2, 2)})
+    evs, sols = run(doc)
+    text_prompts = '\n'.join(c[2] for c in CALLS if c[0] == 'router')
+    check('câu có hình KHÔNG nằm trong prompt chữ', 'Đề P1 câu 3' not in text_prompts
+          and 'Đề P3 câu 2' not in text_prompts)
+    check('2 câu có hình giải bằng Vision', sum(1 for c in CALLS if c[0] == 'vision') == 2
+          and sols[doc.sections[0].questions[2].id] == 'Vision giải Đề P1 câu 3')
+    patch(vision=lambda q: None)
+    doc = make_doc(img_q={(0, 3)})
+    evs, sols = run(doc)
+    check('Vision hỏng → giải bù bằng chữ', sols[doc.sections[0].questions[2].id] == 'Lời giải câu 3')
+
+    print('== AI bỏ sót câu → giải bù')
+    first = [True]
+
+    def drop_some(prompt):
+        if first[0] and '[CÂU 5]' in prompt:
+            first[0] = False
+            return fake_answer(prompt, skip={5, 6})
+        return fake_answer(prompt)
+
+    patch(router=drop_some)
+    evs, sols = run(make_doc())
+    check('đủ 28 sau giải bù', len(sols) == 28 and not any('không giải được' in v for v in sols.values()))
+    check('có thông báo giải bổ sung', any('bổ sung 2 câu' in e.get('text', '') for e in evs))
+
+    print('== Vision bỏ qua 9Router khi đã chuyển khóa')
+    n[0] = 0
+    patch(router=router_quota)
+    doc = make_doc(img_q={(2, 6)})
+    evs, sols = run(doc)
+    v_calls = [c for c in CALLS if c[0] == 'vision']
+    check('có lời giải câu hình', bool(sols.get(doc.sections[2].questions[5].id)))
+finally:
+    A._call_9router, A._call_gemini, A._vision_solve_one = orig
+    MC.reset()
+
+print('== solve_document (không stream) dùng chung lõi')
+patch()
+try:
+    doc = make_doc(n1=2, n2=0, n3=0)
+    sols = A.solve_document(doc, gemini_key='AIza', niner_key='sk', model_theory='ag/m', model_exercise='ag/m')
+    check('trả dict lời giải', sols == {doc.sections[0].questions[0].id: 'Lời giải câu 1',
+                                         doc.sections[0].questions[1].id: 'Lời giải câu 2'}, sols)
+    A._call_9router = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('9Router sập'))
+    sols = A.solve_document(doc, gemini_key='', niner_key='sk', model_theory='ag/m', model_exercise='ag/m')
+    check('lỗi → {"error": …}', 'error' in sols)
+finally:
+    A._call_9router, A._call_gemini, A._vision_solve_one = orig
+    MC.reset()
+
+print('== _call_9router báo NGAY khi hết lượt (không chờ thử lại)')
+import requests
+
+
+class _R:
+    def __init__(self, code, text):
+        self.status_code, self.text = code, text
+
+
+_post = requests.post
+try:
+    requests.post = lambda *a, **k: _R(503, '{"error":"All accounts unavailable (reset after 45m)"}')
+    t = time.time()
+    try:
+        A._call_9router('x', 'ag/m', 'k')
+        raised = False
+    except RuntimeError as e:
+        raised = 'reset after' in str(e)
+    check('ném lỗi có "reset after", < 1 s', raised and time.time() - t < 1, time.time() - t)
+finally:
+    requests.post = _post
+
+print('== model_chain')
+check('looks_exhausted: All accounts unavailable', MC.looks_exhausted('All accounts unavailable'))
+check('looks_exhausted: 429 trơn KHÔNG phải hết lượt', not MC.looks_exhausted('429 Too Many Requests'))
+check('looks_exhausted: lời giải dài có chữ "quota" không tính',
+      not MC.looks_exhausted(text='quota ' * 100))
+check('cooldown_for 2h 30m → kẹp 1800', MC.cooldown_for('x (reset after 2h 30m 5s)') == 1800)
+check('cooldown_for 3m 10s → 190', MC.cooldown_for('reset after 3m 10s') == 190)
+check('cooldown_for 5s → tối thiểu 60', MC.cooldown_for('reset after 5s') == 60)
+check('cooldown_for không có → mặc định', MC.cooldown_for('quota exceeded') == MC.QUOTA_TTL_DEFAULT)
+MC.reset()
+seen = []
+
+
+def _call(m):
+    seen.append(m)
+    if m == 'ag/a':
+        raise RuntimeError('503 All accounts unavailable (reset after 10m)')
+    return 'ok ' + m
+
+
+MC._CONFIGURED = ['ag/a', 'ag/b']
+check('run_chain bỏ model hết lượt, sang model kế', MC.run_chain(_call) == 'ok ag/b')
+check('model hết lượt nhớ 10 phút', MC._dead['ag/a'][1] == 600)
+check('lần sau model hết lượt xếp cuối', MC.vision_models() == ['ag/b', 'ag/a'])
+MC.reset()
+try:
+    MC.run_chain(lambda m: (_ for _ in ()).throw(RuntimeError('quota exhausted')))
+    check('hết lượt cả → ModelDead', False)
+except MC.ModelDead:
+    check('hết lượt cả → ModelDead', True)
+check('404 bọc 503 "reset after" vẫn là CHẾT (10 phút)',
+      MC.looks_dead('503 [404]: NOT_FOUND (reset after 2m)'))
+MC.reset()
+
+print('== PDF→Word: mọi model 9Router hết lượt → thẳng khóa Gemini; _hedged')
+import core.pdf_to_word as P
+MC.reset()
+for m in MC.configured():
+    MC.mark_dead(m, 'test', ttl=600)
+seen = []
+_one = P._vision_call_one
+try:
+    P._vision_call_one = lambda model, *a, **k: seen.append(model) or 'markdown'
+    P.VISION_HEDGE_AFTER = 0
+    out = P._vision_call('auto', b'img', 'p', 'u', 'k', gemini_api_key='AIza')
+    check('không gọi 9Router, gọi model Gemini trực tiếp', out == 'markdown' and seen
+          and all('/' not in m for m in seen), seen)
+finally:
+    P._vision_call_one = _one
+    P.VISION_HEDGE_AFTER = 40
+    MC.reset()
+
+slow = [0]
+
+
+def _slow():
+    slow[0] += 1
+    if slow[0] == 1:
+        time.sleep(3)
+        return 'chậm'
+    return 'nhanh'
+
+
+t = time.time()
+check('_hedged: lần 1 chậm → lấy lần 2', P._hedged(_slow, 0.3) == 'nhanh' and time.time() - t < 2)
+t = time.time()
+check('_hedged: nhanh thì không gửi thêm', P._hedged(lambda: 'x', 5) == 'x' and time.time() - t < 1)
+try:
+    P._hedged(lambda: (_ for _ in ()).throw(ValueError('lỗi ngay')), 5)
+    check('_hedged: lỗi sớm ném ngay', False)
+except ValueError:
+    check('_hedged: lỗi sớm ném ngay', True)
+
+print(f'{ok} PASS, {fail} FAIL')
+sys.exit(1 if fail else 0)

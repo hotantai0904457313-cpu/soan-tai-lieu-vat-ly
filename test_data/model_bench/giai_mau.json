@@ -1,0 +1,38 @@
+{
+  "title": "Đề mẫu kiểm tra model giải bài",
+  "_ghi_chu": "Đáp án biết trước (khoa 'dap_an') để kiem_tra_model.py chấm tự động. Không đổi đề này giữa các lần đo để so được với nhau.",
+  "sections": [
+    {
+      "id": "s1", "type": "trac_nghiem_lua_chon", "label": "PHẦN I. TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN",
+      "questions": [
+        {"id": "q1", "number": 1, "text": "Trong hệ SI, đơn vị của lực là",
+         "options": ["A. jun (J).", "B. niutơn (N).", "C. oát (W).", "D. paxcan (Pa)."],
+         "dap_an": "B"},
+        {"id": "q2", "number": 2, "text": "Một vật dao động điều hòa với biên độ 5 cm và chu kì 2 s. Tốc độ cực đại của vật là",
+         "options": ["A. 5π cm/s.", "B. 10π cm/s.", "C. 2,5π cm/s.", "D. 5 cm/s."],
+         "dap_an": "A"},
+        {"id": "q3", "number": 3, "text": "Một lượng khí lí tưởng có thể tích 2 lít ở áp suất 10⁵ Pa. Nén đẳng nhiệt đến thể tích 0,5 lít thì áp suất của khí là",
+         "options": ["A. 2.10⁵ Pa.", "B. 4.10⁵ Pa.", "C. 0,25.10⁵ Pa.", "D. 10⁶ Pa."],
+         "dap_an": "B"}
+      ]
+    },
+    {
+      "id": "s2", "type": "dung_sai", "label": "PHẦN II. TRẮC NGHIỆM ĐÚNG SAI",
+      "questions": [
+        {"id": "q4", "number": 1, "text": "Một vật khối lượng 2 kg rơi tự do từ độ cao 20 m so với mặt đất, lấy g = 10 m/s², chọn mốc thế năng tại mặt đất.",
+         "sub_items": ["a) Thời gian rơi của vật là 2 s.", "b) Tốc độ của vật khi chạm đất là 20 m/s.",
+                       "c) Thế năng ban đầu của vật là 400 J.", "d) Động năng của vật khi chạm đất là 200 J."],
+         "dap_an": "ĐĐĐS"}
+      ]
+    },
+    {
+      "id": "s3", "type": "tra_loi_ngan", "label": "PHẦN III. TRẢ LỜI NGẮN",
+      "questions": [
+        {"id": "q5", "number": 1, "text": "Một con lắc lò xo gồm lò xo có độ cứng k = 100 N/m và vật nặng khối lượng m = 1 kg. Chu kì dao động của con lắc bằng bao nhiêu giây (làm tròn đến hai chữ số thập phân)?",
+         "dap_an": "0,63"},
+        {"id": "q6", "number": 2, "text": "Đun nóng 2 kg nước từ 20 °C lên 70 °C. Biết nhiệt dung riêng của nước là 4200 J/(kg.K). Nhiệt lượng nước thu vào bằng bao nhiêu kJ?",
+         "dap_an": "420"}
+      ]
+    }
+  ]
+}

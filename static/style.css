@@ -883,3 +883,94 @@ body {
   white-space: nowrap;
 }
 .p2w-dl:hover { background: var(--navy-dark); }
+
+/* ── Câu ghép: 1 đoạn dữ liệu dùng chung cho 2–3 câu liên tiếp ── */
+.shared-block {
+  border: 1px dashed #7c3aed;
+  background: #f5f3ff;
+  border-radius: 8px;
+  padding: 8px 12px 10px;
+  margin: 12px 0 4px;
+}
+.shared-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.shared-title { font-size: 12px; font-weight: 600; color: #5b21b6; }
+.shared-acts { display: flex; gap: 4px; }
+.shared-acts .q-act-btn { width: auto; padding: 0 8px; }
+.shared-text {
+  font-family: var(--font-doc);
+  font-size: 14pt;
+  outline: none;
+  white-space: pre-wrap;
+  min-height: 1.4em;
+  padding: 4px;
+  border-radius: 4px;
+}
+.shared-text:focus { background: #fff; }
+.shared-text:empty::before { content: attr(data-placeholder); color: #9ca3af; font-size: 12pt; }
+.question-card.in-group { border-left: 3px solid #7c3aed; }
+
+/* Thêm/xoá phương án, ý Đúng-Sai, câu — bù phần nhận diện bị rơi */
+.q-opt-del, .q-sub-del {
+  border: none; background: transparent; color: #9ca3af; cursor: pointer;
+  font-size: 12px; padding: 2px 5px; border-radius: 4px; flex-shrink: 0;
+  opacity: 0; transition: opacity .12s;
+}
+.q-option-row:hover .q-opt-del, .q-subitem-row:hover .q-sub-del { opacity: 1; }
+.q-opt-del:hover, .q-sub-del:hover { background: #fee2e2; color: #b91c1c; }
+.q-edit-bar {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 0 14px 8px 48px;
+  opacity: .45; transition: opacity .15s;
+}
+.question-card:hover .q-edit-bar, .q-edit-bar:focus-within { opacity: 1; }
+.q-edit-btn {
+  border: 1px dashed #b8c2d6; background: transparent; border-radius: 4px;
+  cursor: pointer; font-size: 12px; font-family: var(--font-ui);
+  padding: 2px 8px; color: var(--text-muted);
+}
+.q-edit-btn:hover { background: var(--navy-light); color: var(--navy); border-color: var(--navy); }
+.q-edit-btn.danger { margin-left: auto; }
+.q-edit-btn.danger:hover { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+.section-add-q { display: block; width: 100%; padding: 8px; margin-bottom: 12px; font-size: 13px; }
+.q-text:empty::before, .q-option-text:empty::before, .q-subitem-text:empty::before {
+  content: attr(data-placeholder); color: #9ca3af;
+}
+
+/* ── Xuất đề Azota ───────────────────────────────────────── */
+.az-top { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.az-top textarea { resize: vertical; }
+.az-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: -4px 0 10px; }
+.az-check input { width: 16px; height: 16px; }
+#az-summary { font-size: 13px; margin-bottom: 8px; }
+#az-table { max-height: 46vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+.az-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.az-tbl td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.az-tbl tr.az-part td { background: var(--navy-light); color: var(--navy); font-weight: 700;
+  position: sticky; top: 0; z-index: 1; }
+.az-tbl tr.warn td { background: #fff8e6; }
+.az-num { white-space: nowrap; font-weight: 600; width: 58px; }
+.az-pv { color: var(--text); max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.az-ans { white-space: nowrap; width: 250px; }
+.az-opt { min-width: 28px; height: 26px; margin-right: 3px; border: 1px solid var(--border);
+  background: var(--white); border-radius: 4px; cursor: pointer; font-weight: 700; font-size: 12px; }
+.az-opt:hover:not(:disabled) { border-color: var(--accent); }
+.az-opt:disabled { opacity: .35; cursor: default; }
+.az-opt.on { background: var(--green); border-color: var(--green); color: #fff; }
+.az-opt.az-tf { min-width: 44px; }
+.az-opt.az-tf.dung { background: #e3f4e8; border-color: var(--green); color: var(--green); }
+.az-opt.az-tf.sai { background: #fbe9e7; border-color: var(--red); color: var(--red); }
+.az-short { width: 80px; height: 26px; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; font-size: 13px; }
+.az-src { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--border); color: var(--text-muted); }
+.az-src.thay { background: #ede4fb; color: #6b21a8; }
+.az-note { color: var(--red); }
+.az-good { color: var(--green); }
+.az-bad { color: var(--red); font-weight: 600; }
+.az-muted { color: var(--text-muted); font-size: 12px; }
+.az-hint { margin-top: 10px; background: var(--navy-light); border-radius: 6px; padding: 9px 12px;
+  font-size: 12px; color: var(--navy); line-height: 1.5; }

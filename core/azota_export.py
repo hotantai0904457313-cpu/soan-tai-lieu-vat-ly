@@ -1,0 +1,536 @@
+"""
+Xuất đề ĐÃ GIẢI ra FORM AZOTA — theo skill de-azota của Thầy (script mẫu azota_build.py /
+azota_check.py, đối chiếu đề thật đã tải lên Azota De_GK1_VL10_De2_Azota.docx).
+
+  SỞ GIÁO DỤC VÀ ĐÀO TẠO TP. HỒ CHÍ MINH          ← đoạn căn giữa, chữ thường
+  TRƯỜNG THPT HÀ HUY TẬP                          ← in đậm; KHÔNG bảng / logo
+  ĐỀ KIỂM TRA …                                   ← in đậm 13pt
+  PHẦN I: TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN    ← số La Mã theo thứ tự xuất hiện
+  Câu 1. …                                        ← đánh lại từ 1 mỗi phần
+  A. …          *B. …                             ← 4 / 2 / 1 phương án mỗi dòng (tab)
+  Lời giải: …
+  PHẦN II … *a) … / b) …                          ← ý Đúng có *, ý Sai không đánh dấu
+  PHẦN III … Lời giải: … / Đáp án: 1,9            ← ≤ 4 ký tự, dấu phẩy thập phân
+  Hết                                             + chân trang "Trang X/Y"
+
+Khác skill: nguồn là tài liệu trong app (công thức LaTeX), không phải .docx gốc →
+công thức ghi $...$ như đường Xuất Word (Thầy chạy AIOMT rồi mới tải lên Azota).
+
+Đáp án: Thầy chọn tay (q.correct_answer) THẮNG lời giải AI. Không xác định được →
+không đánh dấu + ghi chú, KHÔNG đoán. q.correct_answer theo dạng câu:
+  trắc nghiệm 'B' · đúng/sai 'ĐSĐ?' (? = theo lời giải AI) · trả lời ngắn '1,9'.
+"""
+import os
+import re
+import shutil
+import tempfile
+
+from core.document_model import Document
+from core.exporter import (IMG_DIR, _add_md_runs, _split_md_tables, _render_table_png,
+                           _raster_path, _opt_images_for)
+
+FONT = 'Times New Roman'
+TEXT_W = 17.5                         # A4 21 cm − lề trái 2 − lề phải 1,5
+ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
+DEFAULT_HEADER = ['SỞ GIÁO DỤC VÀ ĐÀO TẠO TP. HỒ CHÍ MINH', 'TRƯỜNG THPT HÀ HUY TẬP']
+PART_NAME = {'mcq': 'TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN', 'tf': 'TRẮC NGHIỆM ĐÚNG SAI',
+             'short': 'TRẮC NGHIỆM TRẢ LỜI NGẮN', 'essay': 'TỰ LUẬN'}
+KIND_LABEL = {'mcq': 'Nhiều lựa chọn', 'tf': 'Đúng/Sai', 'short': 'Trả lời ngắn', 'essay': 'Tự luận'}
+_SECTION_KIND = {'trac_nghiem_lua_chon': 'mcq', 'dung_sai': 'tf',
+                 'tra_loi_ngan': 'short', 'tu_luan': 'essay'}
+MCQ_LABELS, TF_LABELS = ['A.', 'B.', 'C.', 'D.'], ['a)', 'b)', 'c)', 'd)']
+
+# Nhãn sẵn có ở đầu phương án / ý: "A. ", "**B.** ", "(C) ", "d) "
+_LABEL_RE = re.compile(r'^\s*\*{0,2}\(?\s*([A-Da-d])\s*\*{0,2}\s*\\?[.):]\*{0,2}\s*')
+# "Câu 3:", "Câu 3 (TH).", "**Bài 2.**" ở đầu đề — app tự ghi "Câu n."
+_Q_PFX = re.compile(r'^\s*\*{0,2}(?:câu|bài)\s*\d+\s*(?:\((?:NB|TH|VD|VDC|NB-TH)\))?'
+                    r'\s*[.:)]?\s*\*{0,2}\s*', re.I)
+# Dòng mở đầu bằng nhãn phương án / ý, "Câu n", "PHẦN", "Đáp án:", "Lời giải" — Azota
+# sẽ hiểu nhầm cấu trúc → nối vào dòng trước (chỉ đổi chỗ xuống dòng, không đổi chữ)
+_RISKY_LINE = re.compile(r'^\s*\*{0,3}\s*(?:\(?[A-Da-d]\s*\*{0,2}\s*[.)](?!\d)|câu\s*\d+\s*[.:]'
+                         r'|ph[ầa]n\s+[ivx]+\b|đáp\s*án\s*:|lời\s*giải)', re.I)
+_MATH_SPLIT = re.compile(r'(\$\$[^$]+?\$\$|\$[^$\n]+?\$)')
+
+# Đáp án đọc từ lời giải AI (lấy lần xuất hiện CUỐI = câu kết luận)
+_MC_AI = re.compile(r'(?i:ch[oọ]n|đáp\s*án(?:\s*đúng)?(?:\s*là)?)\s*(?i:phương\s*án|đáp\s*án|câu)?'
+                    r'\s*[:\-–]?\s*\**\s*\(?\s*([A-D])\b')
+# "Sai số" là thuật ngữ đo lường, không phải kết luận Sai
+_TF_AI = re.compile(r'(?<!\w)([a-d])\s*\)?\s*[:\-–]?\s*\**\s*'
+                    r'((?i:đúng(?!\w)|sai(?!\w)(?!\s+số))|Đ(?!\w)|S(?!\w))')
+_SHORT_AI = re.compile(
+    r'(?<!\w)(?i:đáp\s*số|đáp\s*án|đs)\s*[:=]?\s*\$?\s*'
+    r'(?:[A-Za-z\\][\w{}\\ ]{0,20}?\s*(?:=|\\approx|≈)\s*)?'
+    r'(?:\\approx|≈|=)?\s*([-−]?\s*\d+(?:[.,]\d+(?!\d)(?!\s*\^))*)'
+    r'(\s*(?:\.|\\cdot|\\times|×)\s*10\s*\^)?')
+_SHORT_OK = re.compile(r'-?\d+(?:,\d+)?')
+
+
+# ── đáp án ────────────────────────────────────────────────────────
+
+def _norm_num(s: str) -> str:
+    """'1.9' → '1,9' · '1.200' → '1200' (dấu chấm ngăn nghìn) · '−12' → '-12'."""
+    s = (s or '').replace('−', '-').replace(' ', '')
+    if '.' in s and ',' in s:
+        return s.replace('.', '')
+    if '.' in s:
+        head, *tail = s.lstrip('-').split('.')
+        if tail and head not in ('', '0') and all(len(t) == 3 for t in tail):
+            return s.replace('.', '')
+        return s.replace('.', ',')
+    return s
+
+
+def ai_mcq(sol: str) -> str:
+    found = _MC_AI.findall(sol or '')
+    return found[-1] if found else ''
+
+
+def ai_tf(sol: str) -> list:
+    res = [None] * 4
+    for m in _TF_AI.finditer(sol or ''):
+        res['abcd'.index(m.group(1))] = m.group(2)[0].lower() == 'đ'
+    return res
+
+
+def ai_short(sol: str) -> tuple:
+    """→ (đáp án, dạng khoa học 'a.10^n' hay không)."""
+    found = list(_SHORT_AI.finditer(sol or ''))
+    if not found:
+        return '', False
+    m = found[-1]
+    return _norm_num(m.group(1)), bool(m.group(2))
+
+
+def manual_tf(s: str):
+    """'ĐSĐS' / 'Đ,S,?,S' → [True, False, None, False]; sai dạng → None."""
+    t = re.sub(r'[\s,;/|\-]', '', s or '')
+    if not re.fullmatch(r'[ĐđDdSs?]{4}', t):
+        return None
+    return [None if c == '?' else c in 'ĐđDd' for c in t]
+
+
+def tf_str(vals) -> str:
+    return ''.join('?' if v is None else ('Đ' if v else 'S') for v in vals)
+
+
+# ── lập "kế hoạch" đề (thuần, không ghi file) ──────────────────────
+
+def _section_kind(sec):
+    if sec.is_theory or sec.type == 'ly_thuyet' or not sec.questions:
+        return None
+    if sec.type in _SECTION_KIND:
+        return _SECTION_KIND[sec.type]
+    from core.importer import split_options_from_text
+    n = len(sec.questions)
+    n_opt = sum(len(split_options_from_text(q.text, q.options)[1]) >= 2 for q in sec.questions)
+    n_sub = sum(len(q.sub_items) >= 2 for q in sec.questions)
+    return 'mcq' if n_opt * 2 > n else 'tf' if n_sub * 2 > n else 'essay'
+
+
+def _strip_label(s: str) -> str:
+    m = _LABEL_RE.match(s or '')
+    return (s[m.end():] if m else (s or '')).strip()
+
+
+def _img_missing(img) -> bool:
+    return not img.filename or not os.path.exists(os.path.join(IMG_DIR, img.filename))
+
+
+def _plan_question(sec, q, kind, n):
+    from core.importer import split_options_from_text
+    from core.shared_stem import context_for
+
+    text, opts = split_options_from_text(q.text, q.options)
+    text = _Q_PFX.sub('', text or '', count=1)
+    ctx, ctx_imgs, _ = context_for(sec, q)
+    it = {'q': q, 'n': n, 'kind': kind, 'ctx': ctx, 'ctx_imgs': ctx_imgs, 'text': text,
+          'items': [], 'answer': None, 'ai_answer': None, 'source': '', 'notes': []}
+    notes = it['notes']
+
+    if kind == 'mcq':
+        imgs = _opt_images_for(q, len(opts))
+        it['items'] = [(_strip_label(o), imgs[i]) for i, o in enumerate(opts)]
+        if q.sub_items:
+            it['text'] = '\n'.join([it['text']] + list(q.sub_items))
+        if len(opts) != 4:
+            notes.append(f'có {len(opts)} phương án (Azota cần đúng 4)')
+        ai = ai_mcq(q.ai_solution)
+        man = (q.correct_answer or '').strip().upper()
+        man = man if man in ('A', 'B', 'C', 'D') else ''
+        it['ai_answer'], it['answer'] = ai, man or ai
+        it['source'] = 'thay' if man else ('ai' if ai else '')
+        if not it['answer']:
+            notes.append('chưa có đáp án — chọn ở bảng này')
+        elif 'ABCD'.index(it['answer']) >= len(opts):
+            notes.append(f'đáp án {it["answer"]} nhưng câu chỉ có {len(opts)} phương án')
+        if man and ai and man != ai:
+            notes.append(f'Thầy chọn {man}, lời giải AI chọn {ai} — đang dùng {man}')
+
+    elif kind == 'tf':
+        src = q.sub_items or opts
+        it['items'] = [(_strip_label(s), []) for s in src]
+        if len(src) != 4:
+            notes.append(f'có {len(src)} ý (Azota cần đúng 4 ý a–d)')
+        ai = ai_tf(q.ai_solution)
+        man = manual_tf(q.correct_answer)
+        ans = [(man[i] if man and man[i] is not None else ai[i]) for i in range(4)]
+        it['ai_answer'], it['answer'] = ai, ans
+        it['source'] = 'thay' if man and any(v is not None for v in man) else \
+            ('ai' if any(v is not None for v in ai) else '')
+        miss = [TF_LABELS[i] for i in range(min(4, len(src))) if ans[i] is None]
+        if miss:
+            notes.append('chưa rõ Đúng/Sai ý ' + ', '.join(miss) + ' (bỏ trống = Sai)')
+        if man:
+            for i in range(4):
+                if man[i] is not None and ai[i] is not None and man[i] != ai[i]:
+                    notes.append(f'ý {TF_LABELS[i]} Thầy ghi {"Đ" if man[i] else "S"}, '
+                                 f'lời giải AI ghi {"Đ" if ai[i] else "S"}')
+
+    elif kind == 'short':
+        if q.sub_items:
+            it['text'] = '\n'.join([it['text']] + list(q.sub_items))
+        ai, sci = ai_short(q.ai_solution)
+        man = (q.correct_answer or '').strip()
+        if man and re.fullmatch(r'[-−]?\d+(?:[.,]\d+)*', man.replace(' ', '')):
+            man = _norm_num(man)
+        it['ai_answer'], it['answer'] = ai, man or ('' if sci else ai)
+        it['source'] = 'thay' if man else ('ai' if ai and not sci else '')
+        ans = it['answer']
+        if not ans:
+            notes.append('lời giải AI ra dạng khoa học (a.10ⁿ) — nhập đáp án ≤ 4 ký tự'
+                         if sci else 'chưa có đáp án — nhập ở bảng này')
+        elif not _SHORT_OK.fullmatch(ans):
+            notes.append(f'đáp án "{ans}" không phải số')
+        elif len(ans) > 4:
+            notes.append(f'đáp án "{ans}" dài hơn 4 ký tự (phiếu Azota chỉ có 4 ô)')
+        if man and ai and not sci and man != ai:
+            notes.append(f'Thầy ghi {man}, lời giải AI ra {ai} — đang dùng {man}')
+
+    else:  # essay: ý a), b)… của câu tự luận nằm trong đề
+        if q.sub_items:
+            it['text'] = '\n'.join([it['text']] + list(q.sub_items))
+
+    if not (it['text'] or '').strip() and not ctx and not q.images:
+        notes.append('câu không có nội dung đề')
+    pics = list(q.images) + list(ctx_imgs) + [im for _, lst in it['items'] for im in lst]
+    lost = [im.filename or '?' for im in pics if _img_missing(im)]
+    if lost:
+        notes.append('thiếu file hình: ' + ', '.join(lost))
+    return it
+
+
+def build_plan(doc: Document) -> dict:
+    parts, skipped = [], []
+    for sec in doc.sections:
+        kind = _section_kind(sec)
+        if kind is None:
+            if sec.questions:
+                skipped.append(f'{sec.label or "Phần lý thuyết"} ({len(sec.questions)} mục) — '
+                               'không phải câu hỏi, không đưa vào đề Azota')
+            continue
+        roman = ROMAN[len(parts)] if len(parts) < len(ROMAN) else str(len(parts) + 1)
+        parts.append({'kind': kind, 'roman': roman, 'title': f'PHẦN {roman}: {PART_NAME[kind]}',
+                      'label': sec.label,
+                      'items': [_plan_question(sec, q, kind, n)
+                                for n, q in enumerate(sec.questions, 1)]})
+    return {'parts': parts, 'skipped': skipped}
+
+
+def _preview_text(it) -> str:
+    s = (it['text'] or it['ctx'] or '').replace('\n', ' ')
+    s = re.sub(r'[$*]|\\text\{([^}]*)\}', lambda m: m.group(1) or '', s)
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s[:110] + ('…' if len(s) > 110 else '')
+
+
+def plan_json(plan: dict) -> dict:
+    """Bảng xem trước cho giao diện: đáp án sẽ đánh dấu + ghi chú từng câu."""
+    parts, n_warn, n_q = [], 0, 0
+    for p in plan['parts']:
+        rows = []
+        for it in p['items']:
+            ans, ai = it['answer'], it['ai_answer']
+            if it['kind'] == 'tf':
+                ans, ai = tf_str(ans), tf_str(ai)
+            rows.append({'id': it['q'].id, 'n': it['n'], 'kind': it['kind'],
+                         'preview': _preview_text(it), 'n_items': len(it['items']),
+                         'answer': ans or '', 'ai_answer': ai or '',
+                         'source': it['source'], 'notes': it['notes']})
+            n_warn += bool(it['notes'])
+            n_q += 1
+        parts.append({'roman': p['roman'], 'kind': p['kind'], 'title': p['title'],
+                      'label': p['label'], 'questions': rows})
+    return {'parts': parts, 'skipped': plan['skipped'], 'n_questions': n_q, 'n_warn': n_warn}
+
+
+def default_title(doc: Document) -> str:
+    t = (doc.title or '').strip()
+    if not t or re.fullmatch(r'[0-9a-fA-F_\-]{8,}', t) or t == 'Tài liệu mới':
+        return 'ĐỀ KIỂM TRA'
+    return t.upper()
+
+
+# ── ghi file Word ─────────────────────────────────────────────────
+
+def _plain_width(text: str) -> float:
+    """Bề rộng ước lượng (cm, TNR 12) của nội dung 1 phương án."""
+    from core.latex_normalize import latex_to_plain
+    s = _MATH_SPLIT.sub(lambda m: latex_to_plain(m.group(0)), text or '')
+    return len(s.replace('**', '')) * 0.21
+
+
+def _fit_w(img, max_w: float, max_h: float) -> float:
+    if img.width and img.height:
+        return max(1.0, min(max_w, max_h * img.width / img.height))
+    return max_w
+
+
+_CTRL_LATEX = {'\x0c': '\\f', '\x08': '\\b', '\x07': '\\a', '\x0b': '\\v'}
+
+
+def _clean_ctrl(s: str) -> str:
+    """Ký tự điều khiển làm python-docx ném lỗi (XML không chứa được). Thường do LaTeX
+    một dấu '\\' bị đọc thành escape: \\frac → form feed + 'rac' → khôi phục lại lệnh."""
+    s = re.sub('[\x07\x08\x0b\x0c]', lambda m: _CTRL_LATEX[m.group(0)], s or '')
+    # Tab chỉ dùng để ngăn phương án (Azota tách phương án theo tab): \text, \times,
+    # \theta, \tau, \tan bị đọc thành tab → khôi phục; tab lạc còn lại → dấu cách
+    s = re.sub(r'\t(?=(?:ext|imes|heta|au\b|an\b|riangle|ilde|frac))', r'\\t', s)
+    return re.sub(r'[\x00-\x08\x0e-\x1f\x7f]', '', s.replace('\r', '').replace('\t', ' '))
+
+
+def _join_risky(lines: list) -> list:
+    out = []
+    for ln in lines:
+        if out and _RISKY_LINE.match(ln):
+            out[-1] += ' ' + ln.strip()
+        else:
+            out.append(ln)
+    return out
+
+
+class _Writer:
+    def __init__(self, with_solutions: bool):
+        from docx import Document as DocxDoc
+        self.d = DocxDoc()
+        self.tmp = tempfile.mkdtemp(prefix='vatly_azota_')
+        self.with_sol = with_solutions
+        self.pics_want = self.pics_put = 0
+        self._setup()
+
+    # khung trang — đúng azota_build.setup
+    def _setup(self):
+        from docx.shared import Cm, Pt
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        st = self.d.styles['Normal']
+        st.font.name, st.font.size = FONT, Pt(12)
+        rpr = st.element.get_or_add_rPr()
+        rf = rpr.find(qn('w:rFonts'))
+        if rf is None:
+            rf = OxmlElement('w:rFonts')
+            rpr.insert(0, rf)
+        for k in ('ascii', 'hAnsi', 'eastAsia', 'cs'):
+            rf.set(qn(f'w:{k}'), FONT)
+        for k in ('asciiTheme', 'hAnsiTheme', 'eastAsiaTheme', 'cstheme'):
+            rf.attrib.pop(qn(f'w:{k}'), None)
+        pf = st.paragraph_format
+        pf.space_before, pf.space_after, pf.line_spacing = Pt(0), Pt(3), 1.1
+        s = self.d.sections[0]
+        s.page_width, s.page_height = Cm(21), Cm(29.7)
+        s.left_margin, s.right_margin = Cm(2), Cm(1.5)
+        s.top_margin, s.bottom_margin = Cm(1.5), Cm(1.5)
+        s.footer_distance = Cm(0.8)
+
+    def font(self, run, bold=False, italic=False, size=None):
+        from docx.shared import Pt
+        from docx.oxml.ns import qn
+        run.bold, run.italic = bold or None, italic or None
+        if size and size != 12:
+            run.font.size = Pt(size)
+        run.font.name = FONT
+        rf = run._r.get_or_add_rPr().find(qn('w:rFonts'))
+        if rf is not None:
+            rf.set(qn('w:cs'), FONT)
+            rf.set(qn('w:eastAsia'), FONT)
+        return run
+
+    def para(self, align='justify'):
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        p = self.d.add_paragraph()
+        p.alignment = {'justify': WD_ALIGN_PARAGRAPH.JUSTIFY,
+                       'center': WD_ALIGN_PARAGRAPH.CENTER}.get(align)
+        return p
+
+    def bold(self, p, text):
+        return self.font(p.add_run(text), bold=True)
+
+    def inline(self, p, text):
+        """1 dòng: $...$ giữ NGUYÊN VĂN (AIOMT chuyển), ngoài công thức xử lý **đậm**/*nghiêng*."""
+        sf = lambda r, bold=False, italic=False, size=12: self.font(r, bold, italic, size)
+        for part in _MATH_SPLIT.split(text):
+            if not part:
+                continue
+            if part.startswith('$') and part.endswith('$') and len(part) > 2:
+                self.font(p.add_run(part))
+            else:
+                _add_md_runs(p, part, 12, sf)
+
+    def picture(self, p, img, width_cm):
+        from docx.shared import Cm
+        self.pics_want += 1
+        path = _raster_path(os.path.join(IMG_DIR, img.filename or ''), self.tmp)
+        if not path:
+            return False
+        try:
+            p.add_run().add_picture(path, width=Cm(width_cm))
+        except Exception:
+            return False
+        self.pics_put += 1
+        return True
+
+    def pictures_block(self, imgs):
+        for img in imgs or []:
+            self.picture(self.para('center'), img, _fit_w(img, 8, 6.5))
+
+    def field(self, text, lead=None):
+        """Đề / lời giải nhiều dòng → các đoạn. Dòng đầu ghi tiếp vào `lead` (đã có
+        "Câu n." / "Lời giải:"); bảng Markdown → ảnh; dòng dễ làm Azota hiểu nhầm → nối."""
+        from core.latex_normalize import prepare_word_math
+        from docx.shared import Cm
+        text = prepare_word_math(_clean_ctrl(text))
+        for kind, content in _split_md_tables(text):
+            if kind == 'table':
+                png = _render_table_png(content, self.tmp)
+                p = self.para('center')
+                if png:
+                    p.add_run().add_picture(
+                        png, width=Cm(min(16, 3.2 * max(len(r) for r in content))))
+                else:
+                    self.inline(p, ' | '.join(' ; '.join(r) for r in content))
+                continue
+            lines = [ln.strip() for ln in content.split('\n') if ln.strip()]
+            for ln in _join_risky(lines):
+                if lead is not None:
+                    lead.add_run(' ')
+                    self.inline(lead, ln)
+                    lead = None
+                else:
+                    self.inline(self.para(), ln)
+
+    def options(self, items, labels, marked):
+        """Phương án / ý xếp 4 / 2 / 1 mỗi dòng bằng tab (đề thật Thầy dùng: dòng bắt đầu
+        sát lề, cột kế tiếp ở tab k × bề rộng cột); nhãn in đậm kèm dấu cách, đáp án '*B. '."""
+        from docx.shared import Cm
+        from core.latex_normalize import prepare_word_math
+        texts = [prepare_word_math(_clean_ctrl(t)).replace('\n', ' ') for t, _ in items]
+        wid = [_plain_width(t) + sum(_fit_w(im, 6, 4.5) + 0.2 for im in imgs)
+               for t, (_, imgs) in zip(texts, items)]
+        mx = max(wid) if wid else 0
+        layout = 4 if mx <= 3.1 else 2 if mx <= 7.3 else 1
+        cw = TEXT_W / layout
+        for s in range(0, len(items), layout):
+            p = self.para(None)
+            for k in range(1, layout):
+                p.paragraph_format.tab_stops.add_tab_stop(Cm(k * cw))
+            for k in range(s, min(s + layout, len(items))):
+                if k > s:
+                    p.add_run('\t')
+                self.bold(p, ('*' if k in marked else '') + labels[k] + ' ')
+                self.inline(p, texts[k])
+                for im in items[k][1]:
+                    p.add_run(' ')
+                    self.picture(p, im, min(_fit_w(im, 6, 4.5), cw - 1.2))
+
+    def solution(self, sol):
+        p = self.para()
+        self.bold(p, 'Lời giải:')
+        if sol and sol.strip():
+            self.field(sol, lead=p)
+
+    def question(self, it):
+        q, kind = it['q'], it['kind']
+        p = self.para()
+        self.bold(p, f'Câu {it["n"]}.')
+        stem = '\n'.join(x for x in (it['ctx'], it['text']) if x and x.strip())
+        self.field(stem, lead=p)
+        # Câu ghép: Azota trộn câu khi giao đề → mỗi câu phải tự mang dữ liệu + hình chung
+        self.pictures_block(it['ctx_imgs'])
+        self.pictures_block(q.images)
+        if kind in ('mcq', 'tf'):
+            labels = MCQ_LABELS if kind == 'mcq' else TF_LABELS
+            items = it['items'][:4]
+            if kind == 'mcq':
+                marked = {'ABCD'.index(it['answer'])} if it['answer'] else set()
+            else:
+                marked = {i for i, v in enumerate(it['answer']) if v}
+            if items:
+                self.options(items, labels, marked)
+        sol = q.ai_solution if self.with_sol else ''
+        if kind == 'short':
+            self.solution(sol)
+            pa = self.para(None)
+            self.bold(pa, 'Đáp án:')
+            self.font(pa.add_run(' ' + (it['answer'] or '')))
+        elif sol and sol.strip():
+            self.solution(sol)
+
+    def page_number(self):
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        p = self.d.sections[0].footer.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        self.font(p.add_run('Trang '), size=10)
+        for i, instr in enumerate(('PAGE', 'NUMPAGES')):
+            if i:
+                self.font(p.add_run('/'), size=10)
+            f = OxmlElement('w:fldSimple')
+            f.set(qn('w:instr'), instr)
+            r = OxmlElement('w:r')
+            rp = OxmlElement('w:rPr')
+            sz = OxmlElement('w:sz')
+            sz.set(qn('w:val'), '20')
+            rp.append(sz)
+            r.append(rp)
+            t = OxmlElement('w:t')
+            t.text = '1'
+            r.append(t)
+            f.append(r)
+            p._p.append(f)
+
+
+def export_azota(doc: Document, output_path: str, title: str = None, header=None,
+                 with_solutions: bool = True) -> dict:
+    """Ghi file .docx form Azota. Trả báo cáo {parts, notes, pics_want, pics_put}."""
+    from docx.shared import Pt
+    plan = build_plan(doc)
+    if not plan['parts']:
+        raise ValueError('Tài liệu không có câu hỏi nào để đưa vào đề Azota')
+    header = DEFAULT_HEADER if header is None else [h.strip() for h in header if h and h.strip()]
+    w = _Writer(with_solutions)
+    try:
+        for k, line in enumerate(header):
+            w.font(w.para('center').add_run(_clean_ctrl(line)), bold=k > 0)
+        t = w.para('center')
+        w.font(t.add_run(_clean_ctrl(title or default_title(doc)).strip() or 'ĐỀ KIỂM TRA'),
+               bold=True, size=13)
+        if header:
+            t.paragraph_format.space_before = Pt(8)
+        for part in plan['parts']:
+            h = w.para(None)
+            h.paragraph_format.space_before = Pt(6)
+            w.bold(h, part['title'])
+            for it in part['items']:
+                w.question(it)
+        e = w.para('center')
+        e.paragraph_format.space_before = Pt(6)
+        w.bold(e, 'Hết')
+        w.page_number()
+        w.d.save(output_path)
+    finally:
+        shutil.rmtree(w.tmp, ignore_errors=True)
+    notes = [f'Phần {p["roman"]} câu {it["n"]}: {n}'
+             for p in plan['parts'] for it in p['items'] for n in it['notes']]
+    return {'parts': [(p['roman'], p['kind'], len(p['items'])) for p in plan['parts']],
+            'notes': notes, 'skipped': plan['skipped'],
+            'pics_want': w.pics_want, 'pics_put': w.pics_put}

@@ -109,22 +109,88 @@ def _mostly_inside(r, containers, frac: float) -> bool:
     return any(_inter_area(r, c) >= frac * ar for c in containers)
 
 
+_RUNNING_CACHE: dict = {}
+# (so trên khoá đã chuẩn hoá: chữ thường, bỏ dấu câu, số → #)
+_BRAND_TXT_RE = re.compile(
+    r'tài liệu|kh(?:óa|oá) học|\bgv\b|giáo viên|thầy|\bcô\b|biên soạn|sưu tầm|\bgroup\b|'
+    r'facebook|fanpage|zalo|youtube|tiktok|\bcom\b|\bnet\b|\bvn\b|hotline|luyện thi|ôn thi')
+_STRUCT_TXT_RE = re.compile(r'(?:phần|câu|bài|đề|mã đề|họ (?:và )?tên)\b')
+_EDGE_FRAC = 0.10          # dải mép trên/dưới trang xét chữ chạy (tên trường, số trang)
+
+
+def _running_key(t: str) -> str:
+    return re.sub(r'\d+', '#', _norm(t))
+
+
+def _running_texts(doc) -> set:
+    """Chữ CHẠY ở mép trên/dưới trang (tên trường, "GV: …", số trang): cùng nội dung
+    (bỏ chữ số) lặp trên ≥ 2 trang và ≥ nửa số trang. Tính 1 lần / tài liệu."""
+    key = (id(doc), getattr(doc, 'name', ''), doc.page_count)
+    if key in _RUNNING_CACHE:
+        return _RUNNING_CACHE[key]
+    seen: dict = {}
+    for pno in range(doc.page_count):
+        try:
+            page = doc[pno]
+            H = page.rect.height
+            d = page.get_text('dict')
+        except Exception:
+            continue
+        for b in d.get('blocks', []):
+            for ln in b.get('lines', []):
+                t = ''.join(s.get('text', '') for s in ln.get('spans', [])).strip()
+                if not t:
+                    continue
+                y0, y1 = ln['bbox'][1], ln['bbox'][3]
+                if not (y1 < H * _EDGE_FRAC or y0 > H * (1 - _EDGE_FRAC)):
+                    continue
+                k = _running_key(t)
+                # "Câu 5." đứng riêng ở đầu nhiều trang / nhãn "A." không phải chữ chạy
+                if _QNUM_RE.match(t) or sum(ch.isalnum() for ch in k) < 4:
+                    continue
+                seen.setdefault(k, set()).add(pno)
+    need = max(2, (doc.page_count + 1) // 2)
+    out = {k for k, ps in seen.items() if len(ps) >= need}
+    # Chữ QUẢNG BÁ của tác giả ("TÀI LIỆU KHÓA HỌC 2K11", "GV: …") có khi chỉ lặp ở
+    # trang đầu mỗi đề (5/23 trang) → ngưỡng thấp hơn: ≥ 3 trang. Dòng cấu trúc đề
+    # (PHẦN…, ĐỀ SỐ…, Câu…) không bao giờ tính.
+    out |= {k for k, ps in seen.items()
+            if len(ps) >= 3 and _BRAND_TXT_RE.search(k) and not _STRUCT_TXT_RE.match(k)}
+    if len(_RUNNING_CACHE) > 8:
+        _RUNNING_CACHE.clear()
+    _RUNNING_CACHE[key] = out
+    return out
+
+
 def _page_lines(page) -> List[dict]:
-    """Dòng chữ trên trang (bỏ header/footer), sắp theo (y, x)."""
+    """Dòng chữ trên trang (bỏ header/footer), sắp theo (y, x).
+    Header/footer = dòng ở dải mép trang VÀ là chữ chạy lặp nhiều trang hoặc số
+    trang trơ. Trước đây bỏ cứng mọi dòng trong 7 % trên cùng → đề có dòng
+    "THPT… / GV: …" sát mép mất luôn dòng "Câu 9" ngay dưới → hình Câu 9 neo
+    sang Câu 10. Tài liệu 1 trang (không xác định được chữ chạy) giữ quy tắc cũ."""
     H = page.rect.height
     out = []
     try:
         d = page.get_text('dict')
     except Exception:
         return out
+    try:
+        doc = page.parent
+        running = _running_texts(doc) if doc is not None and doc.page_count >= 2 else None
+    except Exception:
+        running = None
     for b in d.get('blocks', []):
         for ln in b.get('lines', []):
             t = ''.join(s.get('text', '') for s in ln.get('spans', [])).strip()
             if not t:
                 continue
             r = fitz.Rect(ln['bbox'])
-            if r.y1 < H * HEADER_FRAC or r.y0 > H * FOOTER_FRAC:
-                continue
+            if running is None:
+                if r.y1 < H * HEADER_FRAC or r.y0 > H * FOOTER_FRAC:
+                    continue
+            elif r.y1 < H * _EDGE_FRAC or r.y0 > H * (1 - _EDGE_FRAC):
+                if _running_key(t) in running or re.fullmatch(r'[-–\s\d|/.]*', t):
+                    continue
             out.append({'rect': r, 'text': t, 'y': (r.y0 + r.y1) / 2.0})
     out.sort(key=lambda l: (l['y'], l['rect'].x0))
     return out
@@ -140,6 +206,16 @@ def is_figure_like_table(table) -> bool:
         return False
     cells = [c for row in rows for c in row]
     if not cells:
+        return False
+    # Bảng có CÂU CHỮ thật (nhận định Đúng-Sai, câu dẫn) không bao giờ là đồ thị —
+    # ô gộp làm find_tables tách 9 cột/45 ô rỗng, đếm tỉ lệ ô có chữ sẽ nhầm.
+    for row in rows[:2]:
+        head = {str(c or '').strip() for c in (row or [])}
+        if head & {'Đ', 'Đúng'} and head & {'S', 'Sai'}:
+            return False
+    n_sentence = sum(1 for c in cells
+                     if c and sum(ch.isalnum() for ch in str(c)) >= 12)
+    if n_sentence >= 2:
         return False
     n_text = sum(1 for c in cells if c and str(c).strip())
     # ô "có chữ thật": ≥ 3 ký tự chữ/số — nhãn trục "Y", "−A", "O", "x" không tính
@@ -192,6 +268,50 @@ def _raster_transparent(page, smask_xref: int) -> bool:
         return False
 
 
+_DECOR_CACHE: dict = {}
+
+
+def is_banner(r, W: float, H: float) -> bool:
+    """Dải tiêu đề / chân trang (logo trung tâm, tên web, số trang): rộng gần hết
+    trang, thấp, chạm mép trên hoặc mép dưới trang. Không phải hình của đề."""
+    if r.width < 0.6 * W or r.height > 0.15 * H:
+        return False
+    return r.y0 <= 0.03 * H or r.y1 >= 0.97 * H
+
+
+def _decor_xrefs(doc) -> set:
+    """Ảnh trang trí lặp lại (logo mờ/watermark, chân trang): cùng 1 ảnh, HOẶC cùng 1
+    vị trí đặt ảnh, xuất hiện trên ≥ 3 trang và ≥ nửa số trang. Phải xét cả vị trí
+    vì PDF cắt trang / xuất từ Word cho mỗi trang 1 bản logo riêng (mã ảnh khác nhau).
+    Hình thật của đề không lặp lại khắp tài liệu như vậy. Tính 1 lần / tài liệu."""
+    key = (id(doc), getattr(doc, 'name', ''), doc.page_count)
+    if key in _DECOR_CACHE:
+        return _DECOR_CACHE[key]
+    pages_of: dict = {}           # mã ảnh → các trang
+    pages_at: dict = {}           # vị trí (làm tròn 2pt) → các trang
+    xrefs_at: dict = {}           # vị trí → các mã ảnh đặt ở đó
+    for pno in range(doc.page_count):
+        try:
+            page = doc[pno]
+            for im in page.get_images(full=True):
+                pages_of.setdefault(im[0], set()).add(pno)
+                for r in page.get_image_rects(im[0]):
+                    k = tuple(round(v / 2) for v in (r.x0, r.y0, r.x1, r.y1))
+                    pages_at.setdefault(k, set()).add(pno)
+                    xrefs_at.setdefault(k, set()).add(im[0])
+        except Exception:
+            continue
+    need = max(3, (doc.page_count + 1) // 2)
+    out = {x for x, ps in pages_of.items() if len(ps) >= need}
+    for k, ps in pages_at.items():
+        if len(ps) >= need:
+            out |= xrefs_at[k]
+    if len(_DECOR_CACHE) > 8:
+        _DECOR_CACHE.clear()
+    _DECOR_CACHE[key] = out
+    return out
+
+
 def _raster_rects(page, table_rects, lines) -> list:
     W, H = page.rect.width, page.rect.height
     area = W * H
@@ -200,11 +320,19 @@ def _raster_rects(page, table_rects, lines) -> list:
         images = page.get_images(full=True)
     except Exception:
         images = []
+    try:
+        decor = _decor_xrefs(page.parent)
+    except Exception:
+        decor = set()
     for im in images:
+        if im[0] in decor:
+            continue                          # logo/watermark lặp khắp tài liệu
         try:
             placed = page.get_image_rects(im[0])
         except Exception:
             continue
+        if len(placed) >= 3:
+            continue                          # cùng 1 ảnh dán ≥ 3 lần/trang = hoạ tiết nền
         for r in placed:
             r = fitz.Rect(r) & page.rect
             if r.is_empty or r.width < MIN_PT or r.height < MIN_PT:
@@ -213,6 +341,8 @@ def _raster_rects(page, table_rects, lines) -> list:
                 continue                      # nền / watermark / ảnh trang scan
             if r.y1 < H * HEADER_FRAC or r.y0 > H * FOOTER_FRAC:
                 continue                      # logo header / footer
+            if is_banner(r, W, H):
+                continue                      # dải tiêu đề / chân trang rộng
             if _mostly_inside(r, table_rects, 0.8):
                 continue                      # logo trong khung tiêu đề, ảnh trong bảng
             if _text_cover(r, lines) >= 0.35:
@@ -418,19 +548,59 @@ def _recrop_gemini(page, fig_dir: Path, page_no: int, boxes: list) -> int:
     return n
 
 
-def _dedup_with_gemini(rects: list, gem: list, tables: list) -> tuple:
+def _ds_table_rects(page) -> list:
+    """Bảng ĐÚNG-SAI (cột Đ/S hoặc ≥ 2 hàng a) b)…) — nội dung câu hỏi, không phải
+    bảng số liệu."""
+    out = []
+    try:
+        from core.pdf_to_word import _is_ds_table_rows
+        for t in (getattr(page.find_tables(), 'tables', None) or []):
+            try:
+                if _is_ds_table_rows(t.extract() or []):
+                    out.append(fitz.Rect(t.bbox))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return out
+
+
+def _iou(a, b) -> float:
+    inter = _inter_area(a, b)
+    union = _area(a) + _area(b) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _dedup_with_gemini(rects: list, gem: list, tables: list, ds_tabs=(), captions=None,
+                       page=None, fig_dir=None, page_no=None) -> tuple:
     """Hình xác định (cắt chính xác) THẮNG khi chồng lấn với hình Gemini (bbox AI
     thường lỏng/lệch) → trả (rects giữ, id Gemini cần bỏ, id Gemini được bảo vệ).
+    - Khung Gemini đè lên BẢNG ĐÚNG-SAI → bỏ (bảng đã thành các ý a–d dạng chữ).
     - Khung Gemini bao trọn ≥ 2 hình xác định → đó là các mảnh của 1 sơ đồ lớn →
       giữ Gemini, bỏ các mảnh.
-    - Khung Gemini nằm trên BẢNG SỐ LIỆU thật (Gemini cắt bảng thành ảnh theo quy
-      tắc 7) → bảo vệ, không bao giờ bỏ (bộ trích xác định không cắt bảng)."""
+    - Khung Gemini là BẢNG SỐ LIỆU thật (Gemini cắt bảng thành ảnh theo quy tắc 7):
+      chú thích có chữ "bảng" hoặc khung trùng bảng (IoU ≥ 0,5) → CẮT LẠI đúng khung
+      bảng (bbox AI hay lệch: từng ra mẩu dọc 163×441) rồi bảo vệ. Khung Gemini chỉ
+      tình cờ rơi lên bảng (bbox lệch của 1 hình khác) thì KHÔNG bảo vệ nữa — trước
+      đây được bảo vệ nên ảnh cắt sai chỗ vẫn lọt vào Word."""
+    captions = captions or {}
     keep, drop_ids, protected = list(rects), [], []
     for fid, g in gem:
-        if any(_inter_area(g, t) >= 0.3 * _area(g) for t in tables):
+        if any(_inter_area(g, t) >= 0.3 * min(_area(g), _area(t)) for t in ds_tabs):
             if fid is not None:
-                protected.append(fid)
+                drop_ids.append(fid)
             continue
+        hit_tab = [t for t in tables if not any(_iou(t, d) > 0.8 for d in ds_tabs)
+                   and _inter_area(g, t) >= 0.3 * min(_area(g), _area(t))]
+        if hit_tab:
+            t = max(hit_tab, key=lambda t: _inter_area(g, t))
+            is_table = 'bảng' in (captions.get(fid) or '').lower() or _iou(g, t) >= 0.5
+            if is_table:
+                if fid is not None:
+                    protected.append(fid)
+                    if page is not None and fig_dir is not None and _iou(g, t) < 0.85:
+                        _render(page, t, Path(fig_dir) / f"p{page_no}_fig{fid}.png", zoom=2.0)
+                continue
         contained = [r for r in keep if _inter_area(r, g) >= 0.8 * _area(r)]
         if len(contained) >= 2:
             keep = [r for r in keep if r not in contained]
@@ -633,9 +803,13 @@ def _leftover_near(md_lines: List[str], j: int, lo: int, hi: int,
     return best
 
 
-def _render(page, rect, out_path: Path, zoom: float = ZOOM) -> bool:
+def _render(page, rect, out_path: Path, zoom: float = ZOOM, avoid=()) -> bool:
     try:
-        clip = fitz.Rect(rect.x0 - 2, rect.y0 - 2, rect.x1 + 2, rect.y1 + 2) & page.rect
+        try:
+            from core.figure_rules import safe_clip
+            clip = safe_clip(page, rect, avoid)     # lề cắt không lấn vào bảng sát bên
+        except Exception:
+            clip = fitz.Rect(rect.x0 - 2, rect.y0 - 2, rect.x1 + 2, rect.y1 + 2) & page.rect
         pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=clip, alpha=False)
         try:
             dpi = int(72 * zoom)
@@ -646,6 +820,30 @@ def _render(page, rect, out_path: Path, zoom: float = ZOOM) -> bool:
         return True
     except Exception:
         return False
+
+
+def strip_running_text(md_text: str, doc) -> str:
+    """Bỏ dòng chữ CHẠY của tác giả (tiêu đề/chân trang lặp ≥ nửa số trang: "TÀI
+    LIỆU KHÓA HỌC 2K11", "GV: …") khỏi Markdown — ODL giữ header/footer (để không
+    nuốt câu đầu trang) nên chữ này lọt vào thân bài Word."""
+    try:
+        running = _running_texts(doc) if doc.page_count >= 2 else set()
+    except Exception:
+        running = set()
+    try:
+        from core.figure_rules import is_brand_line
+    except Exception:
+        is_brand_line = lambda t: False      # noqa: E731
+    if not md_text:
+        return md_text
+    out = []
+    for line in md_text.split('\n'):
+        plain = re.sub(r'[*#_`>|]', ' ', line).strip()
+        if plain and not line.lstrip().startswith('!['):
+            if _running_key(plain) in running or is_brand_line(plain):
+                continue                     # chữ chạy / dòng chỉ là quảng bá
+        out.append(line)
+    return '\n'.join(out)
 
 
 def strip_odl_images(md_text: str) -> str:
@@ -676,38 +874,105 @@ def collect_page_figures(page, fig_dir: Path, page_no: int, lines=None,
     lines = lines if lines is not None else _page_lines(page)
     zoom = ZOOM
 
+    gem_boxes = [b for b in _gemini_boxes(fig_dir, page_no, page)
+                 if b['placed'] and b['rect'] is not None]
+    drop_ids: list = []
+    protected: list = []
+    ds_tabs: list = []
     if scan:
         zoom = ZOOM_SCAN
         tabs = []
         rects = _scan_raster_rects(page)
     else:
+        from core.figure_rules import is_cover_page, is_blank_page, not_figure_reason
+        # Trang BÌA (ảnh tác giả, logo) / trang TRẮNG (chỉ logo chìm): không hình nào
+        if is_cover_page(page) or is_blank_page(page):
+            return [], [b['id'] for b in gem_boxes if b['id'] is not None], []
+        tabs, grid_figs = _table_rects(page)
+        ds_tabs = _ds_table_rects(page)
+        # Hình Gemini chú thích "Bảng …" = bảng SỐ LIỆU (quy tắc 7 của prompt) nhưng
+        # bbox AI hay lệch (từng ra mẩu dọc 163×441, hay rơi lên bảng Đúng-Sai bên
+        # cạnh) → cắt lại theo ĐÚNG bảng số liệu thật của trang (chồng lấn nhiều
+        # nhất, không thì gần nhất) và giữ. Không có bảng số liệu → xét như hình thường.
+        data_tabs = [t for t in tabs if not any(_iou(t, d) > 0.8 for d in ds_tabs)]
+        used_tab: set = set()
+        for b in gem_boxes:
+            if b['id'] is None or 'bảng' not in (b.get('caption') or '').lower():
+                continue
+            cands = [k for k in range(len(data_tabs)) if k not in used_tab]
+            if not cands:
+                continue
+            g = b['rect']
+            k = max(cands, key=lambda k: (_inter_area(g, data_tabs[k]),
+                                          -abs((g.y0 + g.y1) - (data_tabs[k].y0 + data_tabs[k].y1))))
+            on_ds = any(_inter_area(g, d) >= 0.3 * min(_area(g), _area(d)) for d in ds_tabs)
+            if _inter_area(g, data_tabs[k]) <= 0 and not on_ds:
+                continue      # bảng không kẻ ô (find_tables không thấy) → giữ ảnh Gemini
+            used_tab.add(k)
+            _render(page, data_tabs[k], fig_dir / f"p{page_no}_fig{b['id']}.png", zoom=2.0)
+            protected.append(b['id'])
+        # Hình Gemini là bảng Đúng-Sai (đã thành các ý a–d) / ảnh thương hiệu → bỏ
+        for b in gem_boxes:
+            if b['id'] is not None and b['id'] not in protected \
+                    and not_figure_reason(page, b['rect']):
+                drop_ids.append(b['id'])
+        gem_boxes = [b for b in gem_boxes
+                     if b['id'] not in drop_ids and b['id'] not in protected]
         # Trang digital không có chữ → không phải việc của bộ trích xác định
         if len(txt.strip()) < 50:
-            return [], [], []
-        tabs, grid_figs = _table_rects(page)
+            return [], drop_ids, protected
         H = page.rect.height
         grid_figs = [r for r in grid_figs
                      if not (r.y1 < H * HEADER_FRAC or r.y0 > H * FOOTER_FRAC)
                      and _text_cover(r, lines) < 0.35]
         rects = (_raster_rects(page, tabs, lines) + _vector_rects(page, tabs, lines)
                  + grid_figs)
+        rects = [r for r in _merge_overlaps(rects) if not not_figure_reason(page, r)]
+    gem = [(b['id'], b['rect']) for b in gem_boxes]
+    if gem:
+        rects, more_drop, more_prot = _dedup_with_gemini(
+            rects, gem, tabs, ds_tabs=ds_tabs,
+            captions={b['id']: b.get('caption', '') for b in gem_boxes},
+            page=page, fig_dir=fig_dir, page_no=page_no)
+        drop_ids += more_drop
+        protected += more_prot
     if not rects:
-        return [], [], []
+        return [], drop_ids, protected
     rects = _merge_overlaps(rects)
     rects = _group_rows(rects, lines)
-    drop_ids: list = []
-    protected: list = []
-    gem = _gemini_rects(fig_dir, page_no, page)
-    if gem:
-        rects, drop_ids, protected = _dedup_with_gemini(rects, gem, tabs)
+    # Trang có lớp chữ: neo theo BỘ QUY TẮC CÙNG HÀNG (core/figure_rules G1–G4) —
+    # mốc = dòng "Câu N" ngang hàng hình / câu gần nhất phía trên đỉnh hình. Hình
+    # thuộc câu dở từ trang trước (G4) hoặc trang không có "Câu" → cách neo cũ.
+    rows, anchors = [], set()
+    if not scan:
+        try:
+            from core.figure_rules import page_rows, is_anchor_text
+            rows = page_rows(page)
+            anchors = {i for i, rw in enumerate(rows) if is_anchor_text(rw['text'])}
+        except Exception:
+            rows, anchors = [], set()
     out = []
     for k, r in enumerate(rects, 1):
         png = fig_dir / f"p{page_no}_det{k}.png"
-        if not _render(page, r, png, zoom=zoom):
+        if not _render(page, r, png, zoom=zoom, avoid=tabs):
             continue
-        out.append({'rect': r, 'png': png,
-                    'anchor': _choose_anchor(r, lines),
-                    'qnum': _qnum_above(r, lines)})
+        anchor, qnum = None, None
+        if anchors:
+            try:
+                from core.figure_rules import owner_row
+                oi = owner_row(r, rows, page.rect.width, anchors, page.rect.height)
+            except Exception:
+                oi = None
+            if oi is not None:
+                rw = rows[oi]
+                anchor = {'rect': fitz.Rect(rw['x0'], rw['y0'], rw['x1'], rw['y1']),
+                          'text': rw['text'], 'y': rw['y']}
+                m = _QNUM_RE.match(rw['text'])
+                qnum = m.group(1) if m else None
+        if anchor is None:
+            anchor = _choose_anchor(r, lines)
+        out.append({'rect': r, 'png': png, 'anchor': anchor,
+                    'qnum': qnum or _qnum_above(r, lines)})
     return out, drop_ids, protected
 
 
@@ -793,7 +1058,7 @@ def attach_figures(pdf_path, work_dir, md_path, page_range: str | None = None,
             md_text = md_path.read_text(encoding='utf-8', errors='replace')
         except Exception:
             return 0
-        md_text = strip_odl_images(md_text)
+        md_text = strip_running_text(strip_odl_images(md_text), doc)
         md_lines = md_text.split('\n')
         md_norm = [_norm(s) for s in md_lines]
         markers = _page_markers(md_lines)
@@ -816,6 +1081,12 @@ def attach_figures(pdf_path, work_dir, md_path, page_range: str | None = None,
             boxes = _gemini_boxes(fig_dir, idx + 1, page) if scan else []
             if scan and boxes:
                 _recrop_gemini(page, fig_dir, idx + 1, boxes)
+            if not scan:
+                try:     # logo chìm của tác giả không được lẫn vào hình cắt
+                    from core.figure_rules import hide_decor_images
+                    hide_decor_images(page)
+                except Exception:
+                    pass
             figs, drop_ids, protected = collect_page_figures(page, fig_dir, idx + 1, lines,
                                                              scan=scan)
             gem_prefix = f"figures/p{idx + 1}_fig"

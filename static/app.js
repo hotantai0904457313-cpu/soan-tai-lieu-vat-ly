@@ -402,10 +402,19 @@ function renderEditorPanel(doc, opts = {}) {
       content.appendChild(intro);
     }
 
-    // Câu hỏi
+    // Câu hỏi — câu ghép: khối dữ liệu chung đứng ngay trên câu đầu nhóm
     (sec.questions || []).forEach((q, qIdx) => {
+      const g = q.group_id ? groupInfo(q) : null;
+      if (g && g.leader === q) content.appendChild(buildSharedBlock(g));
       content.appendChild(buildQuestionCard(q, secIdx, qIdx));
     });
+
+    // Phần chưa có câu nào (nhận diện làm rơi cả phần) → nút chèn câu đầu tiên
+    if (!sec.is_theory && !(sec.questions || []).length) {
+      const btnAdd = el('button', 'q-edit-btn section-add-q', '＋ Thêm câu vào phần này');
+      btnAdd.addEventListener('click', () => insertQuestion(secIdx, 0, null));
+      content.appendChild(btnAdd);
+    }
   });
 
   // Nếu chưa có tài liệu, hiện empty state
@@ -418,6 +427,32 @@ function renderEditorPanel(doc, opts = {}) {
 
   // Khôi phục vị trí cuộn (tránh nhảy về đầu trang khi vẽ lại giữa phiên sửa)
   if (opts.preserveScroll) content.scrollTop = prevScroll;
+}
+
+// Dán (Ctrl+V) vào ô đề / phương án / dữ liệu chung:
+//  - clipboard CHỈ có hình (chụp màn hình Win+Shift+S, chuột phải → Sao chép hình)
+//    → thêm đúng hình đó;
+//  - còn lại → CHỈ dán chữ thuần. Copy một VÙNG có cả chữ lẫn hình từ Word/PDF thì
+//    clipboard kèm 1 ẢNH CHỤP CẢ VÙNG (gồm mọi hình khác trong vùng) — trước đây ảnh
+//    đó bị dán vào câu ("dán cả hình khác vào"); HTML dán thẳng vào ô thì hiện hình
+//    nhưng không lưu được.
+function handleSmartPaste(e, onImage) {
+  const cd = e.clipboardData;
+  if (!cd) return;
+  const text = cd.getData('text/plain') || '';
+  const imgItem = Array.from(cd.items || []).find(
+    it => it.kind === 'file' && it.type && it.type.startsWith('image/'));
+  const hasText = (text.match(/[\p{L}\p{N}]/gu) || []).length >= 3;
+  e.preventDefault();
+  if (imgItem && !hasText) {
+    if (onImage) onImage(imgItem.getAsFile());
+    return;
+  }
+  if (text) document.execCommand('insertText', false, text);
+  if (imgItem) {
+    showToast('Đã dán phần CHỮ. Vùng vừa copy có cả chữ lẫn hình nên chỉ lấy được ảnh chụp cả vùng — ' +
+              'muốn thêm hình: copy RIÊNG từng hình (hoặc chụp Win+Shift+S) rồi dán lại', 'warning', 8000);
+  }
 }
 
 // Upload 1 ảnh (blob/file) lên server → gắn vào q.images → vẽ lại editor
@@ -471,8 +506,302 @@ async function addImageToQuestion(q, blob) {
   }
 }
 
+// ── Câu ghép: 1 đoạn dữ liệu dùng chung cho 2–3 câu liên tiếp ─────────
+// Mọi câu trong nhóm cùng group_id; đoạn dữ liệu + hình chung lưu ở câu ĐẦU nhóm
+// (shared_context / shared_images) — khớp core/shared_stem.py.
+function groupInfo(q) {
+  if (!q || !q.group_id || !state.currentDoc) return null;
+  for (const sec of state.currentDoc.sections || []) {
+    const members = (sec.questions || []).filter(x => x.group_id === q.group_id);
+    if (members.includes(q)) return { sec, members, leader: members[0] };
+  }
+  return null;
+}
+
+async function addSharedImage(leader, blob) {
+  if (!blob) return;
+  try {
+    showToast('Đang tải ảnh lên…', 'info', 1500);
+    const fd = new FormData();
+    fd.append('file', blob, 'paste.png');
+    const r = await fetch('/api/images', { method: 'POST', body: fd });
+    const data = await r.json();
+    if (!r.ok || !data.filename) throw new Error(data.error || 'Lỗi tải ảnh');
+    leader.shared_images = leader.shared_images || [];
+    leader.shared_images.push({ id: (data.filename || '').slice(0, 8), filename: data.filename,
+                                width: data.width || 0, height: data.height || 0, caption: '' });
+    markUnsaved();
+    renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+    showToast('Đã thêm hình chung — AI dùng hình này cho mọi câu trong nhóm', 'success');
+  } catch (e) {
+    showToast('Không thêm được ảnh: ' + e.message, 'error');
+  }
+}
+
+function buildSharedBlock(g) {
+  const leader = g.leader;
+  const box = el('div', 'shared-block');
+  const head = el('div', 'shared-head');
+  head.appendChild(el('span', 'shared-title',
+    '📎 Dữ liệu dùng chung cho Câu ' + g.members.map(m => m.number).join(', ')));
+  const acts = el('div', 'shared-acts');
+
+  const btnImg = el('button', 'q-act-btn', '🖼');
+  btnImg.title = 'Thêm hình/đồ thị chung cho cả nhóm';
+  btnImg.addEventListener('click', () => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*';
+    inp.addEventListener('change', () => { if (inp.files && inp.files[0]) addSharedImage(leader, inp.files[0]); });
+    inp.click();
+  });
+
+  const btnUn = el('button', 'q-act-btn', '✕ Bỏ ghép');
+  btnUn.title = 'Bỏ nhóm — đoạn dữ liệu chung trả về đầu đề câu ' + leader.number;
+  btnUn.addEventListener('click', () => {
+    if (!confirm('Bỏ ghép nhóm? Đoạn dữ liệu chung sẽ chuyển vào đầu đề Câu ' + leader.number + '.')) return;
+    const ctx = (leader.shared_context || '').trim();
+    leader.text = ctx ? (ctx + '\n' + (leader.text || '')).trim() : leader.text;
+    leader.images = (leader.shared_images || []).concat(leader.images || []);
+    leader.shared_context = ''; leader.shared_images = [];
+    g.members.forEach(m => { m.group_id = ''; });
+    markUnsaved();
+    renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+  });
+  acts.appendChild(btnImg);
+  acts.appendChild(btnUn);
+  head.appendChild(acts);
+  box.appendChild(head);
+
+  const txt = el('div', 'shared-text');
+  txt.contentEditable = 'true';
+  txt.textContent = leader.shared_context || '';
+  txt.dataset.placeholder = 'Dán/gõ đoạn dữ liệu dùng chung (vd: "Sử dụng dữ liệu sau để trả lời Câu 5 và Câu 6: …")';
+  txt.addEventListener('focus', () => { txt.textContent = leader.shared_context || ''; });
+  txt.addEventListener('input', () => {
+    leader.shared_context = txt.innerText.replace(/ /g, ' ').replace(/\n+$/, '');
+    markUnsaved();
+  });
+  txt.addEventListener('blur', () => rerenderMath(txt));
+  txt.addEventListener('paste', (e) => handleSmartPaste(e, blob => addSharedImage(leader, blob)));
+  box.appendChild(txt);
+
+  (leader.shared_images || []).forEach((img, idx) => {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:relative;display:inline-block;margin:6px 8px 0 0;max-width:100%;';
+    const imgEl = document.createElement('img');
+    imgEl.src = `/api/images/${img.filename}`;
+    imgEl.style.cssText = 'max-width:100%;border-radius:4px;cursor:zoom-in;display:block;';
+    imgEl.addEventListener('click', () => zoomImage(imgEl.src));
+    const del = document.createElement('button');
+    del.textContent = '✕'; del.title = 'Xóa hình chung này';
+    del.style.cssText = 'position:absolute;top:4px;right:4px;background:rgba(0,0,0,0.6);color:#fff;border:none;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px;padding:0;';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const k = leader.shared_images.indexOf(img);   // theo đúng hình, không theo idx cũ
+      if (k >= 0) leader.shared_images.splice(k, 1);
+      markUnsaved();
+      renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+    });
+    wrap.appendChild(imgEl); wrap.appendChild(del);
+    box.appendChild(wrap);
+  });
+  return box;
+}
+
+// Ghép tay khi bộ quy tắc tự động bỏ sót: câu này + (n−1) câu ngay sau cùng phần
+function groupFromQuestion(q, secIdx, qIdx) {
+  if (q.group_id) { showToast('Câu này đã thuộc nhóm — bấm "Bỏ ghép" ở khối dữ liệu chung nếu muốn đổi', 'warning'); return; }
+  const sec = state.currentDoc.sections[secIdx];
+  const ans = prompt('Đoạn dữ liệu chung dùng cho mấy câu liên tiếp (tính cả Câu ' + q.number + ')?', '2');
+  if (ans === null) return;
+  const n = parseInt(ans, 10);
+  if (!(n >= 2 && n <= 8)) { showToast('Nhập số câu từ 2 đến 8', 'warning'); return; }
+  const members = (sec.questions || []).slice(qIdx, qIdx + n);
+  if (members.length < n) { showToast('Phần này không đủ ' + n + ' câu tính từ Câu ' + q.number, 'warning'); return; }
+  if (members.some(m => m.group_id)) { showToast('Có câu đã thuộc nhóm khác — bỏ ghép nhóm đó trước', 'warning'); return; }
+  const gid = 'g_' + Math.random().toString(16).slice(2, 8);
+  members.forEach(m => { m.group_id = gid; });
+  q.shared_context = q.shared_context || '';
+  q.shared_images = q.shared_images || [];
+  markUnsaved();
+  renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+  showToast('Đã ghép Câu ' + members.map(m => m.number).join(', ') +
+            ' — dán đoạn dữ liệu chung vào khung tím phía trên Câu ' + q.number, 'success', 5000);
+}
+
+// ── Thêm / xoá phương án, ý Đúng-Sai, câu hỏi ───────────────────────────
+// Nhận diện file có thể làm rơi phương án, ý a–d hay cả câu → thầy tự bù trên editor.
+// Tối đa 4 phương án A–D và 4 ý a–d: khớp đề GDPT 2018 và các regex nhận đáp án
+// ở exporter/AI (chỉ đọc A–D, a–d).
+const MAX_CHOICES = 4;
+
+function optBody(o) { return String(o || '').replace(/^\**\s*\(?([A-Da-d])\)?\**\s*\\?[.):]?\**\s*/, ''); }
+function subBody(s) { return String(s || '').replace(/^[a-d]\s*[.)]\s*/, ''); }
+// Giữ kiểu "a)" / "a." của câu (mặc định "a)")
+function subSep(q) { const m = /^[a-d]\s*([.)])/.exec((q.sub_items || [])[0] || ''); return m ? m[1] : ')'; }
+function subLabel(i, sep) { return String.fromCharCode(97 + i) + sep + ' '; }
+function qNum(q) { return parseInt(q && q.number, 10) || 0; }
+
+// Vẽ lại editor sau khi đổi cấu trúc; focusSel = ô cần đặt con trỏ (chạy SAU
+// lượt render KaTeX mà renderEditorPanel đã hẹn trong requestAnimationFrame)
+function afterStructureEdit(focusSel) {
+  markUnsaved();
+  renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+  if (!focusSel) return;
+  requestAnimationFrame(() => {
+    const t = document.querySelector(focusSel);
+    if (t) { t.scrollIntoView({ block: 'nearest' }); t.focus(); }
+  });
+}
+
+function addOption(q) {
+  q.options = q.options || [];
+  if (q.options.length >= MAX_CHOICES) { showToast('Câu đã đủ 4 phương án A–D', 'warning'); return; }
+  ensureOptionImages(q);
+  const idx = q.options.length;
+  q.options.push(getLetter(idx) + '. ');
+  q.option_images.push([]);
+  afterStructureEdit(`#card-${q.id} .q-option-row[data-idx="${idx}"] .q-option-text`);
+}
+
+function removeOption(q, idx) {
+  const hasImg = ((q.option_images || [])[idx] || []).length > 0;
+  if ((optBody(q.options[idx]).trim() || hasImg) &&
+      !confirm('Xoá phương án ' + getLetter(idx) + '? Các phương án phía sau sẽ được đổi chữ cái.')) return;
+  ensureOptionImages(q);
+  q.options.splice(idx, 1);
+  q.option_images.splice(idx, 1);
+  q.options = q.options.map((o, i) => getLetter(i) + '. ' + optBody(o));
+  // Đáp án đúng dời theo chữ cái mới
+  const ca = String(q.correct_answer || '').trim().toUpperCase();
+  if (/^[A-D]$/.test(ca)) {
+    const ci = ca.charCodeAt(0) - 65;
+    if (ci === idx) q.correct_answer = '';
+    else if (ci > idx) q.correct_answer = getLetter(ci - 1);
+  }
+  afterStructureEdit();
+}
+
+function addSubItem(q) {
+  q.sub_items = q.sub_items || [];
+  if (q.sub_items.length >= MAX_CHOICES) { showToast('Câu đã đủ 4 ý a–d', 'warning'); return; }
+  const idx = q.sub_items.length;
+  q.sub_items.push(subLabel(idx, subSep(q)));
+  afterStructureEdit(`#card-${q.id} .q-subitem-row[data-idx="${idx}"] .q-subitem-text`);
+}
+
+function removeSubItem(q, idx) {
+  const letter = String.fromCharCode(97 + idx);
+  if (subBody(q.sub_items[idx]).trim() &&
+      !confirm('Xoá ý ' + letter + ')? Các ý phía sau sẽ được đổi chữ cái.')) return;
+  const sep = subSep(q);
+  q.sub_items.splice(idx, 1);
+  q.sub_items = q.sub_items.map((s, i) => subLabel(i, sep) + subBody(s));
+  afterStructureEdit();
+}
+
+// Câu mới mang khung theo loại phần (trắc nghiệm: A–D trống, Đúng-Sai: a–d trống);
+// phần "khác" thì theo câu bên cạnh
+function questionKind(sec, ref) {
+  if (sec.type === 'trac_nghiem_lua_chon') return 'mc';
+  if (sec.type === 'dung_sai') return 'ds';
+  if (ref && (ref.options || []).length) return 'mc';
+  if (ref && (ref.sub_items || []).length) return 'ds';
+  return '';
+}
+
+function newQuestion(kind, ref) {
+  const q = {
+    id: 'q_' + Math.random().toString(16).slice(2, 10), number: 1, text: '',
+    options: [], sub_items: [], correct_answer: '', ai_solution: '',
+    show_solution: state.showAllSolutions !== false, images: [], option_images: [],
+    raw_html: '', group_id: '', shared_context: '', shared_images: [],
+  };
+  if (kind === 'mc') {
+    for (let i = 0; i < MAX_CHOICES; i++) { q.options.push(getLetter(i) + '. '); q.option_images.push([]); }
+  } else if (kind === 'ds') {
+    const sep = ref && (ref.sub_items || []).length ? subSep(ref) : ')';
+    for (let i = 0; i < MAX_CHOICES; i++) q.sub_items.push(subLabel(i, sep));
+  }
+  return q;
+}
+
+// Chèn câu trống vào vị trí pos của phần secIdx (ref = câu bấm nút, để đoán loại).
+// Số câu: lấp đúng chỗ trống nếu đề đang thiếu số (câu bị rơi khi nhận diện),
+// còn không thì đẩy các câu phía sau lên 1.
+function insertQuestion(secIdx, pos, ref) {
+  const sec = state.currentDoc.sections[secIdx];
+  sec.questions = sec.questions || [];
+  const qs = sec.questions;
+  const nq = newQuestion(questionKind(sec, ref), ref);
+  const prev = qs[pos - 1], next = qs[pos];
+  nq.number = prev ? qNum(prev) + 1 : (next ? Math.max(1, qNum(next) - 1) : 1);
+  // Chèn GIỮA 2 câu của cùng một nhóm câu ghép → câu mới cũng dùng dữ liệu chung
+  if (prev && next && prev.group_id && prev.group_id === next.group_id) nq.group_id = prev.group_id;
+  qs.splice(pos, 0, nq);
+  for (let j = pos + 1; j < qs.length; j++) {
+    if (qNum(qs[j]) > qNum(qs[j - 1])) break;
+    qs[j].number = qNum(qs[j - 1]) + 1;
+  }
+  // Không toast: toast góc dưới phải che đúng nút "Xoá câu" của thẻ kế
+  afterStructureEdit(`#card-${nq.id} .q-text`);
+}
+
+function deleteQuestion(secIdx, qIdx) {
+  const qs = state.currentDoc.sections[secIdx].questions;
+  const q = qs[qIdx];
+  const hasContent = (q.text || '').trim() || (q.ai_solution || '').trim() ||
+    (q.options || []).some(o => optBody(o).trim()) ||
+    (q.sub_items || []).some(s => subBody(s).trim()) ||
+    (q.images || []).length || (q.shared_context || '').trim();
+  if (hasContent && !confirm('Xoá Câu ' + q.number + '? Đề, phương án, hình và lời giải của câu này sẽ mất.')) return;
+  // Số câu đang liền mạch → đánh số lại các câu sau; có chỗ hở thì giữ nguyên số
+  const consecutive = qs.every((x, i) => i === 0 || qNum(x) === qNum(qs[i - 1]) + 1);
+  // Câu ghép: đoạn dữ liệu chung nằm ở câu đầu nhóm → chuyển sang câu kế tiếp;
+  // nhóm còn 1 câu thì bỏ nhóm, đoạn dữ liệu về đầu đề câu đó (như "Bỏ ghép")
+  if (q.group_id) {
+    const leader = qs.find(x => x.group_id === q.group_id);
+    const rest = qs.filter(x => x !== q && x.group_id === q.group_id);
+    if (rest.length >= 2 && leader === q) {
+      rest[0].shared_context = q.shared_context || '';
+      rest[0].shared_images = q.shared_images || [];
+    } else if (rest.length === 1) {
+      const r = rest[0];
+      const src = leader === q ? q : r;
+      const ctx = (src.shared_context || '').trim();
+      if (ctx) r.text = (ctx + '\n' + (r.text || '')).trim();
+      r.images = (src.shared_images || []).concat(r.images || []);
+      r.shared_context = ''; r.shared_images = []; r.group_id = '';
+    }
+  }
+  qs.splice(qIdx, 1);
+  if (consecutive) for (let j = qIdx; j < qs.length; j++) qs[j].number = qNum(qs[j]) - 1;
+  afterStructureEdit();
+}
+
+function buildEditBar(q, secIdx, qIdx) {
+  const sec = state.currentDoc.sections[secIdx];
+  const bar = el('div', 'q-edit-bar');
+  const add = (label, title, fn, cls) => {
+    const b = el('button', 'q-edit-btn' + (cls ? ' ' + cls : ''), label);
+    b.title = title;
+    b.addEventListener('click', fn);
+    bar.appendChild(b);
+  };
+  const nOpt = (q.options || []).length, nSub = (q.sub_items || []).length;
+  const kind = questionKind(sec, null);
+  const showOpt = nOpt ? nOpt < MAX_CHOICES : (!nSub && kind !== 'ds');
+  const showSub = nSub ? nSub < MAX_CHOICES : (!nOpt && kind !== 'mc');
+  if (showOpt) add('＋ Phương án ' + getLetter(nOpt), 'Thêm phương án trắc nghiệm bị thiếu', () => addOption(q));
+  if (showSub) add('＋ Ý ' + String.fromCharCode(97 + nSub) + ')', 'Thêm ý Đúng-Sai bị thiếu', () => addSubItem(q));
+  add('＋ Câu phía trên', 'Chèn một câu trống ngay trên câu này', () => insertQuestion(secIdx, qIdx, q));
+  add('＋ Câu phía dưới', 'Chèn một câu trống ngay dưới câu này', () => insertQuestion(secIdx, qIdx + 1, q));
+  add('🗑 Xoá câu', 'Xoá câu này (câu nhận diện sai / bị tách thừa)', () => deleteQuestion(secIdx, qIdx), 'danger');
+  return bar;
+}
+
 function buildQuestionCard(q, secIdx, qIdx) {
-  const card = el('div', 'question-card');
+  const card = el('div', 'question-card' + (q.group_id ? ' in-group' : ''));
   card.id = `card-${q.id}`;
   card.dataset.qid = q.id;
 
@@ -483,23 +812,14 @@ function buildQuestionCard(q, secIdx, qIdx) {
   const textDiv = el('div', 'q-text');
   textDiv.contentEditable = 'true';
   textDiv.textContent = q.text;
+  textDiv.dataset.placeholder = 'Gõ hoặc dán đề câu hỏi…';
   // Focus: restore raw LaTeX để chỉnh sửa; Blur: render lại KaTeX
   textDiv.addEventListener('focus', () => { textDiv.textContent = q.text; saveCaret?.(textDiv); });
   // innerText giữ xuống dòng giữa đề và các phương án (textContent nối dính)
   textDiv.addEventListener('input', () => { q.text = textDiv.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, ''); markUnsaved(); });
   textDiv.addEventListener('blur', () => rerenderMath(textDiv));
   // Dán ảnh (Ctrl+V) trực tiếp vào câu hỏi → đăng ký vào q.images để AI đọc được
-  textDiv.addEventListener('paste', (e) => {
-    const items = e.clipboardData && e.clipboardData.items;
-    if (!items) return;
-    for (const it of items) {
-      if (it.type && it.type.startsWith('image/')) {
-        e.preventDefault();
-        addImageToQuestion(q, it.getAsFile());
-        return;
-      }
-    }
-  });
+  textDiv.addEventListener('paste', (e) => handleSmartPaste(e, blob => addImageToQuestion(q, blob)));
 
   const actions = el('div', 'q-actions');
 
@@ -521,7 +841,7 @@ function buildQuestionCard(q, secIdx, qIdx) {
     inp.click();
   });
 
-  const btnToggle = el('button', 'q-act-btn', q.show_solution ? '👁' : '🙈');
+  const btnToggle = el('button', 'q-act-btn q-toggle-btn', q.show_solution ? '👁' : '🙈');
   btnToggle.title = 'Ẩn/hiện lời giải';
   btnToggle.addEventListener('click', () => toggleSolution(q, btnToggle, card));
 
@@ -536,8 +856,15 @@ function buildQuestionCard(q, secIdx, qIdx) {
     renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
   });
 
+  // Ghép đề chung (câu ghép) — khi tự nhận diện bỏ sót
+  const btnGroup = el('button', 'q-act-btn', '🔗');
+  btnGroup.title = q.group_id ? 'Câu này dùng đoạn dữ liệu chung của nhóm'
+                              : 'Ghép đề chung: câu này và các câu ngay sau dùng chung 1 đoạn dữ liệu';
+  btnGroup.addEventListener('click', () => groupFromQuestion(q, secIdx, qIdx));
+
   actions.appendChild(btnSolve);
   actions.appendChild(btnImg);
+  actions.appendChild(btnGroup);
   actions.appendChild(btnSplit);
   actions.appendChild(btnToggle);
   head.appendChild(num);
@@ -572,8 +899,9 @@ function buildQuestionCard(q, secIdx, qIdx) {
       // Text option — editable, bỏ prefix "A. " nếu có để sửa phần nội dung
       const textDiv = el('div', 'q-option-text');
       textDiv.contentEditable = 'true';
-      let rawOpt = o.replace(/^\**\s*\(?([A-Da-d])\)?\**\s*\\?[.):]?\**\s*/, '');
+      let rawOpt = optBody(o);
       textDiv.textContent = rawOpt;
+      textDiv.dataset.placeholder = 'Nội dung phương án ' + getLetter(idx) + '…';
       textDiv.addEventListener('focus', () => { textDiv.textContent = rawOpt; });
       textDiv.addEventListener('input', () => {
         rawOpt = textDiv.textContent;
@@ -581,6 +909,7 @@ function buildQuestionCard(q, secIdx, qIdx) {
         markUnsaved();
       });
       textDiv.addEventListener('blur', () => rerenderMath(textDiv));
+      textDiv.addEventListener('paste', (e) => handleSmartPaste(e, blob => addImageToOption(q, idx, blob)));
 
       // Hình của phương án (câu "4 phương án là 4 đồ thị"): thumbnail + ✕ + nút thêm
       ensureOptionImages(q);
@@ -613,8 +942,13 @@ function buildQuestionCard(q, secIdx, qIdx) {
       });
       optImgs.appendChild(addImg);
 
+      const del = el('button', 'q-opt-del', '✕');
+      del.title = 'Xoá phương án ' + getLetter(idx);
+      del.addEventListener('click', () => removeOption(q, idx));
+
       row.appendChild(marker);
       row.appendChild(textDiv);
+      row.appendChild(del);
       row.appendChild(optImgs);
       optsDiv.appendChild(row);
     });
@@ -624,22 +958,30 @@ function buildQuestionCard(q, secIdx, qIdx) {
   // Sub-items (đúng-sai a/b/c/d) — editable
   if (q.sub_items && q.sub_items.length) {
     const subsDiv = el('div', 'q-subitems-edit');
+    const sep = subSep(q);
     q.sub_items.forEach((s, idx) => {
       const row = el('div', 'q-subitem-row');
+      row.dataset.idx = idx;
       const label = el('span', 'q-subitem-label', String.fromCharCode(97 + idx) + ')');
       const textDiv = el('div', 'q-subitem-text');
       textDiv.contentEditable = 'true';
-      let rawSub = s.replace(/^[a-d]\s*[.)]\s*/, '');
+      let rawSub = subBody(s);
       textDiv.textContent = rawSub;
+      textDiv.dataset.placeholder = 'Nội dung ý ' + String.fromCharCode(97 + idx) + '…';
       textDiv.addEventListener('focus', () => { textDiv.textContent = rawSub; });
       textDiv.addEventListener('input', () => {
         rawSub = textDiv.textContent;
-        q.sub_items[idx] = String.fromCharCode(97 + idx) + '. ' + rawSub;
+        q.sub_items[idx] = subLabel(idx, sep) + rawSub;
         markUnsaved();
       });
       textDiv.addEventListener('blur', () => rerenderMath(textDiv));
+      textDiv.addEventListener('paste', (e) => handleSmartPaste(e, blob => addImageToQuestion(q, blob)));
+      const del = el('button', 'q-sub-del', '✕');
+      del.title = 'Xoá ý ' + String.fromCharCode(97 + idx) + ')';
+      del.addEventListener('click', () => removeSubItem(q, idx));
       row.appendChild(label);
       row.appendChild(textDiv);
+      row.appendChild(del);
       subsDiv.appendChild(row);
     });
     card.appendChild(subsDiv);
@@ -662,9 +1004,13 @@ function buildQuestionCard(q, secIdx, qIdx) {
       delBtn.style.cssText = 'position:absolute;top:4px;right:4px;background:rgba(0,0,0,0.6);color:#fff;border:none;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center;padding:0;';
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        q.images.splice(idx, 1);
+        // Xoá ĐÚNG hình được bấm. Trước đây splice(idx) với idx cũ: xoá hình thứ 2
+        // sau khi đã xoá 1 hình thì trúng hình khác / không xoá gì, rồi lần dán ảnh
+        // kế tiếp vẽ lại editor làm "hình đã xoá" hiện lại
+        const k = q.images.indexOf(img);
+        if (k >= 0) q.images.splice(k, 1);
         markUnsaved();
-        wrapper.remove();
+        renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
       });
 
       wrapper.appendChild(imgEl);
@@ -672,6 +1018,9 @@ function buildQuestionCard(q, secIdx, qIdx) {
       card.appendChild(wrapper);
     });
   }
+
+  // Bù phần nhận diện bị rơi: thêm phương án / ý, chèn câu, xoá câu thừa
+  card.appendChild(buildEditBar(q, secIdx, qIdx));
 
   // Solution box
   const solBox = buildSolutionBox(q);
@@ -712,7 +1061,7 @@ function toggleAllSolutions(show) {
       const card = document.getElementById(`card-${q.id}`);
       if (!card) return;
       // :not(.q-solve-btn) — nút đầu tiên là nút Giải 🤖, không được đổi icon nó
-      const btn = card.querySelector('.q-act-btn:not(.q-solve-btn)');
+      const btn = card.querySelector('.q-toggle-btn');
       if (btn) btn.textContent = show ? '👁' : '🙈';
       const box = card.querySelector('.solution-box');
       if (box) box.classList.toggle('hidden', !show);
@@ -1152,6 +1501,31 @@ async function solveAll() {
     const decoder = new TextDecoder();
     let buffer = '';
 
+    // Gắn lời giải vào đề + vẽ lại ô lời giải; trả số câu đã gắn
+    const applySolutions = (solutions) => {
+      let cnt = 0;
+      state.currentDoc.sections?.forEach(sec => {
+        sec.questions?.forEach(q => {
+          if (solutions[q.id]) {
+            q.ai_solution = solutions[q.id];
+            q.show_solution = true;
+            const box = document.getElementById(`sol-${q.id}`);
+            if (box) {
+              box.classList.remove('hidden');
+              const textEl = box.querySelector('.sol-text');
+              if (textEl) {
+                textEl.textContent = q.ai_solution;
+                textEl.style.color = '#1e3a6e';
+                rerenderMath(textEl);
+              }
+            }
+            cnt++;
+          }
+        });
+      });
+      return cnt;
+    };
+
     const processLine = (line) => {
         if (!line.startsWith('data: ')) return;
         let event;
@@ -1162,29 +1536,20 @@ async function solveAll() {
           const preview = event.text?.replace(/\n/g, ' ').slice(0, 50);
           showAIStatus(`AI đang giải... ${preview}`);
 
+        } else if (event.type === 'partial') {
+          // Đề được chia nhiều phần giải song song — phần nào xong hiện ngay phần đó
+          applySolutions(event.solutions || {});
+          const prog = `AI đang giải — đã xong ${event.done}/${event.total} câu...`;
+          showAIStatus(prog);
+          $('loading-text').textContent = prog;
+
+        } else if (event.type === 'notice') {
+          // Đường gọi AI hỏng giữa chừng (9Router hết lượt…) → server đã tự chuyển
+          showToast(event.text, 'warning', 12000);
+
         } else if (event.type === 'done') {
-          const solutions = event.solutions || {};
-          let cnt = 0;
-          state.currentDoc.sections?.forEach(sec => {
-            sec.questions?.forEach(q => {
-              if (solutions[q.id]) {
-                q.ai_solution = solutions[q.id];
-                q.show_solution = true;
-                const box = document.getElementById(`sol-${q.id}`);
-                if (box) {
-                  box.classList.remove('hidden');
-                  const textEl = box.querySelector('.sol-text');
-                  if (textEl) {
-                    textEl.textContent = q.ai_solution;
-                    textEl.style.color = '#1e3a6e';
-                    rerenderMath(textEl);
-                  }
-                }
-                cnt++;
-              }
-            });
-          });
-          showToast(`AI đã giải ${cnt} câu!`, 'success');
+          const cnt = applySolutions(event.solutions || {});
+          showToast(`AI đã giải ${cnt} câu! Bấm "📤 Xuất đề Azota" để ra file form Azota.`, 'success', 5000);
           showAIStatus('');
 
         } else if (event.type === 'error') {
@@ -1242,13 +1607,21 @@ async function solveOne(q, card, btn) {
   btn.textContent = '⏳';
   btn.disabled = true;
 
+  // Câu ghép: câu sau trong nhóm không tự mang đoạn dữ liệu chung → gửi kèm,
+  // không thì AI giải câu đó thiếu đề
+  const g = groupInfo(q);
+  const sendQ = (g && g.leader !== q)
+    ? Object.assign({}, q, { shared_context: g.leader.shared_context || '',
+                             shared_images: g.leader.shared_images || [], group_id: '' })
+    : q;
+
   // Tạo doc tạm chỉ có 1 section với 1 câu
   const miniDoc = {
     title: state.currentDoc?.title || '',
     // Giữ phạm vi kiến thức — thiếu dòng này thì giải từng câu mất ràng buộc
     ai_scope: state.currentDoc?.ai_scope || {},
     sections: [{ id: 'tmp', type: 'khac', label: '', intro: '',
-                  questions: [q], is_theory: false }]
+                  questions: [sendQ], is_theory: false }]
   };
 
   try {
@@ -1270,7 +1643,7 @@ async function solveOne(q, card, btn) {
         if (textEl) { textEl.textContent = sol; textEl.style.color = '#1e3a6e'; rerenderMath(textEl); }
       }
       // Cập nhật nút ẩn/hiện
-      const btnToggle = card.querySelector('.q-act-btn:not(.q-solve-btn)');
+      const btnToggle = card.querySelector('.q-toggle-btn');
       if (btnToggle) btnToggle.textContent = '👁';
       markUnsaved();
       showToast('Đã giải xong câu ' + q.number, 'success', 2000);
@@ -1326,25 +1699,24 @@ async function doExportWith(fmt, showSol) {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    // Hiển thị thư mục đã lưu (từ custom header X-Saved-Dirs)
-    const savedDirs = r.headers.get('X-Saved-Dirs') || '';
-    let toastMsg = `Xuất ${fmt.toUpperCase()} thành công ${modeLabel}!`;
-    if (savedDirs) {
-      const dirs = savedDirs.split('|').filter(Boolean);
-      const labels = dirs.map(d => {
-        if (d.toLowerCase().includes('google')) return 'Google Drive';
-        if (d.toLowerCase().includes('onedrive')) return 'OneDrive';
-        if (d.toLowerCase().includes('downloads')) return 'Downloads';
-        return d.split(/[/\\]/).pop() || d;
-      });
-      if (labels.length) toastMsg += `\nĐã lưu vào: ${labels.join(', ')}`;
-    }
-    showToast(toastMsg, 'success', 4000);
+    showToast(`Xuất ${fmt.toUpperCase()} thành công ${modeLabel}!` + savedDirsText(r), 'success', 4000);
   } catch (e) {
     showToast('Lỗi: ' + e.message, 'error');
   } finally {
     hideLoading();
   }
+}
+
+// "\nĐã lưu vào: Downloads, OneDrive" — từ custom header X-Saved-Dirs của server
+function savedDirsText(r) {
+  const dirs = (r.headers.get('X-Saved-Dirs') || '').split('|').filter(Boolean);
+  const labels = dirs.map(d => {
+    if (d.toLowerCase().includes('google')) return 'Google Drive';
+    if (d.toLowerCase().includes('onedrive')) return 'OneDrive';
+    if (d.toLowerCase().includes('downloads')) return 'Downloads';
+    return d.split(/[/\\]/).pop() || d;
+  });
+  return labels.length ? `\nĐã lưu vào: ${labels.join(', ')}` : '';
 }
 
 function toggleExportMenu(mode) {
@@ -1389,6 +1761,191 @@ async function exportAnswerTable() {
     a.click();
     URL.revokeObjectURL(url);
     showToast('Đã xuất bảng đáp án!', 'success');
+  } catch (e) {
+    showToast('Lỗi: ' + e.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+// ── Xuất đề Azota (core/azota_export.py) ──────────────────────────
+// Bảng đáp án do server dựng (cùng quy tắc với file xuất). Thầy chọn lại đáp án →
+// ghi vào q.correct_answer: trắc nghiệm 'B' · đúng/sai 'ĐSĐ?' (? = theo AI) · trả lời ngắn '1,9'
+let azotaData = null;
+let azotaChanged = false;
+const AZ_KIND = { mcq: 'Nhiều lựa chọn', tf: 'Đúng/Sai', short: 'Trả lời ngắn', essay: 'Tự luận' };
+
+function azotaFindQ(id) {
+  for (const s of state.currentDoc?.sections || [])
+    for (const q of s.questions || []) if (q.id === id) return q;
+  return null;
+}
+
+async function azotaFetchPreview() {
+  const r = await fetch('/api/export/azota/preview', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document: state.currentDoc }),
+  });
+  const data = await r.json().catch(() => ({ error: 'Máy chủ trả lời không hợp lệ' }));
+  if (!r.ok || data.error) throw new Error(data.error || 'Lỗi soát đề Azota');
+  return data;
+}
+
+async function openAzota() {
+  if (!state.currentDoc) { showToast('Chưa có tài liệu để xuất', 'warning'); return; }
+  showLoading('Đang soát đề theo form Azota...');
+  try {
+    azotaData = await azotaFetchPreview();
+  } catch (e) {
+    showToast(e.message, 'error');
+    return;
+  } finally {
+    hideLoading();
+  }
+  if (!azotaData.n_questions) {
+    showToast('Tài liệu chưa có câu hỏi nào để đưa vào đề Azota', 'warning');
+    return;
+  }
+  azotaChanged = false;
+  $('az-title').value = azotaData.title_default || '';
+  $('az-header').value = (azotaData.header_default || []).join('\n');
+  $('az-with-sol').checked = azotaData.with_solutions_default !== false;
+  renderAzotaTable();
+  $('azota-modal').classList.add('show');
+}
+
+function closeAzota() {
+  closeModal('azota-modal');
+  // Đáp án trắc nghiệm vừa chọn → editor tô xanh đúng phương án
+  if (azotaChanged) renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+}
+
+async function azotaRefresh() {
+  const top = $('az-table').scrollTop;
+  try {
+    azotaData = { ...azotaData, ...(await azotaFetchPreview()) };
+  } catch (e) {
+    showToast(e.message, 'error');
+    return;
+  }
+  renderAzotaTable();
+  $('az-table').scrollTop = top;
+}
+
+function azotaSetAnswer(id, value) {
+  const q = azotaFindQ(id);
+  if (!q) return;
+  q.correct_answer = value;
+  azotaChanged = true;
+  markUnsaved();
+  azotaRefresh();
+}
+
+function azotaAnswerCell(row) {
+  const cell = el('td', 'az-ans');
+  const src = row.source === 'thay' ? 'Thầy' : row.source === 'ai' ? 'AI' : '';
+  if (row.kind === 'mcq') {
+    'ABCD'.split('').forEach((L, i) => {
+      const b = el('button', 'az-opt' + (row.answer === L ? ' on' : ''));
+      b.textContent = L;
+      b.disabled = i >= row.n_items;
+      // Bấm lại đáp án Thầy đã chọn → bỏ chọn, quay về đáp án AI
+      b.onclick = () => azotaSetAnswer(row.id, row.source === 'thay' && row.answer === L ? '' : L);
+      cell.appendChild(b);
+    });
+  } else if (row.kind === 'tf') {
+    const q = azotaFindQ(row.id);
+    const cur = String(q?.correct_answer || '').replace(/[\s,;/|-]/g, '');
+    const manual = /^[ĐđDdSs?]{4}$/.test(cur) ? cur.toUpperCase().replace(/D/g, 'Đ').split('') : ['?', '?', '?', '?'];
+    (row.answer || '????').split('').forEach((ch, i) => {
+      const b = el('button', 'az-opt az-tf ' + (ch === 'Đ' ? 'dung' : ch === 'S' ? 'sai' : ''));
+      b.textContent = `${'abcd'[i]}) ${ch}`;
+      b.disabled = i >= row.n_items;
+      b.title = 'Bấm để đổi Đúng ↔ Sai';
+      b.onclick = () => {
+        manual[i] = ch === 'Đ' ? 'S' : 'Đ';
+        azotaSetAnswer(row.id, manual.join(''));
+      };
+      cell.appendChild(b);
+    });
+  } else if (row.kind === 'short') {
+    const inp = el('input', 'az-short');
+    inp.value = row.answer;
+    inp.placeholder = 'vd 1,9';
+    inp.title = 'Tối đa 4 ký tự số, dấu phẩy thập phân';
+    inp.onchange = () => azotaSetAnswer(row.id, inp.value.trim());
+    inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
+    cell.appendChild(inp);
+  } else {
+    cell.appendChild(el('span', 'az-muted', '—'));
+  }
+  if (src) cell.appendChild(el('span', 'az-src ' + row.source, src));
+  return cell;
+}
+
+function renderAzotaTable() {
+  const d = azotaData;
+  const parts = d.parts.map(p => `Phần ${p.roman}: ${p.questions.length} câu`).join(' · ');
+  $('az-summary').innerHTML = `<b>${d.n_questions} câu</b> — ${escHtml(parts)} · ` +
+    (d.n_warn ? `<span class="az-bad">${d.n_warn} câu cần xem lại</span>`
+              : '<span class="az-good">đủ đáp án, không có ghi chú</span>') +
+    (d.skipped || []).map(s => `<div class="az-muted">Bỏ: ${escHtml(s)}</div>`).join('');
+
+  const tbl = el('table', 'az-tbl');
+  d.parts.forEach(p => {
+    const hr = el('tr', 'az-part');
+    const th = el('td', '', escHtml(p.title + (p.label ? `  (${p.label})` : '')));
+    th.colSpan = 4;
+    hr.appendChild(th);
+    tbl.appendChild(hr);
+    p.questions.forEach(row => {
+      const tr = el('tr', row.notes.length ? 'warn' : '');
+      tr.appendChild(el('td', 'az-num', `Câu ${row.n}`));
+      const pv = el('td', 'az-pv', escHtml(row.preview || '(không có chữ)'));
+      pv.title = AZ_KIND[row.kind] || '';
+      tr.appendChild(pv);
+      tr.appendChild(azotaAnswerCell(row));
+      tr.appendChild(el('td', row.notes.length ? 'az-note' : 'az-good', escHtml(row.notes.join('; ')) || '✓'));
+      tbl.appendChild(tr);
+    });
+  });
+  const box = $('az-table');
+  box.innerHTML = '';
+  box.appendChild(tbl);
+}
+
+async function doExportAzota() {
+  const title = $('az-title').value.trim();
+  const header = $('az-header').value.split('\n').map(s => s.trim()).filter(Boolean);
+  showLoading('Đang xuất đề Azota...');
+  try {
+    const r = await fetch('/api/export/azota', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document: state.currentDoc, title, header,
+                             with_solutions: $('az-with-sol').checked }),
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      showToast(err.error || 'Lỗi xuất đề Azota', 'error');
+      return;
+    }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (title || state.currentDoc.title || 'De').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) + '_Azota.docx';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    const [put, want] = (r.headers.get('X-Azota-Pics') || '0/0').split('/').map(Number);
+    const notes = Number(r.headers.get('X-Azota-Notes') || 0);
+    let msg = `Đã xuất đề Azota (${azotaData.n_questions} câu)!` + savedDirsText(r) +
+              '\nMở bằng Word, chạy AIOMT rồi mới tải lên Azota.';
+    if (put < want) msg += `\n⚠ ${want - put} hình không đọc được — xem lại trong Word.`;
+    if (notes) msg += `\n⚠ Còn ${notes} ghi chú cần xem (bảng trong hộp thoại).`;
+    showToast(msg, put < want || notes ? 'warning' : 'success', 9000);
   } catch (e) {
     showToast('Lỗi: ' + e.message, 'error');
   } finally {

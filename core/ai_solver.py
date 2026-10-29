@@ -5,10 +5,11 @@ Gửi toàn bộ đề trong 1 request, stream kết quả về frontend qua SSE
 import re, time, random
 from typing import Generator
 from core.document_model import Document, Question
+from core.shared_stem import context_for
 
 THEORY_TYPES  = {'trac_nghiem_lua_chon', 'dung_sai', 'ly_thuyet'}
 
-# Hạn mức độ dài trả lời. Model 'thinking' (ag/gemini-3.7-flash-low) tiêu tốn
+# Hạn mức độ dài trả lời. Model 'thinking' (các model ag/gemini-…) tiêu tốn
 # token cho cả phần suy nghĩ, nên mức cũ 8000 khiến đề dài bị cắt giữa chừng →
 # các câu cuối không có [CÂU n] → thầy phải bấm giải lại từng câu.
 MAX_TOKENS = 32000
@@ -17,6 +18,8 @@ SYSTEM_PROMPT = """Bạn là giáo viên Vật lý THPT Việt Nam giỏi. Lời
 KHÔNG thêm bất kỳ text nào ngoài định dạng.
 
 Mỗi câu bắt đầu bằng dòng riêng: [CÂU <số>]
+Khối [DỮ LIỆU CHUNG cho CÂU a, CÂU b] là đề bài dùng chung cho các câu đó — giải
+từng câu trong nhóm PHẢI dùng dữ liệu này; KHÔNG viết lời giải cho khối dữ liệu chung.
 Sau đó tự nhận biết câu thuộc 1 trong 2 TRƯỜNG HỢP và trình bày đúng kiểu:
 
 ▶ TRƯỜNG HỢP 1 — BÀI TÍNH TOÁN / ĐỒ THỊ:
@@ -88,7 +91,9 @@ def _build_full_prompt(doc: Document, only_ids: set = None) -> tuple[str, dict]:
         if hint:
             sec_head.append(f"(Định dạng lời giải: {hint})")
         head_written = False
-        for q in section.questions:
+        printed_groups = set()
+        first_gnum = gnum + 1                   # [CÂU n] của câu đầu phần
+        for qi, q in enumerate(section.questions):
             gnum += 1
             num_to_id[str(gnum)] = q.id
             if only_ids is not None and q.id not in only_ids:
@@ -96,6 +101,16 @@ def _build_full_prompt(doc: Document, only_ids: set = None) -> tuple[str, dict]:
             if not head_written:
                 lines.extend(sec_head)
                 head_written = True
+            # Câu ghép: in đoạn dữ liệu chung 1 lần trước câu đầu tiên của nhóm được in
+            # (kể cả lượt giải bù chỉ in câu sau của nhóm — không thì câu đó thiếu đề)
+            ctx, ctx_imgs, members = context_for(section, q)
+            if ctx and q.group_id not in printed_groups:
+                printed_groups.add(q.group_id)
+                gnums = [first_gnum + section.questions.index(m) for m in members]
+                tag = ', '.join(f'CÂU {n}' for n in gnums)
+                lines.append(f"\n[DỮ LIỆU CHUNG cho {tag}]"
+                             + (" (có hình)" if ctx_imgs else ""))
+                lines.append(ctx)
             lines.append(f"\n[CÂU {gnum}]")
             lines.append(q.text)
             if q.options:
@@ -182,7 +197,8 @@ def _call_9router(prompt: str, model: str, api_key: str,
         'max_tokens': MAX_TOKENS,
         'stream': False,
     }
-    for attempt in range(4):
+    from core.model_chain import looks_dead, looks_exhausted
+    for attempt in range(3):
         try:
             r = requests.post(f'{base_url}/chat/completions',
                               json=payload, headers=headers, timeout=300)
@@ -209,17 +225,21 @@ def _call_9router(prompt: str, model: str, api_key: str,
                 # Standard JSON response
                 return _j.loads(raw)['choices'][0]['message']['content'].strip()
             elif r.status_code in (429, 503):
-                time.sleep((2 ** attempt) + random.uniform(0, 2))
+                body = f'9Router lỗi {r.status_code}: {r.text[:300]}'
+                # HẾT LƯỢT ("All accounts unavailable … reset after 2h") / model chết →
+                # chờ thử lại vô ích: báo ngay để _SolveRoute chuyển khóa Gemini của thầy
+                if looks_exhausted(body) or looks_dead(body):
+                    raise RuntimeError(body)
+                time.sleep(1.5 * (attempt + 1) + random.uniform(0, 1))   # 429 theo phút
             else:
                 raise ValueError(f'9Router lỗi {r.status_code}: {r.text[:300]}')
         except requests.exceptions.ConnectionError:
-            raise RuntimeError(
-                'Không kết nối được 9Router tại ' + base_url +
-                '. Hãy chạy: cd 9router-master/9router-master && npm run dev')
+            raise RuntimeError('Không kết nối được 9Router tại ' + base_url +
+                               ' (9Router chưa chạy?)')
         except requests.exceptions.Timeout:
-            if attempt == 3: raise
-            time.sleep(5)
-    raise RuntimeError('9Router: quá nhiều yêu cầu, thử lại sau.')
+            if attempt == 2: raise
+            time.sleep(3)
+    raise RuntimeError('9Router: quá nhiều yêu cầu (429), thử lại sau.')
 
 
 def _stream_9router(prompt: str, model: str, api_key: str,
@@ -318,9 +338,20 @@ def _stream_claude(prompt: str, model: str, api_key: str,
 
 # ── Gemini (fallback) ─────────────────────────────────────────────
 
-GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash']
-# Model mac dinh qua 9Router Antigravity (uu tien, da ket noi)
-DEFAULT_9ROUTER_MODEL = 'ag/gemini-3.7-flash-low'
+try:     # tên model khai báo DUY NHẤT ở config.py
+    from config import GEMINI_DIRECT_MODELS, CLAUDE_MODEL_FAST, CLAUDE_MODEL_STRONG
+except Exception:  # chạy lẻ ngoài app
+    GEMINI_DIRECT_MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash']
+    CLAUDE_MODEL_FAST, CLAUDE_MODEL_STRONG = 'claude-haiku-4-5-20251001', 'claude-sonnet-4-6'
+GEMINI_MODELS = list(GEMINI_DIRECT_MODELS)
+
+
+def _default_9router_model() -> str:
+    """Model 9Router mặc định LÚC NÀY: model còn sống đứng đầu config.VISION_MODELS
+    (core/model_chain) — không ghi cứng tên model ở đây nữa."""
+    from core.model_chain import primary
+    return primary()
+
 
 def _call_gemini(prompt: str, model: str, api_key: str) -> str:
     import google.generativeai as genai
@@ -393,6 +424,21 @@ def _q_has_images(q) -> bool:
     return bool(q.images) or any(bool(x) for x in (getattr(q, 'option_images', None) or []))
 
 
+def image_questions(doc: Document) -> list:
+    """Các câu cần giải bằng Vision → [(câu, đoạn dữ liệu chung, hình chung)].
+    Câu trong nhóm câu ghép có HÌNH CHUNG cũng phải qua Vision (đồ thị nằm ở đoạn
+    dữ liệu, không ở câu)."""
+    out = []
+    for s in doc.sections:
+        if s.is_theory:
+            continue
+        for q in s.questions:
+            ctx, ctx_imgs, _ = context_for(s, q)
+            if _q_has_images(q) or ctx_imgs:
+                out.append((q, ctx, ctx_imgs))
+    return out
+
+
 def _png_bytes(b: bytes) -> bytes | None:
     """Ảnh gửi AI phải là PNG/JPEG thật — file .wmf cũ (hoặc .png ruột WMF) → PNG."""
     try:
@@ -416,10 +462,14 @@ def _png_bytes(b: bytes) -> bytes | None:
 
 def _vision_solve_one(q: Question, model: str,
                       niner_key: str = '', niner_url: str = 'http://localhost:20128/v1',
-                      gemini_key: str = '', scope_text: str = '') -> str | None:
+                      gemini_key: str = '', scope_text: str = '',
+                      ctx_text: str = '', ctx_images: list = None,
+                      skip_router: bool = False) -> str | None:
     """Giải 1 câu CÓ HÌNH bằng Vision (gửi kèm ảnh). Hình của từng PHƯƠNG ÁN (câu
     "4 phương án là 4 đồ thị") gửi kèm nhãn "Phương án X:" ngay trước ảnh để model
-    biết ảnh nào của phương án nào. Trả lời giải hoặc None."""
+    biết ảnh nào của phương án nào. Trả lời giải hoặc None.
+    skip_router: lượt giải này đã biết 9Router hết lượt → đi thẳng khóa Gemini."""
+    from core.model_chain import cooldown_for, is_dead, looks_dead, looks_exhausted, mark_dead
     import os, base64
     from config import UPLOAD_DIR
     img_dir = os.path.join(UPLOAD_DIR, 'images')
@@ -435,6 +485,10 @@ def _vision_solve_one(q: Question, model: str,
             return None
 
     labeled = []                          # (nhãn, bytes)
+    for im in ctx_images or []:           # hình của đoạn dữ liệu chung (câu ghép)
+        b = _read(im.filename)
+        if b:
+            labeled.append(('Hình của dữ liệu chung:', b))
     for im in q.images:
         b = _read(im.filename)
         if b:
@@ -453,6 +507,9 @@ def _vision_solve_one(q: Question, model: str,
         qtext += "\n" + "\n".join(q.options)
     if q.sub_items:
         qtext += "\n" + "\n".join(q.sub_items)
+    if ctx_text:
+        qtext = ("[DỮ LIỆU CHUNG — đề bài dùng cho câu dưới đây, không giải riêng khối này]\n"
+                 + ctx_text + "\n\n" + qtext)
     # Ràng buộc phạm vi phải đi kèm cả đường Vision — câu có đồ thị được giải
     # lại bằng Vision và ĐÈ lên đáp án text, bỏ sót là vỡ ràng buộc
     if scope_text:
@@ -476,32 +533,60 @@ def _vision_solve_one(q: Question, model: str,
         return (resp.choices[0].message.content or '').strip()
 
     # 1) Model đã chọn nếu là 9Router (kr/claude, gc/gemini... đều hỗ trợ vision)
-    if _is_9router_model(model) and niner_key is not None:
+    if (_is_9router_model(model) and niner_key is not None
+            and not skip_router and not is_dead(model)):
         try:
-            return _vision_clean(_via_router(model), q.number)
-        except Exception:
-            pass
+            out = _via_router(model)
+            if looks_dead(text=out) or looks_exhausted(text=out):
+                raise RuntimeError(out[:200])
+            if out:
+                return _vision_clean(out, q.number)
+        except Exception as e:
+            # Ghi nhận để các phần còn lại của lượt giải (và lượt sau) chuyển ngay
+            if looks_dead(e):
+                mark_dead(model, str(e))
+            elif looks_exhausted(e):
+                mark_dead(model, str(e), ttl=cooldown_for(e))
     # 2) Fallback Gemini API trực tiếp (luôn có vision)
     if gemini_key:
+        import google.generativeai as genai
+        genai.configure(api_key=gemini_key)
+        parts = [qtext]
+        for label, b in labeled:
+            if label:
+                parts.append(label)
+            parts.append({"mime_type": "image/png", "data": b})
+        # Thầy chọn model Gemini trực tiếp thì đọc hình bằng chính model đó; model hết
+        # hạn mức (429) → model kế trong config.GEMINI_DIRECT_MODELS
+        cands = ([model] if model.startswith('gemini-') else []) + \
+                [m for m in GEMINI_MODELS if m != model]
+        for gmodel in cands:
+            try:
+                gm = genai.GenerativeModel(gmodel, system_instruction=VISION_PHYSICS_PROMPT)
+                resp = gm.generate_content(parts, request_options={'timeout': 120})
+                out = (resp.text or '').strip()
+                if out:
+                    return _vision_clean(out, q.number)
+            except Exception as e:
+                if '429' in str(e) or 'quota' in str(e).lower():
+                    continue
+                break
+    # 3) Fallback: các model trong config.VISION_MODELS qua 9Router, model chết thì
+    #    thử model kế (model chết có khi trả HTTP 200 + câu thông báo → phải đọc nội dung)
+    from core.model_chain import looks_dead, mark_dead, vision_models
+    for mdl in vision_models():
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=gemini_key)
-            gm = genai.GenerativeModel('gemini-2.5-flash',
-                                       system_instruction=VISION_PHYSICS_PROMPT)
-            parts = [qtext]
-            for label, b in labeled:
-                if label:
-                    parts.append(label)
-                parts.append({"mime_type": "image/png", "data": b})
-            resp = gm.generate_content(parts, request_options={'timeout': 120})
-            return _vision_clean((resp.text or '').strip(), q.number)
-        except Exception:
-            pass
-    # 3) Fallback Gemini 3 Flash qua 9Router (Antigravity)
-    try:
-        return _vision_clean(_via_router('ag/gemini-3.7-flash-low'), q.number)
-    except Exception:
-        return None
+            out = _via_router(mdl)
+        except Exception as e:
+            if looks_dead(e):
+                mark_dead(mdl, str(e))
+                continue
+            return None
+        if looks_dead(text=out):
+            mark_dead(mdl, out)
+            continue
+        return _vision_clean(out, q.number)
+    return None
 
 
 def _vision_clean(text: str, number: int) -> str:
@@ -525,26 +610,289 @@ def _solve_image_questions(doc: Document, model: str,
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from core.chuong_trinh import build_scope_prompt
 
-    img_qs = [q for s in doc.sections if not s.is_theory
-              for q in s.questions if _q_has_images(q)]
+    img_qs = image_questions(doc)
     if not img_qs:
         return {}
     scope_text = build_scope_prompt(getattr(doc, 'ai_scope', None))
     results = {}
 
-    def _work(q):
+    def _work(item):
+        q, ctx, ctx_imgs = item
         try:
             return q.id, _vision_solve_one(q, model, niner_key, niner_url,
-                                           gemini_key, scope_text)
+                                           gemini_key, scope_text, ctx, ctx_imgs)
         except Exception:
             return q.id, None
 
     with ThreadPoolExecutor(max_workers=3) as ex:
-        for fut in as_completed([ex.submit(_work, q) for q in img_qs]):
+        for fut in as_completed([ex.submit(_work, it) for it in img_qs]):
             qid, sol = fut.result()
             if sol:
                 results[qid] = sol
     return results
+
+
+# ── Giải bài NHANH: chia đề thành nhiều phần gọi SONG SONG + tự chuyển khóa ──────
+#
+# Trước 16/10/2026: cả đề 1 lượt gọi (tuần tự) → giải bù câu thiếu (tuần tự) → RỒI
+# mới giải lại câu có hình bằng Vision (câu có hình bị giải 2 lần); 9Router hết lượt
+# giữa chừng thì chờ thử lại ~15 s rồi báo lỗi, không dùng khóa Gemini của thầy.
+# Giờ: câu chữ chia thành nhiều phần (giữ nguyên số [CÂU n] toàn cục + nhóm câu ghép
+# không bị tách), câu có hình đi Vision NGAY, tất cả chạy cùng lúc; xong phần nào gửi
+# về giao diện phần đó; đường gọi hỏng (hết lượt / sập / model chết) → mọi phần CÒN
+# LẠI tự chuyển đường kế (_SolveRoute), câu chưa có lời giải được giải bù.
+
+SOLVE_WORKERS = 4          # số lượt gọi cùng lúc qua 9Router
+SOLVE_WORKERS_DIRECT = 3   # khóa Gemini trực tiếp: hạn mức theo phút thấp hơn
+SOLVE_CHUNK_MAX = 8        # tối đa số câu / lượt gọi (nhiều hơn → chia thêm vòng)
+SOLVE_CHUNK_MIN = 3        # ít câu quá thì gộp lại (mỗi lượt gọi tốn ~2–3 s khởi động)
+SOLVE_FILL_ROUNDS = 2      # số vòng giải bù câu còn thiếu
+
+
+def _real_claude_key(k: str) -> bool:
+    """Ô "API key Claude" của thầy từng chứa khóa 9Router (sk-b…) → chỉ coi là khóa
+    Anthropic thật khi đúng tiền tố, để không tự chuyển sang Claude rồi nhận 401."""
+    return bool(k) and k.startswith('sk-ant')
+
+
+class _SolveRoute:
+    """Các đường gọi AI cho 1 lượt Giải bài, xếp theo ưu tiên. Đường đang dùng hỏng
+    (9Router hết lượt / sập / model chết, khóa trực tiếp hết hạn mức…) → mọi phần CÒN
+    LẠI tự chuyển đường kế; lý do ghi vào self.notices để báo thầy."""
+
+    def __init__(self, model: str, gemini_key: str = '', claude_key: str = '',
+                 niner_key: str = '', niner_url: str = 'http://localhost:20128/v1'):
+        import threading
+        from core.model_chain import is_dead
+        self.keys = (gemini_key, claude_key, niner_key, niner_url)
+        model = model or _default_9router_model()
+        r = []
+
+        def add(name, kind, mdl):
+            if all((k, m) != (kind, mdl) for _, k, m in r):
+                r.append((name, kind, mdl))
+
+        if _is_9router_model(model):
+            if niner_key:
+                add(f'9Router ({model})', 'router', model)
+        elif model.startswith('gemini-'):
+            if gemini_key:
+                add(f'khóa Gemini của Thầy ({model})', 'gemini', model)
+        elif model.startswith('claude-'):
+            if claude_key:
+                add(f'Claude ({model})', 'claude', model)
+        elif niner_key:                       # tên model lạ → thử qua 9Router
+            add(f'9Router ({model})', 'router', model)
+        # Dự phòng: khóa Gemini trực tiếp của thầy, rồi 9Router (khi model chính là
+        # Gemini/Claude), rồi Claude thật
+        if gemini_key:
+            add(f'khóa Gemini của Thầy ({GEMINI_MODELS[0]})', 'gemini', GEMINI_MODELS[0])
+        if niner_key:
+            dm = _default_9router_model()
+            add(f'9Router ({dm})', 'router', dm)
+        if _real_claude_key(claude_key):
+            add(f'Claude ({CLAUDE_MODEL_STRONG})', 'claude', CLAUDE_MODEL_STRONG)
+        # Model 9Router đang được nhớ là hết lượt / chết → xếp cuối (đi thẳng dự phòng)
+        r.sort(key=lambda x: x[1] == 'router' and is_dead(x[2]))
+        self.routes = r
+        self.pos = 0
+        self.notices = []
+        self.last_error = ''
+        self._lock = threading.Lock()
+
+    def current(self):
+        with self._lock:
+            return self.routes[self.pos] if self.pos < len(self.routes) else None
+
+    def router_off(self) -> bool:
+        """Lượt giải này không còn dùng 9Router (đã chuyển đường / model hết lượt)."""
+        from core.model_chain import is_dead
+        cur = self.current()
+        return cur is None or cur[1] != 'router' or is_dead(cur[2])
+
+    def _invoke(self, kind: str, mdl: str, prompt: str) -> str:
+        gemini_key, claude_key, niner_key, niner_url = self.keys
+        if kind == 'router':
+            return _call_9router(prompt, mdl, niner_key, niner_url)
+        if kind == 'gemini':
+            return _call_gemini(prompt, mdl, gemini_key)
+        return _call_claude(prompt, mdl, claude_key)
+
+    def _fail(self, i: int, err: Exception) -> None:
+        from core.model_chain import cooldown_for, looks_dead, looks_exhausted, mark_dead
+        name, kind, mdl = self.routes[i]
+        msg = str(err).strip().replace('\n', ' ')
+        with self._lock:
+            if self.pos == i:                  # luồng khác chưa chuyển đường
+                self.pos = i + 1
+                self.last_error = f'{name}: {msg[:200]}'
+                if self.pos < len(self.routes):
+                    # Câu báo cho thầy ngắn gọn; chi tiết lỗi thô chỉ ghi log
+                    if looks_dead(err):
+                        why = 'không còn dùng được (model bị gỡ)'
+                    elif looks_exhausted(err) or 'hết lượt' in msg:
+                        why = 'đã hết lượt'
+                    elif 'kết nối' in msg.lower():
+                        why = 'không kết nối được'
+                    else:
+                        why = 'bị lỗi'
+                    note = f'{name} {why} → đã tự chuyển sang {self.routes[self.pos][0]}.'
+                    self.notices.append(note)
+                    print(f'[Giải bài] {note} Chi tiết: {msg[:300]}', flush=True)
+        # Ghi nhận toàn cục SAU khi chuyển đường (luồng khác thấy model hết lượt thì
+        # đường đã chuyển, câu báo giữ đúng lý do gốc): lượt giải sau / PDF→Word / Nhập
+        # đề cũng đi thẳng dự phòng
+        if kind == 'router':
+            if looks_dead(err):
+                mark_dead(mdl, msg)
+            elif looks_exhausted(err):
+                mark_dead(mdl, msg, ttl=cooldown_for(err))
+
+    def call(self, prompt: str) -> str:
+        """Gọi AI cho 1 phần đề; đường hỏng thì tự chuyển đường kế và gọi lại phần đó."""
+        from core.model_chain import is_dead, looks_dead, looks_exhausted
+        while True:
+            with self._lock:
+                i = self.pos
+            if i >= len(self.routes):
+                raise RuntimeError(self.last_error or 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.')
+            name, kind, mdl = self.routes[i]
+            try:
+                if kind == 'router' and is_dead(mdl) and i + 1 < len(self.routes):
+                    raise RuntimeError(f'{mdl} đang hết lượt / không dùng được')
+                text = self._invoke(kind, mdl, prompt) or ''
+                if not text.strip():
+                    raise RuntimeError('AI trả về rỗng')
+                if looks_dead(text=text) or looks_exhausted(text=text):
+                    raise RuntimeError(text.strip()[:200])
+                return text
+            except Exception as e:  # noqa: BLE001
+                self._fail(i, e)
+
+
+def _make_chunks(doc: Document, ids: list, workers: int) -> list:
+    """Chia danh sách câu (đúng thứ tự đề) thành các phần gần BẰNG nhau, số phần là bội
+    của số luồng (đề 28 câu, 4 luồng → 4 phần × 7 câu: 1 vòng, thay vì 5 phần × 6 = 2
+    vòng). Nhóm câu ghép không bị tách (phần chứa câu đầu nhóm lấy cả nhóm)."""
+    if not ids:
+        return []
+    group = {}
+    for s in doc.sections:
+        for q in s.questions:
+            group[q.id] = getattr(q, 'group_id', '') or ''
+    n = len(ids)
+    rounds = -(-n // (workers * SOLVE_CHUNK_MAX))
+    n_chunks = max(1, min(workers * rounds, -(-n // SOLVE_CHUNK_MIN)))
+    sizes = [n // n_chunks + (1 if k < n % n_chunks else 0) for k in range(n_chunks)]
+    chunks, cur, k = [], [], 0
+    for idx, qid in enumerate(ids):
+        cur.append(qid)
+        nxt = ids[idx + 1] if idx + 1 < n else None
+        same_group = nxt is not None and group.get(qid) and group.get(nxt) == group.get(qid)
+        if len(cur) >= sizes[min(k, len(sizes) - 1)] and not same_group:
+            chunks.append(cur)
+            cur, k = [], k + 1
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: str = '',
+                  niner_key: str = '', niner_url: str = 'http://localhost:20128/v1',
+                  vision_model: str = None) -> Generator:
+    """Lõi Giải bài dùng chung cho solve_document và stream_solve_document. Yield:
+      {'type': 'chunk', 'text': …}            thông báo tiến độ
+      {'type': 'notice', 'text': …}           đã tự chuyển đường gọi AI
+      {'type': 'partial', 'solutions': {…}, 'done': n, 'total': N}
+      {'type': 'done', 'solutions': {…}}  hoặc  {'type': 'error', 'text': …}"""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from core.chuong_trinh import build_scope_prompt
+
+    _, num_to_id = _build_full_prompt(doc)
+    if not num_to_id:
+        yield {'type': 'done', 'solutions': {}}
+        return
+    route = _SolveRoute(model, gemini_key, claude_key, niner_key, niner_url)
+    if not route.routes:
+        yield {'type': 'error', 'text': 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.'}
+        return
+
+    order = list(num_to_id.values())              # đúng thứ tự [CÂU n] toàn cục
+    total = len(order)
+    vision_model = vision_model or model
+    img_items = {}
+    if niner_key or gemini_key:                   # Vision cần 9Router hoặc khóa Gemini
+        img_items = {q.id: (q, ctx, imgs) for q, ctx, imgs in image_questions(doc)
+                     if q.id in set(order)}
+    scope_text = build_scope_prompt(getattr(doc, 'ai_scope', None))
+    first = route.current()
+    workers = SOLVE_WORKERS if first and first[1] == 'router' else SOLVE_WORKERS_DIRECT
+    solutions, errors, told = {}, [], [0]
+
+    def _text_task(ids):
+        prompt, _ = _build_full_prompt(doc, only_ids=set(ids))
+        got = _parse_solutions(route.call(prompt), num_to_id)
+        return {k: v for k, v in got.items() if k in ids}
+
+    def _img_task(qid):
+        q, ctx, imgs = img_items[qid]
+        sol = _vision_solve_one(q, vision_model, niner_key, niner_url, gemini_key,
+                                scope_text, ctx, imgs, skip_router=route.router_off())
+        return {qid: sol} if sol else {}
+
+    def _notices():
+        out = []
+        while told[0] < len(route.notices):
+            out.append({'type': 'notice', 'text': route.notices[told[0]]})
+            told[0] += 1
+        return out
+
+    def _run(jobs):
+        """jobs: [(hàm, đối số)] → yield event theo phần xong trước."""
+        with ThreadPoolExecutor(max_workers=max(1, min(len(jobs), workers + (2 if img_items else 0)))) as ex:
+            futs = [ex.submit(fn, arg) for fn, arg in jobs]
+            for fut in as_completed(futs):
+                try:
+                    got = fut.result()
+                except Exception as e:  # noqa: BLE001
+                    errors.append(str(e))
+                    got = {}
+                got = {k: v for k, v in got.items() if k not in solutions}
+                solutions.update(got)
+                yield from _notices()
+                if got:
+                    yield {'type': 'partial', 'solutions': got,
+                           'done': len(solutions), 'total': total}
+
+    text_ids = [qid for qid in order if qid not in img_items]
+    chunks = _make_chunks(doc, text_ids, workers)
+    msg = f'⏳ Đang giải {total} câu: chia {len(chunks)} phần chạy song song'
+    if img_items:
+        msg += f' + {len(img_items)} câu có hình đọc bằng Vision'
+    yield {'type': 'chunk', 'text': msg + '…\n'}
+    yield from _run([(_text_task, c) for c in chunks] +
+                    [(_img_task, qid) for qid in order if qid in img_items])
+
+    # Giải bù: câu bị AI bỏ sót / phần lỗi / câu có hình mà Vision không đọc được
+    # (giải bằng chữ, có ghi chú [HÌNH A] — còn hơn để trống)
+    for _ in range(SOLVE_FILL_ROUNDS):
+        missing = [qid for qid in order if qid not in solutions]
+        if not missing or route.current() is None:
+            break
+        yield {'type': 'chunk', 'text': f'⏳ Đang giải bổ sung {len(missing)} câu còn thiếu…\n'}
+        before = len(solutions)
+        yield from _run([(_text_task, c) for c in _make_chunks(doc, missing, workers)])
+        if len(solutions) == before:
+            break
+
+    if not solutions:
+        yield {'type': 'error',
+               'text': errors[-1] if errors else (route.last_error or 'AI không trả lời được.')}
+        return
+    for qid in order:
+        if qid not in solutions:
+            solutions[qid] = '[AI không giải được câu này — thử lại]'
+    yield {'type': 'done', 'solutions': solutions, 'notices': list(route.notices)}
 
 
 # ── Public API ────────────────────────────────────────────────────
@@ -552,167 +900,32 @@ def _solve_image_questions(doc: Document, model: str,
 def solve_document(doc: Document,
                    gemini_key: str = '', claude_key: str = '',
                    niner_key: str = '', niner_url: str = 'http://localhost:20128/v1',
-                   model_theory: str = 'ag/gemini-3.7-flash-low',
-                   model_exercise: str = 'ag/gemini-3.7-flash-low') -> dict:
-    """
-    Giải toàn bộ đề trong 1 request. Trả về {q_id: solution_text}.
-    Thứ tự ưu tiên theo model đã chọn: 9Router > Claude > Gemini.
-    """
-    prompt, num_to_id = _build_full_prompt(doc)
-    if not num_to_id:
-        return {}
-
+                   model_theory: str = None,
+                   model_exercise: str = None) -> dict:
+    """Giải toàn đề (không stream — dùng cho giải 1 câu lẻ). Trả {q_id: lời giải}
+    hoặc {'error': …}. Model: đề có tự luận / trả lời ngắn → model_exercise."""
+    model_theory = model_theory or _default_9router_model()
+    model_exercise = model_exercise or _default_9router_model()
     has_tu_luan = any(s.type in ('tu_luan', 'tra_loi_ngan')
                       for s in doc.sections if not s.is_theory)
     model = model_exercise if has_tu_luan else model_theory
-
-    def _route(m: str, p: str = None) -> str:
-        """p: prompt cần gửi (mặc định prompt của cả đề; lượt giải bù truyền
-        prompt rút gọn chỉ gồm các câu còn thiếu)."""
-        p = prompt if p is None else p
-        # 9Router: model dạng provider/model-name (if/kimi-k2, kr/claude-sonnet-4.5...)
-        if _is_9router_model(m):
-            if niner_key:
-                return _call_9router(p, m, niner_key, niner_url)
-            raise ValueError(f'Model "{m}" cần 9Router key. Vào Cài đặt → 9Router để nhập key.')
-        # Claude direct
-        if m.startswith('claude-'):
-            if claude_key:
-                return _call_claude(p, m, claude_key)
-            # Thử qua 9Router nếu có key
-            if niner_key:
-                return _call_9router(p, m, niner_key, niner_url)
-            raise ValueError(f'Model "{m}" cần Claude API key hoặc 9Router key.')
-        # Gemini direct
-        if m.startswith('gemini-'):
-            if gemini_key:
-                return _call_gemini(p, m, gemini_key)
-            # Tu dong chuyen sang Gemini CLI qua 9Router
-            if niner_key:
-                print(f'[AI] Khong co Gemini key, tu chuyen sang {DEFAULT_9ROUTER_MODEL}', flush=True)
-                return _call_9router(p, DEFAULT_9ROUTER_MODEL, niner_key, niner_url)
-            raise ValueError('Chưa có Gemini API key. Vào Cài đặt → AI để nhập key Gemini hoặc dùng 9Router.')
-        # Model không rõ — thử theo thứ tự
-        if niner_key:
-            return _call_9router(p, m, niner_key, niner_url)
-        if gemini_key:
-            return _call_gemini(p, m, gemini_key)
-        raise ValueError('Chưa cài API key phù hợp. Vào Cài đặt → AI để thêm key.')
-
-    def _route_prompt(p: str) -> str:
-        return _route(model, p)
-
-    try:
-        text = _route(model)
-    except Exception as e:
-        return {'error': str(e)}
-
-    solutions = _parse_solutions(text, num_to_id)
-
-    # Giải bù câu còn thiếu TRƯỚC khi điền placeholder — đề dài bị cắt giữa
-    # chừng là chuyện thường, thầy không phải bấm giải lại từng câu
-    _fill_missing(doc, num_to_id, solutions, _route_prompt)
-
-    # Câu CÓ HÌNH/ĐỒ THỊ → giải lại bằng Vision (đè lên đáp án text), 3 bước tư duy
-    try:
-        img_sols = _solve_image_questions(doc, model_exercise, niner_key, niner_url, gemini_key)
-        solutions.update(img_sols)
-    except Exception:
-        pass
-
-    for num, qid in num_to_id.items():
-        if qid not in solutions:
-            solutions[qid] = '[AI không giải được câu này — thử lại]'
-
-    return solutions
+    for ev in _solve_events(doc, model, gemini_key, claude_key, niner_key, niner_url,
+                            vision_model=model_exercise):
+        if ev['type'] == 'done':
+            return ev['solutions']
+        if ev['type'] == 'error':
+            return {'error': ev['text']}
+    return {}
 
 
 def stream_solve_document(doc: Document,
                           claude_key: str = '', gemini_key: str = '',
                           niner_key: str = '', niner_url: str = 'http://localhost:20128/v1',
-                          model_exercise: str = 'ag/gemini-3.7-flash-low') -> Generator:
-    """
-    Generator yield SSE events dạng dict.
-    Mỗi event: {'type': 'chunk'|'done'|'error', 'text': ..., 'solutions': ...}
-    """
-    prompt, num_to_id = _build_full_prompt(doc)
-    if not num_to_id:
-        yield {'type': 'done', 'solutions': {}}
-        return
-
-    full_text = ''
-    try:
-        if niner_key and _is_9router_model(model_exercise):
-            # 9Router streaming
-            for chunk in _stream_9router(prompt, model_exercise, niner_key, niner_url):
-                full_text += chunk
-                yield {'type': 'chunk', 'text': chunk}
-        elif claude_key:
-            has_tu_luan = any(s.type in ('tu_luan', 'tra_loi_ngan')
-                              for s in doc.sections if not s.is_theory)
-            model = 'claude-sonnet-4-6' if has_tu_luan else 'claude-haiku-4-5-20251001'
-            for chunk in _stream_claude(prompt, model, claude_key):
-                full_text += chunk
-                yield {'type': 'chunk', 'text': chunk}
-        elif gemini_key:
-            text = _call_gemini(prompt, model_exercise, gemini_key)
-            full_text = text
-            yield {'type': 'chunk', 'text': text}
-        elif niner_key:
-            # 9Router non-streaming fallback (model không phải 9router format)
-            text = _call_9router(prompt, model_exercise, niner_key, niner_url)
-            full_text = text
-            yield {'type': 'chunk', 'text': text}
-        else:
-            yield {'type': 'error', 'text': 'Chưa cấu hình API key.'}
-            return
-    except Exception as e:
-        yield {'type': 'error', 'text': str(e)}
-        return
-
-    solutions = _parse_solutions(full_text, num_to_id)
-
-    # Giải bù câu còn thiếu (đề dài hay bị cắt giữa chừng) — làm TRƯỚC khi điền
-    # placeholder, để thầy không phải bấm giải lại từng câu
-    def _retry_call(p: str) -> str:
-        if niner_key:
-            m = model_exercise if _is_9router_model(model_exercise) else DEFAULT_9ROUTER_MODEL
-            return _call_9router(p, m, niner_key, niner_url)
-        if claude_key:
-            return _call_claude(p, 'claude-sonnet-4-6', claude_key)
-        if gemini_key:
-            return _call_gemini(p, model_exercise, gemini_key)
-        raise RuntimeError('Không có key để giải bù')
-
-    missing_first = [qid for qid in num_to_id.values() if qid not in solutions]
-    if missing_first:
-        yield {'type': 'chunk',
-               'text': f"\n\n⏳ Đang giải bổ sung {len(missing_first)} câu còn thiếu…\n"}
-        _fill_missing(doc, num_to_id, solutions, _retry_call)
-        done_n = len(missing_first) - len(
-            [q for q in missing_first if q not in solutions])
-        yield {'type': 'chunk', 'text': f"✓ Đã giải bổ sung {done_n} câu.\n"}
-
-    # Câu CÓ HÌNH/ĐỒ THỊ → giải lại bằng Vision (3 bước tư duy), đè lên đáp án text
-    try:
-        img_qs = [q for s in doc.sections if not s.is_theory
-                  for q in s.questions if _q_has_images(q)]
-        if img_qs:
-            yield {'type': 'chunk',
-                   'text': f"\n\n⏳ Đang giải {len(img_qs)} câu có hình/đồ thị bằng Vision…\n"}
-            img_sols = _solve_image_questions(doc, model_exercise, niner_key, niner_url, gemini_key)
-            if img_sols:
-                solutions.update(img_sols)
-                yield {'type': 'chunk',
-                       'text': f"✓ Đã giải {len(img_sols)} câu có hình bằng Vision.\n"}
-    except Exception:
-        pass
-
-    for num, qid in num_to_id.items():
-        if qid not in solutions:
-            solutions[qid] = '[AI không giải được câu này — thử lại]'
-
-    yield {'type': 'done', 'solutions': solutions}
+                          model_exercise: str = None) -> Generator:
+    """Generator event cho /api/ai/solve/stream (xem _solve_events): giao diện nhận
+    lời giải từng phần ngay khi xong ('partial') và thông báo khi tự chuyển khóa."""
+    yield from _solve_events(doc, model_exercise or _default_9router_model(),
+                             gemini_key, claude_key, niner_key, niner_url)
 
 
 def review_document(doc: Document,
@@ -720,9 +933,17 @@ def review_document(doc: Document,
                     niner_key: str = '', niner_url: str = 'http://localhost:20128/v1',
                     model_review: str = '') -> str:
     """Nhận xét đề: tìm lỗi, thiếu dữ kiện."""
-    questions = [f'Câu {q.number}: {q.text}'
-                 for sec in doc.sections if not sec.is_theory
-                 for q in sec.questions]
+    # Câu ghép: in đoạn dữ liệu chung trước nhóm — thiếu thì AI báo oan "thiếu dữ kiện"
+    questions = []
+    for sec in doc.sections:
+        if sec.is_theory:
+            continue
+        for q in sec.questions:
+            ctx, _, mem = context_for(sec, q)
+            if ctx and q is mem[0]:
+                nums = ', '.join(str(m.number) for m in mem)
+                questions.append(f'[Dữ liệu chung cho Câu {nums}]: {ctx}')
+            questions.append(f'Câu {q.number}: {q.text}')
     if not questions:
         return 'Không có câu hỏi nào để nhận xét.'
 
@@ -735,15 +956,15 @@ def review_document(doc: Document,
     )
     try:
         # Dùng model review nếu có, mặc định model nhẹ
-        m = model_review or DEFAULT_9ROUTER_MODEL
+        m = model_review or _default_9router_model()
         if niner_key and _is_9router_model(m):
             return _call_9router(prompt, m, niner_key, niner_url)
         if claude_key:
-            return _call_claude(prompt, 'claude-haiku-4-5-20251001', claude_key, max_tokens=2048)
+            return _call_claude(prompt, CLAUDE_MODEL_FAST, claude_key, max_tokens=2048)
         if gemini_key:
-            return _call_gemini(prompt, 'gemini-2.5-flash', gemini_key)
+            return _call_gemini(prompt, GEMINI_MODELS[0], gemini_key)
         if niner_key:
-            return _call_9router(prompt, DEFAULT_9ROUTER_MODEL, niner_key, niner_url)
+            return _call_9router(prompt, _default_9router_model(), niner_key, niner_url)
     except Exception as e:
         return f'Lỗi: {str(e)}'
     return 'Chưa cấu hình API key.'

@@ -266,6 +266,8 @@ _SYM = {
     '·': r'\cdot', '∙': r'\cdot', '•': r'\cdot', '′': "'", '″': "''",
     '≅': r'\cong', '⩽': r'\leqslant', '⩾': r'\geqslant',
     'ℏ': r'\hbar', '∆': r'\Delta',
+    '½': r'\frac{1}{2}', '¼': r'\frac{1}{4}', '¾': r'\frac{3}{4}',
+    '⅓': r'\frac{1}{3}', '⅔': r'\frac{2}{3}',
 }
 # Ký tự "kích hoạt" chế độ toán: chắc chắn là ký hiệu toán/lý
 _TRIGGER = set(_GREEK) | set(_SYM) | set(_SUP) | set(_SUB) | {'°', '⃗', '⃑', '→'}
@@ -274,22 +276,38 @@ _GLUE_RE = re.compile(r'^[\s=+\-*/<>]*$')
 
 # Đơn vị đo đi kèm số mũ bị mất định dạng khi trích PDF (vd m/s2 → m/s²).
 # Token dài đặt trước token ngắn (alternation ăn token đầu khớp).
-_SUP_DIGIT = {'1': '¹', '2': '²', '3': '³'}
-_UNIT_EXP_RE = re.compile(
-    r'(?<![A-Za-zÀ-Ỹà-ỹ])'                              # không đứng sau chữ cái
-    r'(m/s|km/h|rad/s|N/m|kg/m|J/kg|W/m|N\.m|kg\.m/s'   # đơn vị ghép
-    r'|cm|mm|dm|km|nm|µm|m|s|N|J|W|Pa|Hz|Ω)'             # đơn vị đơn
-    r'([123])'                                            # số mũ 1/2/3
-    r'(?![0-9A-Za-zÀ-Ỹà-ỹ])'                              # không dính số/chữ phía sau
-)
+_SUP_DIGIT = {'2': '²', '3': '³'}
+# Đơn vị GHÉP (có "/" hoặc ".") mang số mũ: luôn là đơn vị → m/s2, N/m2, kg.m/s2
+_UNIT_EXP_COMPOUND_RE = re.compile(
+    r'(?<![A-Za-zÀ-Ỹà-ỹ])'
+    r'(m/s|km/h|rad/s|N/m|kg/m|J/kg|W/m|N\.m|kg\.m/s)'
+    r'([23])(?![0-9A-Za-zÀ-Ỹà-ỹ])')
+# Đơn vị ĐƠN mang số mũ: CHỈ khi đứng ngay sau một CON SỐ ("5 m2", "2,5cm2").
+# "khối lượng m2", "m1 = 2 kg", "N1, N2" là CHỈ SỐ (khối lượng thứ 2, lực thứ 1) —
+# trước đây bị đổi thành m², m¹ (mét vuông!). Mũ 1 không bao giờ là số mũ đơn vị.
+_UNIT_EXP_AFTER_NUM_RE = re.compile(
+    r'(?<![A-Za-zÀ-Ỹà-ỹ_^])(\d+(?:[.,]\d+)?[ \t]?)'
+    r'(cm|mm|dm|km|nm|µm|m|s|N|J|W|Pa|Hz|Ω)'
+    r'([23])(?![0-9A-Za-zÀ-Ỹà-ỹ])')
+# "khối lượng m2", "vận tốc v1" → chỉ số dưới m₂, v₁ (đại lượng + ký hiệu + số)
+_QTY_INDEX_RE = re.compile(
+    r'((?:khối\s+lượng|vận\s+tốc|tốc\s+độ|nhiệt\s+độ|nhiệt\s+dung(?:\s+riêng)?|'
+    r'thể\s+tích|áp\s+suất|chiều\s+dài|điện\s+tích|điện\s+trở|lực|quãng\s+đường|'
+    r'độ\s+cao|năng\s+lượng|nhiệt\s+lượng|thời\s+gian|bán\s+kính|cường\s+độ|'
+    r'gia\s+tốc|công\s+suất|chu\s+kì|chu\s+kỳ|tần\s+số|biên\s+độ)\s+)'
+    r'([A-Za-z])([0-9])(?![0-9A-Za-zÀ-Ỹà-ỹ])', re.IGNORECASE)
 
 
 def _fix_unit_exponents(text: str) -> str:
-    """m/s2 → m/s² · cm3 → cm³ · m2 → m² (chèn superscript Unicode, để
-    unicode_to_latex chuyển tiếp thống nhất như khi PDF có sẵn ²³)."""
+    """m/s2 → m/s² · 5 cm3 → 5 cm³ · 2 m2 → 2 m² (chèn superscript Unicode, để
+    unicode_to_latex chuyển tiếp thống nhất như khi PDF có sẵn ²³). "khối lượng m2"
+    → m₂ (chỉ số, KHÔNG phải mét vuông)."""
     if not text:
         return text
-    return _UNIT_EXP_RE.sub(lambda m: m.group(1) + _SUP_DIGIT[m.group(2)], text)
+    text = _QTY_INDEX_RE.sub(lambda m: m.group(1) + m.group(2) + _SUB_OF[m.group(3)], text)
+    text = _UNIT_EXP_COMPOUND_RE.sub(lambda m: m.group(1) + _SUP_DIGIT[m.group(2)], text)
+    return _UNIT_EXP_AFTER_NUM_RE.sub(
+        lambda m: m.group(1) + m.group(2) + _SUP_DIGIT[m.group(3)], text)
 
 
 # Dấu độ ° trong nhiệt độ thường bị ODL trích thành chữ số 0 thường:
@@ -712,12 +730,82 @@ def _mau_fix_math_expr(expr: str) -> str:
             return m.group(0)
         if not _ambig_ok(unit, m.string, m.end()):
             return m.group(0)
+        if not _unit_context_ok(m.string, m.start(), unit):
+            return m.group(0)
         return '%s\\text{%s}' % (m.group(1), unit)
     expr = re.sub(
         r'([0-9}])\s*(' + _MAU_UNIT_ALT + r')(?![A-Za-zµμΩÀ-Ỹà-ỹ}_])',
         _wrap_unit, expr)
     # Mũ 1 chữ số bỏ ngoặc cho khớp mẫu: ^{2} → ^2 (giữ ^{-3}, ^{10})
     expr = re.sub(r'\^\{([0-9])\}', r'^\1', expr)
+    # Mũ ÂM thiếu ngoặc: 10^-2 / s^-1 → ^{-2} (không thì LaTeX hiện 10⁻ rồi số 2)
+    expr = re.sub(r'\^\s*[-−–]\s*([0-9]+)', r'^{-\1}', expr)
+    # Chỉ số nhiều chữ: x_max, W_dh, v_tb → x_{max} (không thì chỉ chữ đầu xuống dòng)
+    expr = re.sub(r'(?<=[A-Za-z])_([A-Za-z]{2,})(?![A-Za-z{(])', r'_{\1}', expr)
+    return _aiomt_safe(expr)
+
+
+def _unit_context_ok(s: str, start: int, unit: str) -> bool:
+    """Chữ đứng sau chữ số / dấu } có thật là ĐƠN VỊ không:
+      - sau } của \\frac{..}{..}, \\sqrt{..} → là BIẾN nhân (\\frac{1}{2}m, \\frac{1}{2}kA):
+        chỉ đơn vị NHIỀU chữ (cm, kg, m/s) mới bọc (5\\sqrt{2}cm);
+      - sau SỐ MŨ của biến (\\omega^2A, x^{2}m) → là biến (A biên độ, m khối lượng);
+        sau số mũ của 10 (10^5Pa, 10^{-3}m) vẫn là đơn vị;
+      - sau chỉ số (x_2m) → biến."""
+    ch = s[start]
+    multi = len(unit) > 1
+    if ch == '}':
+        depth, o = 0, start
+        while o >= 0:
+            if s[o] == '}':
+                depth += 1
+            elif s[o] == '{':
+                depth -= 1
+                if depth == 0:
+                    break
+            o -= 1
+        if o <= 0:
+            return multi
+        before = s[o - 1]
+        if before == '^':
+            return s[:o - 1].rstrip().endswith('10')
+        if before == '_':
+            return False
+        return multi
+    # chữ số: tìm đầu dãy số
+    k = start
+    while k > 0 and (s[k - 1].isdigit() or s[k - 1] in '.,'):
+        k -= 1
+    j = k - 1
+    if j >= 0 and s[j] == '{' and j > 0 and s[j - 1] in '^_':
+        j -= 1
+    if j >= 0 and s[j] == '^':
+        return s[:j].rstrip().endswith('10')
+    if j >= 0 and s[j] == '_':
+        return False
+    return True
+
+
+def _aiomt_safe(expr: str) -> str:
+    r"""Lệnh LaTeX dễ làm AIOMT dịch hỏng → dạng cơ bản tương đương (idempotent):
+      \dfrac \tfrac → \frac        \left( \right) → ( )
+      % trần → \%   (trong LaTeX % là chú thích: nuốt mọi thứ phía sau)
+      \text{ m/s} → \text{m/s}  (cách trắng đầu/cuối của đơn vị 1 cụm)
+    """
+    expr = re.sub(r'\\[dt]frac(?![A-Za-z])', r'\\frac', expr)
+    expr = re.sub(r'\\(?:left|right)\s*\.', '', expr)          # \left. \right. vô hình
+    expr = re.sub(r'\\(?:left|right|bigl|bigr|Bigl|Bigr|big|Big)\s*(?=[()\[\]|]|\\[{}])',
+                  '', expr)
+    expr = re.sub(r'(?<!\\)%', r'\\%', expr)
+
+    def _trim_text(m):
+        inner = m.group(1)
+        core = inner.strip()
+        # Từ nối (\text{ den }) cần cách trắng hai bên — math mode bỏ mọi dấu cách
+        if core and ' ' not in core and core.lower() not in _VN_PLAIN_WORDS:
+            return r'\text{%s}' % core
+        return m.group(0)
+    expr = re.sub(r'\\text\{([^{}]*)\}', _trim_text, expr)
     return expr
 
 
@@ -804,9 +892,17 @@ def _merge_exp(m):
     # số ngoài kết thúc bằng . , thì phần số trong phải nối tiếp (vd "1," + "0")
     if num and num[-1] in '.,' and not num_in:
         return m.group(0)
+    # Không có con số: chữ ĐƠN viết hoa (A biên độ, V thể tích, T chu kì) hoặc có
+    # phương trình theo sau ($A^2 = x^2 + …$, $m^2 = …$) là BIẾN, không phải đơn vị
+    # (từng ra \text{A}^2). "sang $m^3$" (chữ thường đứng riêng) vẫn là đơn vị.
+    if not num and len(unit) == 1 and (unit.isupper() or (tail or '').strip()):
+        return m.group(0)
     if unit in _MAU_UNIT_SET:
-        # Không gộp số/đuôi nào → giữ khoảng trắng đứng trước ("sang $m^3$")
-        lead = ws if not (num_out or pre) else ''
+        # Không gộp số ngoài → ws là dấu cách TRƯỚC đơn vị, giữ lại ("sang $m^3$",
+        # "là m/$s^2$" — từng ra "là$\text{m/s}^2$", chữ dính sát công thức).
+        # Ngay sau 1 span ("$10^5$ N/$m^2$") thì bỏ để _MAU_MERGE_ADJ gộp 2 span.
+        after_span = m.start() > 0 and m.string[m.start() - 1] == '$'
+        lead = ws if not (num_out or after_span) else ''
         return '%s$%s\\text{%s}%s%s$' % (lead, num, unit, exp, tail or '')
     return m.group(0)
 
@@ -1101,3 +1197,195 @@ def strip_accents_in_math(text: str, max_vn_words: int = 3) -> str:
     text = re.sub(r'\$\$(.+?)\$\$', _fix, text, flags=re.DOTALL)
     text = re.sub(r'\$([^$\n]+?)\$', _fix, text)
     return text
+
+
+# ── LaTeX TRẦN (AI quên bọc $) → bọc $ quanh CẢ CỤM công thức ─────────
+# Trước đây chỉ có lưới an toàn _RAW_LATEX_RE bọc TỪNG MẨU \text{}/\frac{} →
+# "Q_{\text{toả}} < 0" thành "Q_{$\text{toả}$} < 0": công thức vỡ vụn, AIOMT
+# không dịch được, chữ có dấu thoát khỏi bước bỏ dấu. Ở đây gom cả cụm token
+# toán liền nhau (biến, số, toán tử, lệnh LaTeX) thành MỘT span.
+
+# Từ tiếng Việt không dấu thường gặp — kết thúc cụm công thức
+_VN_PLAIN_WORDS = {
+    'va', 'la', 'hay', 'thi', 'nen', 'khi', 'voi', 'cua', 'co', 'ta', 'do',
+    'neu', 'vi', 'tai', 'tu', 'den', 'ma', 'nay', 'hoac', 'con', 'cho', 'ra',
+    'vao', 'theo', 'tren', 'duoi', 'sau', 'truoc', 'bang', 'nhu', 'mot', 'hai',
+    'ba', 'bon', 'nam', 'tinh', 'chon', 'dung', 'sai', 'vay', 'suy', 'nhan',
+    'xet', 'goi', 'lay', 'cung', 'it', 'and', 'or', 'the', 'is', 'of',
+}
+_BARE_STRONG_RE = re.compile(
+    r'\\[A-Za-z]{2,}'
+    r'|[A-Za-z0-9)}][_^]\{'                                  # x_{..}  x^{..}
+    r'|(?<![A-Za-z_])[A-Za-z]_[A-Za-z0-9](?![A-Za-z0-9_])'  # v_0 t_1 3W_t (1 ký tự)
+    r'|(?<![A-Za-z_])[A-Za-z]_[À-ỹđĐ][A-Za-zÀ-ỹđĐ]*'          # W_đ W_đmax (chỉ số chữ Việt)
+    r'|[A-Za-z0-9)}]\^-?[0-9](?![A-Za-z0-9_])')              # x^2 10^-3
+_BARE_ALLOWED_RE = re.compile(
+    r"^[A-Za-z0-9\\{}_^=+\-*/()<>|.,'!:;\[\]~ΔΩαβγδεζηθλμνπρστφχψω"
+    r"°⃗·×÷±≈≠≤≥→←⇒⇔∞√∫∑−′″]+$")
+_BARE_SKIP_LINE_RE = re.compile(r'^\s*(?:\||<!--|!\[)')
+
+
+def _bare_tokens(seg: str) -> list:
+    """Tách theo khoảng trắng ở mức ngoặc nhọn 0 (\text{toàn phần} là 1 token).
+    → list (token, khoảng_trắng_theo_sau)."""
+    out, cur, ws, depth = [], '', '', 0
+    for ch in seg:
+        if ch.isspace() and depth == 0:
+            if cur:
+                ws += ch
+            elif out:
+                out[-1][1] += ch
+            else:
+                out.append(['', ch])
+            continue
+        if ws:
+            out.append([cur, ws])
+            cur, ws = '', ''
+        cur += ch
+        if ch == '{':
+            depth += 1
+        elif ch == '}' and depth > 0:
+            depth -= 1
+    if cur or ws:
+        out.append([cur, ws])
+    return out
+
+
+def _is_mathy(tok: str) -> bool:
+    if not tok or '**' in tok or '](' in tok or tok in ('=>', '->', '<=>'):
+        return False
+    # Chỉ số / số mũ chứa chữ Việt hay chữ dài (W_đ, m_{nước}, Q_{toả}, v_{max}) vẫn là
+    # công thức — trước đây ký tự "đ", "ư" làm cả cụm bị coi là văn xuôi, công thức
+    # vỡ vụn: "W_đ $= 3W_t …$", phần còn lại (kA^2) nằm ngoài $ → AIOMT không dịch
+    tok = re.sub(r'[_^](?:\{[^{}]*\}|[^\s{}\\$=+\-*/(),.;:<>|]+)', '_S', tok)
+    core = re.sub(r'\\(?:text|mathrm|operatorname)\{[^{}]*\}', 'T', tok)   # chữ trong \text tuỳ ý
+    core = re.sub(r'\\[A-Za-z]+', 'C', core)
+    if not _BARE_ALLOWED_RE.match(core):
+        return False
+    for w in re.findall(r'[A-Za-z]+', re.sub(r'\\[A-Za-z]+', '', tok)):
+        if len(w) > 3 or w.lower() in _VN_PLAIN_WORDS:
+            return False
+    return True
+
+
+def _paren_trim(run: list) -> tuple:
+    """Đẩy ngoặc ( ) lẻ và dấu câu ở hai đầu cụm ra ngoài span."""
+    s = ''.join(t + w for t, w in run).rstrip()
+    lead, trail = '', ''
+    while True:
+        changed = False
+        if s and s[-1] in '.,;:':
+            trail = s[-1] + trail
+            s = s[:-1].rstrip()
+            changed = True
+        if s and s[0] in '.,;:':
+            lead += s[0] + ' '
+            s = s[1:].lstrip()
+            changed = True
+        if s.startswith('(') and s.count('(') > s.count(')'):
+            lead += '('
+            s = s[1:].lstrip()
+            changed = True
+        if s.endswith(')') and s.count(')') > s.count('('):
+            trail = ')' + trail
+            s = s[:-1].rstrip()
+            changed = True
+        if not changed:
+            break
+    return lead, s, trail
+
+
+def _wrap_bare_segment(seg: str) -> str:
+    toks = _bare_tokens(seg)
+    out, i, n = [], 0, len(toks)
+    while i < n:
+        tok, ws = toks[i]
+        if not _is_mathy(tok):
+            out.append(tok + ws)
+            i += 1
+            continue
+        j = i
+        while j < n and _is_mathy(toks[j][0]):
+            j += 1
+        run = toks[i:j]
+        text_run = ''.join(t + w for t, w in run)
+        if _BARE_STRONG_RE.search(text_run):
+            lead, body, trail = _paren_trim(run)
+            tail_ws = text_run[len(text_run.rstrip()):]
+            if body and _BARE_STRONG_RE.search(body):
+                out.append('%s$%s$%s%s' % (lead, body, trail, tail_ws))
+            else:
+                out.append(text_run)
+        else:
+            out.append(text_run)
+        i = j
+    return ''.join(out)
+
+
+def wrap_bare_latex(text: str) -> str:
+    r"""Bọc $ quanh các CỤM LaTeX trần nằm ngoài $...$ (AI quên bọc):
+      "Q_{\text{toả}} < 0 nên"        → "$Q_{\text{toả}} < 0$ nên"
+      "(c \approx 2100\text{ J/kg})"  → "($c \approx 2100\text{ J/kg}$)"
+    Chỉ bọc khi cụm có dấu hiệu LaTeX chắc chắn (\lệnh, x_{..}, x^{..}). Bỏ qua
+    dòng bảng Markdown, ảnh, chú thích HTML. Idempotent."""
+    if not text or not _BARE_STRONG_RE.search(text):
+        return text
+    lines = []
+    for line in text.split('\n'):
+        if _BARE_SKIP_LINE_RE.match(line) or not _BARE_STRONG_RE.search(line):
+            lines.append(line)
+            continue
+        parts = []
+        for part in _MAU_SPLIT.split(line):
+            if part.startswith('$') and part.endswith('$') and len(part) > 2:
+                parts.append(part)
+            else:
+                parts.append(_wrap_bare_segment(part))
+        lines.append(''.join(parts))
+    return '\n'.join(lines)
+
+
+# VPT (MathvPT → MathType) dựng ảnh công thức bằng MathJax với mtextFont = Times
+# New Roman: \text{} thành thẻ <text> rồi add-in tự đổi chữ thành hình — bước này
+# hỏng ngẫu nhiên, chữ thành KHỐI ĐEN (29/10/2026: 72/167 công thức của 1 đề, mọi
+# ô đen đều là chữ trong \text{}). \mathrm{} được MathJax vẽ bằng đường viền có
+# sẵn như chữ số → không hỏng. AIOMT cũng hiểu \mathrm (tự đổi \text{ → \mathrm{).
+# Các luật đơn vị bên trong vẫn làm việc với \text{}; chỉ đổi ở bước cuối.
+_UPRIGHT_OK_RE = re.compile(r"(?:[A-Za-z0-9/().,:;'+|\[\] -]|\\%)+")
+_TEXT_ARG_RE = re.compile(r'\\text\{([^{}]*)\}')
+_MATHRM_SIMPLE_RE = re.compile(r"\\mathrm\{((?:[A-Za-z0-9/().,:;'+|\[\]-]|\\%)+)\}")
+
+
+def _text_cmd_to_mathrm(m) -> str:
+    inner = m.group(1)
+    if not inner.strip() or not _UPRIGHT_OK_RE.fullmatch(inner):
+        return m.group(0)               # còn chữ có dấu / lệnh lạ → giữ \text
+    # Dấu cách trong \mathrm bị math mode bỏ; ~ và "\ " lại sinh <text> → dùng \;
+    return r'\;'.join(r'\mathrm{%s}' % w if w else '' for w in re.split(r' +', inner))
+
+
+def text_to_mathrm(text: str) -> str:
+    r"""Trong $...$: \text{cm} → \mathrm{cm}, \text{ den } → \;\mathrm{den}\;.
+    Idempotent; phần ngoài $ không đụng."""
+    if not text or r'\text{' not in text:
+        return text
+    return ''.join(_TEXT_ARG_RE.sub(_text_cmd_to_mathrm, p) if p.startswith('$') else p
+                   for p in _MAU_SPLIT.split(text))
+
+
+def prepare_word_math(text: str, split_fn=None) -> str:
+    """Chuỗi chuẩn hoá công thức DÙNG CHUNG cho mọi đường xuất Word (AIOMT, VPT):
+    bọc LaTeX trần → Unicode→LaTeX → gỡ $ bọc nhầm → [tách dòng] → bỏ dấu
+    tiếng Việt trong công thức → chuẩn file mẫu → bỏ dấu lần cuối (span do
+    to_mau_standard sinh thêm) → \\text{} thành \\mathrm{}."""
+    # \mathrm{cm} đã có (AI viết, hoặc chạy lại lần 2) → \text{} để các luật đơn vị
+    # xử lý thống nhất; bước cuối đổi lại
+    text = _MATHRM_SIMPLE_RE.sub(r'\\text{\1}', text or '')
+    # Bỏ dấu TRƯỚC unwrap: unwrap coi span có chữ có dấu là văn xuôi và gỡ $
+    # (span văn xuôi thật thì strip_accents_in_math để nguyên dấu → vẫn được gỡ)
+    text = unicode_to_latex(wrap_bare_latex(text))
+    text = unwrap_pseudo_math(strip_accents_in_math(text))
+    if split_fn:
+        text = split_fn(text)
+    text = to_mau_standard(normalize_latex(strip_accents_in_math(text)))
+    return text_to_mathrm(strip_accents_in_math(text))

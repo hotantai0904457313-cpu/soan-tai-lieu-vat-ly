@@ -17,7 +17,7 @@ from core.db import get_settings, update_settings, save_ai_history, get_ai_histo
 from core.document_model import Document
 
 app = Flask(__name__)
-CORS(app, expose_headers=['X-Saved-Dirs'])
+CORS(app, expose_headers=['X-Saved-Dirs', 'X-Azota-Notes', 'X-Azota-Pics'])
 app.config['MAX_CONTENT_LENGTH'] = config.MAX_CONTENT_LENGTH
 
 
@@ -40,7 +40,9 @@ def _cleanup_old_files():
     - data/exports/: file cũ hơn 7 ngày (bản chính đã copy sang Downloads/OneDrive)
     - data/uploads/p2w/<job>/: thư mục job PDF→Word cũ hơn 7 ngày
     - file tạm ở gốc data/uploads/: cũ hơn 2 ngày
-    KHÔNG đụng uploads/images/ và uploads/originals/ — tài liệu đã lưu còn tham chiếu."""
+    - uploads/images/: ảnh cũ hơn 7 ngày mà không tài liệu đã lưu nào dùng (core/don_rac.py)
+    - data/marker_out/: thư mục làm việc PDF→Word cũ hơn 7 ngày (trừ _page_cache)
+    KHÔNG đụng uploads/originals/ — kho đề cho bộ test (chay_kiem_tra.py)."""
     cutoff7 = time.time() - 7 * 86400
     cutoff2 = time.time() - 2 * 86400
     try:
@@ -66,6 +68,16 @@ def _cleanup_old_files():
                     pass
     except Exception as e:
         print(f'[Cleanup] {e}', flush=True)
+    # Ảnh tạm + thư mục làm việc PDF→Word (trước 16/10/2026 không dọn → 4,4 GB ảnh tích tụ)
+    try:
+        from core import don_rac
+        rac = don_rac.anh_khong_dung(os.path.join(UPLOAD_DIR, 'images'), config.DB_PATH) \
+            + don_rac.marker_out_cu(os.path.join(config.DATA_DIR, 'marker_out'))
+        n, freed, _ = don_rac.xoa(rac)
+        if n:
+            print(f'[Cleanup] Đã xoá {n} mục rác ({freed / 1048576:.0f} MB)', flush=True)
+    except Exception as e:
+        print(f'[Cleanup] ảnh tạm: {e}', flush=True)
     # Bộ nhớ đệm kết quả Vision từng trang (PDF→Word) không dùng quá 7 ngày
     try:
         from core.pdf_to_word import cleanup_page_cache
@@ -269,6 +281,13 @@ def api_import():
                     doc = import_file(tmp_path)
             else:
                 doc = import_file(tmp_path)
+
+        # Câu ghép (1 đoạn dữ liệu cho 2–3 câu) — chốt chung cho MỌI đường nhập:
+        # tách đoạn dữ liệu khỏi câu trước, gắn nhóm để câu sau không thiếu đề
+        from core.shared_stem import link_shared_stems
+        n_groups = link_shared_stems(doc)
+        if n_groups:
+            print(f'[Câu ghép] {n_groups} nhóm dùng chung dữ liệu', flush=True)
 
         return jsonify({'success': True, 'document': doc.to_dict(),
                         'original_file': display_file, 'original_ext': display_ext,
@@ -506,7 +525,7 @@ def api_ai_solve_stream():
     claude_key = settings.get('claude_api_key',   '')
     niner_key  = settings.get('niner_router_key', '')
     niner_url  = settings.get('niner_router_url', 'http://localhost:20128/v1')
-    model_ex   = settings.get('model_exercise',   'ag/gemini-3.7-flash-low')
+    model_ex   = settings.get('model_exercise',   config.VISION_MODELS[0])
 
     if not gemini_key and not claude_key and not niner_key:
         return jsonify({'error': 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.'}), 400
@@ -548,8 +567,8 @@ def api_ai_solve():
     claude_key    = settings.get('claude_api_key',   '')
     niner_key     = settings.get('niner_router_key', '')
     niner_url     = settings.get('niner_router_url', 'http://localhost:20128/v1')
-    model_th      = settings.get('model_theory',     'ag/gemini-3.7-flash-low')
-    model_ex      = settings.get('model_exercise',   'ag/gemini-3.7-flash-low')
+    model_th      = settings.get('model_theory',     config.VISION_MODELS[0])
+    model_ex      = settings.get('model_exercise',   config.VISION_MODELS[0])
 
     if not gemini_key and not claude_key and not niner_key:
         return jsonify({'error': 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.'}), 400
@@ -828,6 +847,57 @@ def api_export_word():
                          mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     except Exception as e:
         return jsonify({'error': f'Lỗi xuất Word: {str(e)}'}), 500
+
+
+@app.route('/api/export/azota/preview', methods=['POST'])
+def api_export_azota_preview():
+    """Bảng xem trước đề Azota: đáp án sẽ đánh dấu * + ghi chú từng câu (không ghi file)."""
+    data = request.get_json()
+    if not data or 'document' not in data:
+        return jsonify({'error': 'Thiếu dữ liệu'}), 400
+    from core.azota_export import build_plan, plan_json, default_title, DEFAULT_HEADER
+    doc = Document.from_dict(data['document'])
+    s = get_settings()
+    out = plan_json(build_plan(doc))
+    saved = s.get('azota_header')
+    out['title_default'] = default_title(doc)
+    out['header_default'] = saved.split('\n') if saved is not None else DEFAULT_HEADER
+    out['with_solutions_default'] = s.get('azota_with_solutions', '1') != '0'
+    return jsonify(out)
+
+
+@app.route('/api/export/azota', methods=['POST'])
+def api_export_azota():
+    """Xuất đề đã giải ra form Azota (.docx) — xem core/azota_export.py."""
+    data = request.get_json()
+    if not data or 'document' not in data:
+        return jsonify({'error': 'Thiếu dữ liệu'}), 400
+    doc = Document.from_dict(data['document'])
+    header = [str(x) for x in (data.get('header') or [])]
+    with_sol = bool(data.get('with_solutions', True))
+    update_settings({'azota_header': '\n'.join(h.strip() for h in header if h.strip()),
+                     'azota_with_solutions': '1' if with_sol else '0'})
+    settings = get_settings()
+    title = (data.get('title') or '').strip()
+    safe = ''.join(c for c in (title or doc.title or '') if c.isalnum() or c in ' _-').strip()[:50]
+    out_name = f'{safe or "De"}_Azota.docx'
+    out_path = os.path.join(EXPORT_DIR, out_name)
+    try:
+        from core.azota_export import export_azota
+        rep = export_azota(doc, out_path, title=title or None, header=header,
+                           with_solutions=with_sol)
+        saved_to = copy_to_destinations(out_path, settings)
+        resp = send_file(out_path, as_attachment=True, download_name=out_name,
+                         mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+        resp.headers['X-Saved-Dirs'] = '|'.join(saved_to)
+        resp.headers['X-Azota-Notes'] = str(len(rep['notes']))
+        resp.headers['X-Azota-Pics'] = f"{rep['pics_put']}/{rep['pics_want']}"
+        return resp
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({'error': f'Lỗi xuất đề Azota: {e}'}), 500
 
 
 @app.route('/api/docx-images', methods=['POST'])
@@ -1269,7 +1339,7 @@ def api_test_ai():
             import google.generativeai as genai
             genai.configure(api_key=api_key)
             # Thử lần lượt các model từ nhẹ đến nặng để kiểm tra key
-            for model_name in ('gemini-2.5-flash', 'gemini-2.0-flash'):
+            for model_name in config.GEMINI_DIRECT_MODELS:
                 try:
                     m = genai.GenerativeModel(model_name)
                     r = m.generate_content('Trả lời đúng 1 từ: Vật lý')
@@ -1282,13 +1352,13 @@ def api_test_ai():
         elif api_type == 'claude':
             import anthropic
             c = anthropic.Anthropic(api_key=api_key)
-            msg = c.messages.create(model='claude-haiku-4-5-20251001', max_tokens=10,
+            msg = c.messages.create(model=config.CLAUDE_MODEL_FAST, max_tokens=10,
                                     messages=[{'role': 'user', 'content': 'Trả lời 1 từ: Vật lý'}])
             return jsonify({'ok': True, 'message': f'Kết nối thành công: {msg.content[0].text}'})
         elif api_type == 'niner':
             import requests as req, re as _re
             base_url = data.get('url', 'http://localhost:20128/v1')
-            model    = data.get('model', 'ag/gemini-3.7-flash-low')
+            model    = data.get('model', config.VISION_MODELS[0])
             r = req.post(f'{base_url}/chat/completions',
                 headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
                 json={'model': model,

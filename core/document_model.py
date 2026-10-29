@@ -60,6 +60,12 @@ class Question:
     # Rỗng/thiếu → coi như phương án không có hình (tương thích tài liệu cũ).
     option_images: List[List[Image]] = field(default_factory=list)
     raw_html: str = ''   # HTML gốc từ file import
+    # Câu ghép — 1 đoạn dữ liệu dùng chung cho nhiều câu liên tiếp ("Sử dụng dữ liệu
+    # sau để trả lời Câu 5 và Câu 6: …"). Mọi câu trong nhóm có cùng group_id; đoạn
+    # dữ liệu + hình chung CHỈ lưu ở câu ĐẦU nhóm (xem core/shared_stem.py).
+    group_id: str = ''
+    shared_context: str = ''
+    shared_images: List[Image] = field(default_factory=list)
 
     def ensure_option_images(self) -> List[List[Image]]:
         """Đưa option_images về đúng độ dài options (thêm [] / cắt bớt)."""
@@ -87,6 +93,9 @@ class Question:
             'option_images': [[img.to_dict() for img in (lst or [])]
                               for lst in (self.option_images or [])],
             'raw_html': self.raw_html,
+            'group_id': self.group_id,
+            'shared_context': self.shared_context,
+            'shared_images': [img.to_dict() for img in (self.shared_images or [])],
         }
 
     @staticmethod
@@ -101,7 +110,10 @@ class Question:
             ai_solution=d.get('ai_solution', ''),
             show_solution=d.get('show_solution', True),
             raw_html=d.get('raw_html', ''),
+            group_id=d.get('group_id') or '',
+            shared_context=d.get('shared_context') or '',
         )
+        q.shared_images = [Image.from_dict(i) for i in (d.get('shared_images') or [])]
         q.images = [Image.from_dict(i) for i in d.get('images', [])]
         q.option_images = [[Image.from_dict(i) for i in (lst or [])]
                            for lst in (d.get('option_images') or [])]

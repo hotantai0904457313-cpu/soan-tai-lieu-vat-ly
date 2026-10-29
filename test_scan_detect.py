@@ -43,6 +43,7 @@ SCAN_FILES = {
     "ad51cbaf92b946f1812c95a9a0e0a122.pdf",
     "dd94bfd864da44aaae85d2ca73e0b7cb.pdf",
     "dfafed1c23fe453daeefd2849870c3a5.pdf",
+    "4f2b96954dac46018677ad02daaeecc6.pdf",  # nhập 21/10/2026: ảnh phủ 100%, chữ chỉ là watermark TaiLieuOnThi
 }
 
 fails = []

@@ -64,6 +64,7 @@
     <div class="export-menu" id="export-menu-answer">
       <div onclick="exportAs('answer','pdf')">📄 Xuất PDF</div>
       <div onclick="exportAs('answer','word')">📝 Xuất Word</div>
+      <div onclick="closeAllExportMenus();openAzota()">📤 Xuất đề Azota</div>
     </div>
   </div>
   <button class="tb-btn" onclick="showPrintPreview()">🖨 Xem trước</button>
@@ -184,6 +185,8 @@
                 onclick="solveAll()">🤖 Giải toàn đề</button>
         <button class="tb-btn ai-btn" style="background:#6b21a8;color:#fff;border-color:#6b21a8;"
                 onclick="reviewDoc()">🔍 Nhận xét đề</button>
+        <button class="tb-btn ai-btn" style="background:#0f766e;color:#fff;border-color:#0f766e;"
+                onclick="openAzota()" title="Xuất đề đã giải ra form Azota (.docx): PHẦN I–IV, dấu * đáp án, Lời giải:, Đáp án:">📤 Xuất đề Azota</button>
         <button class="tb-btn ai-btn" id="scope-chip" onclick="openScopeModal()"
                 title="Giới hạn kiến thức AI được dùng khi giải — để lời giải đúng tầm học sinh đã học">⚙ Phạm vi: Không ràng buộc</button>
         <div class="ai-spinner" id="ai-spinner"></div>
@@ -239,6 +242,43 @@
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('export-modal')">Hủy</button>
       <button class="btn btn-primary" onclick="doExport()">📤 Xuất ngay</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL XUẤT ĐỀ AZOTA ══════════════════════════════════════ -->
+<div class="modal-overlay" id="azota-modal">
+  <div class="modal-box" style="width:920px;">
+    <div class="modal-header">
+      📤 Xuất đề đã giải — form Azota
+      <button onclick="closeAzota()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="az-top">
+        <div class="form-group">
+          <label>Tiêu đề đề</label>
+          <input id="az-title" type="text">
+        </div>
+        <div class="form-group">
+          <label>Đầu đề — mỗi dòng 1 đoạn căn giữa (dòng đầu chữ thường, các dòng sau in đậm)</label>
+          <textarea id="az-header" rows="2" placeholder="Để trống nếu không cần tên Sở / Trường"></textarea>
+        </div>
+      </div>
+      <label class="az-check">
+        <input type="checkbox" id="az-with-sol" checked>
+        Kèm lời giải AI (khối "Lời giải:" sau mỗi câu). Bỏ tick: chỉ đề + đáp án đánh dấu *
+      </label>
+      <div id="az-summary"></div>
+      <div id="az-table"></div>
+      <div class="az-hint">
+        Đáp án lấy từ lời giải AI — bấm để chọn lại; Thầy chọn sẽ thắng AI và được lưu vào tài liệu.
+        Câu ghép: dữ liệu chung được in lại ở mỗi câu trong nhóm (Azota trộn câu khi giao đề).
+        Công thức xuất dạng $…$: mở file bằng Word, chạy <b>AIOMT</b> rồi mới tải lên Azota.
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeAzota()">Đóng</button>
+      <button class="btn btn-primary" onclick="doExportAzota()">📤 Xuất file Azota</button>
     </div>
   </div>
 </div>
@@ -334,18 +374,6 @@
               <span style="background:#16a34a;color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700;">Khuyen dung</span>
             </div>
             <div style="font-size:10px;color:#555;font-weight:400;margin-top:2px;">Trang chu dung ODL (nhanh) · trang nhieu cong thuc/hinh/bang dung Gemini Vision (chay song song)</div>
-          </div>
-        </label>
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;
-                      background:#f5f5f5;border:1.5px solid #ccc;
-                      border-radius:7px;padding:10px 14px;font-size:12px;font-weight:600;">
-          <input type="radio" name="p2wMethod" value="marker" style="accent-color:#666">
-          <div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span>&#9881; Marker</span>
-              <span style="background:#888;color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700;">Offline</span>
-            </div>
-            <div style="font-size:10px;color:#555;font-weight:400;margin-top:2px;">Khong can internet, khong can API key</div>
           </div>
         </label>
       </div>
@@ -667,10 +695,14 @@
         <label>Model AI — Câu lý thuyết / trắc nghiệm</label>
         <select id="set-model-th">
           <optgroup label="── Antigravity via 9Router ✅ (mặc định, đã kết nối) ──">
-            <option value="ag/gemini-3.7-flash-low">Gemini 3.7 Flash (Low — khuyên dùng, nhanh)</option>
-            <option value="ag/gemini-3.7-flash-medium">Gemini 3.7 Flash (Medium — nghĩ kỹ hơn)</option>
-            <option value="ag/gemini-3.7-flash-high">Gemini 3.7 Flash (High — bài khó, chậm 2×)</option>
-            <option value="ag/gemini-3-flash">Gemini 3 Flash (cũ hơn)</option>
+            <option value="ag/gemini-3-flash">Gemini 3 Flash (nhanh, ổn định nhất)</option>
+            <option value="ag/gemini-3.8-flash-low">Gemini 3.8 Flash Low (mới — nhanh nhất của 3.8)</option>
+            <option value="ag/gemini-3.8-flash-medium">Gemini 3.8 Flash Medium (nghĩ kỹ hơn, chậm hơn)</option>
+            <option value="ag/gemini-3.8-flash-high">Gemini 3.8 Flash High (nghĩ kỹ nhất, chậm nhất)</option>
+            <option value="ag/gemini-3.8-flash">Gemini 3.8 Flash (mức nghĩ mặc định)</option>
+            <option value="ag/gemini-3.7-flash-low">Gemini 3.7 Flash Low (⚠ lỗi 404 từ 11/10, nâng 9Router vẫn lỗi)</option>
+            <option value="ag/gemini-3.7-flash-medium">Gemini 3.7 Flash Medium (⚠ đang lỗi 404)</option>
+            <option value="ag/gemini-3.7-flash-high">Gemini 3.7 Flash High (⚠ đang lỗi 404)</option>
             <option value="ag/claude-sonnet-4-6">Claude Sonnet 4.6 (cần bật trong 9Router)</option>
           </optgroup>
           <optgroup label="── Gemini CLI via 9Router (⚠ CLI không còn hoạt động) ──">
@@ -683,6 +715,8 @@
             <option value="kr/claude-haiku-4.5">Kiro · Claude Haiku 4.5 (nhanh)</option>
           </optgroup>
           <optgroup label="── Gemini API trực tiếp (cần Gemini key) ──">
+            <option value="gemini-3.5-flash">Gemini 3.5 Flash (đang dùng — khóa Gemini trực tiếp)</option>
+            <option value="gemini-3.7-flash">Gemini 3.7 Flash (khóa Gemini trực tiếp)</option>
             <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
             <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
           </optgroup>
@@ -696,10 +730,14 @@
         <label>Model AI — Bài tập tính toán / tự luận</label>
         <select id="set-model-ex">
           <optgroup label="── Antigravity via 9Router ✅ (mặc định, đã kết nối) ──">
-            <option value="ag/gemini-3.7-flash-low">Gemini 3.7 Flash (Low — khuyên dùng, nhanh)</option>
-            <option value="ag/gemini-3.7-flash-medium">Gemini 3.7 Flash (Medium — nghĩ kỹ hơn)</option>
-            <option value="ag/gemini-3.7-flash-high">Gemini 3.7 Flash (High — bài khó, chậm 2×)</option>
-            <option value="ag/gemini-3-flash">Gemini 3 Flash (cũ hơn)</option>
+            <option value="ag/gemini-3-flash">Gemini 3 Flash (nhanh, ổn định nhất)</option>
+            <option value="ag/gemini-3.8-flash-low">Gemini 3.8 Flash Low (mới — nhanh nhất của 3.8)</option>
+            <option value="ag/gemini-3.8-flash-medium">Gemini 3.8 Flash Medium (nghĩ kỹ hơn, chậm hơn)</option>
+            <option value="ag/gemini-3.8-flash-high">Gemini 3.8 Flash High (nghĩ kỹ nhất, chậm nhất)</option>
+            <option value="ag/gemini-3.8-flash">Gemini 3.8 Flash (mức nghĩ mặc định)</option>
+            <option value="ag/gemini-3.7-flash-low">Gemini 3.7 Flash Low (⚠ lỗi 404 từ 11/10, nâng 9Router vẫn lỗi)</option>
+            <option value="ag/gemini-3.7-flash-medium">Gemini 3.7 Flash Medium (⚠ đang lỗi 404)</option>
+            <option value="ag/gemini-3.7-flash-high">Gemini 3.7 Flash High (⚠ đang lỗi 404)</option>
             <option value="ag/claude-sonnet-4-6">Claude Sonnet 4.6 Thinking (mạnh nhất cho bài khó, cần bật trong 9Router)</option>
             <option value="ag/gemini-3.1-pro-low">Gemini 3.1 Pro (mạnh, chậm 3×, cần bật trong 9Router)</option>
           </optgroup>
@@ -713,6 +751,8 @@
             <option value="kr/claude-haiku-4.5">Kiro · Claude Haiku 4.5 (nhanh)</option>
           </optgroup>
           <optgroup label="── Gemini API trực tiếp (cần Gemini key) ──">
+            <option value="gemini-3.5-flash">Gemini 3.5 Flash (đang dùng — khóa Gemini trực tiếp)</option>
+            <option value="gemini-3.7-flash">Gemini 3.7 Flash (khóa Gemini trực tiếp)</option>
             <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
             <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
           </optgroup>
@@ -721,6 +761,10 @@
             <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
           </optgroup>
         </select>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">
+          Hai ô trên chỉ áp dụng cho <b>Giải bài</b>. <b>Nhập đề</b> và <b>PDF → Word</b> tự chọn model:
+          ưu tiên Gemini 3 Flash, model đó ngừng hoạt động thì tự chuyển sang Gemini 3.8 Flash Low.
+        </div>
       </div>
 
       <div class="form-section">💾 File & Lưu trữ</div>
