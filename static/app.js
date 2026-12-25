@@ -51,9 +51,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!e.target.closest('#rail-menu') && !e.target.closest('#rail-cong-cu')) closeRailMenu();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRailMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'F6' && ctxJump()) e.preventDefault(); });
   updateTopbarDoc();
   // File gốc mặc định ẩn; Thầy đã mở ở lần trước thì mở lại
   try { if (localStorage.getItem('file_goc_mo') === '1') toggleLeftPanel(); } catch { /* bỏ qua */ }
+  try { if (localStorage.getItem('ngan_phai_an') === '1') ctxToggle(false); } catch { /* bỏ qua */ }
   // Thanh định dạng chỉ "sáng" khi con trỏ đang ở trong một ô chữ
   document.addEventListener('focusin', ctxFormatState);
   document.addEventListener('focusout', () => setTimeout(ctxFormatState, 0));
@@ -99,11 +101,14 @@ function showToast(msg, type = 'info', duration = 3000) {
   const container = $('toast-container');
   const icon = { success: 'duyet', error: 'canh-bao', warning: 'canh-bao' }[type] || 'thong-tin';
   const toast = el('div', `toast ${type}`, ic(icon) + '<span></span>');
-  toast.lastChild.innerHTML = msg;
+  toast.lastChild.textContent = String(msg === undefined || msg === null ? '' : msg);   // chữ thuần: tên file / lỗi máy chủ có < & không thành HTML
   toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
   container.appendChild(toast);
   setTimeout(() => toast.remove(), duration);
 }
+
+// Chữ trạng thái máy chủ gửi về có thể kèm emoji (⏳, ⚠️…) — app đã có biểu tượng riêng nên bỏ khi hiện
+const boEmoji = t => String(t || '').replace(/[\u231A-\u23FF\u2600-\u27BF\u{1F000}-\u{1FAFF}]\uFE0F?\s*/gu, '');
 
 // ── Loading overlay ───────────────────────────────────────────────
 function showLoading(text = 'Đang xử lý...') {
@@ -221,8 +226,13 @@ async function handleFileImport(file, fileType, pageRange = '') {
     const data = await r.json();
     if (data.error) { showToast(data.error, 'error'); return; }
 
+    // Máy chủ đặt tiêu đề theo tên file tạm (mã 32 ký tự) → thay bằng tên file Thầy vừa chọn
+    if (/^[0-9a-f]{32}$/i.test(String(data.document.title || '').trim())) {
+      data.document.title = (file.name || '').replace(/\.[^.]+$/, '').trim() || 'Tài liệu chưa đặt tên';
+    }
     state.currentDoc   = data.document;
     state.savedDocId   = null;
+    hideAIReview();
     state.originalFile = data.original_file || null;
     state.originalExt  = data.original_ext  || null;
     state.fileType     = fileType;
@@ -453,12 +463,12 @@ function renderEditorPanel(doc, opts = {}) {
       });
       content.appendChild(theory);
     } else if (sec.intro) {
-      const intro = el('div');
+      const intro = el('div', 'sec-intro');
       intro.contentEditable = 'true';
-      intro.style.cssText = 'margin-bottom:10px;font-family:var(--font-doc);font-size:var(--doc-fs);outline:none;padding:4px;border-radius:4px;';
       intro.textContent = sec.intro;
       intro.addEventListener('input', () => {
         state.currentDoc.sections[secIdx].intro = intro.textContent;
+        markUnsaved();          // sửa lời dẫn phần cũng là thay đổi chưa lưu
       });
       content.appendChild(intro);
     }
@@ -629,6 +639,9 @@ async function addSharedImage(leader, blob) {
 function buildSharedBlock(g) {
   const leader = g.leader;
   const box = el('div', 'shared-block');
+  // Bấm / đặt con trỏ vào khối dữ liệu chung → ngăn phải chọn câu đầu nhóm (khối này thuộc về câu đó)
+  box.addEventListener('pointerdown', () => ctxSelect(leader.id));
+  box.addEventListener('focusin', () => ctxSelect(leader.id));
   const head = el('div', 'shared-head');
   head.appendChild(el('span', 'shared-title',
     ic('kep') + ' Dữ liệu dùng chung cho Câu ' + g.members.map(m => m.number).join(', ')));
@@ -1466,6 +1479,7 @@ async function openDocument(docId) {
 
     state.currentDoc = doc;
     state.savedDocId = docId;
+    hideAIReview();
     renderOriginalPanel({ name: doc.title }, doc);
     renderEditorPanel(doc);
     showToast('Đã mở: ' + doc.title, 'success');
@@ -1668,6 +1682,7 @@ async function solveAll() {
           }
         });
       });
+      if (cnt) markUnsaved();     // lời giải mới chưa nằm trong Thư viện → thanh trên phải báo chưa lưu
       return cnt;
     };
 
@@ -1678,7 +1693,7 @@ async function solveAll() {
         catch (pe) { console.warn('SSE JSON lỗi:', pe, line.slice(0, 120)); return; }
 
         if (event.type === 'chunk') {
-          const preview = event.text?.replace(/\n/g, ' ').slice(0, 50);
+          const preview = boEmoji(event.text).replace(/\n/g, ' ').slice(0, 50);
           showAIStatus(`AI đang giải... ${preview}`);
 
         } else if (event.type === 'partial') {
@@ -1803,14 +1818,33 @@ async function solveOne(q, card, btn) {
 
 function showAIStatus(text) {
   const el = $('ai-status-text');
-  if (el) el.textContent = text;
+  if (el) el.textContent = boEmoji(text);
 }
 
 function showAIReview(text, type = '') {
   const box = $('ai-review-box');
   if (!box) return;
-  box.textContent = text;
-  box.className = 'show' + (type === 'error' ? ' error' : '');
+  text = String(text || '');
+  // Máy chủ trả lỗi của AI dưới dạng chữ "Lỗi: …" trong chính ô nhận xét → tô kiểu lỗi
+  const err = type === 'error' || /^Lỗi\s*:/.test(text.trim());
+  box.innerHTML = '';
+  const head = el('div', 'rv-head', ic(err ? 'canh-bao' : 'tim') + '<b>' + (err ? 'AI báo lỗi' : 'Nhận xét của AI về đề') + '</b>');
+  const x = el('button', 'rv-close', ic('dong'));
+  x.title = 'Đóng ô nhận xét'; x.setAttribute('aria-label', x.title);
+  x.onclick = hideAIReview;
+  head.appendChild(x);
+  const body = el('div', 'rv-body');
+  body.textContent = text;
+  if (!err) rerenderMath(body);
+  box.appendChild(head);
+  box.appendChild(body);
+  box.className = 'show' + (err ? ' error' : '');
+  box.setAttribute('role', err ? 'alert' : 'status');
+}
+
+function hideAIReview() {
+  const box = $('ai-review-box');
+  if (box) { box.className = ''; box.innerHTML = ''; }
 }
 
 // ── Xuất file — 2 chế độ ─────────────────────────────────────────
@@ -1864,17 +1898,16 @@ function savedDirsText(r) {
 }
 
 // ── Hộp thoại Xuất: một cửa cho 5 kiểu xuất ──────────────────────
-// Hai kiểu đầu xuất ngay; Tài liệu bài tập và Đề Azota mở tiếp bảng soát riêng của chúng.
+// Cột trái chọn kiểu, bên phải là tuỳ chọn của kiểu đó. Tài liệu bài tập và Đề Azota có bảng soát:
+// dữ liệu lấy từ máy chủ mỗi lần chọn (xuatNap); ô Thầy đã điền giữ nguyên tới khi đóng hộp.
 const XUAT_KIEU = {
   student: { ten: 'Đề cho học sinh', fmt: true,
              note: 'Chỉ có đề, không có lời giải — để in hoặc gửi học sinh.' },
   answer:  { ten: 'Bản đáp án', fmt: true,
              note: 'Đề kèm lời giải sau từng câu.' },
-  tailieu: { ten: 'Tài liệu bài tập', nut: 'Tiếp tục',
-             note: 'Bước kế mở bảng soát của Tài liệu bài tập: số dòng kẻ, cách đánh số câu, mức độ, chọn Bản gốc / Bản HS / Bản GV.' },
-  azota:   { ten: 'Đề Azota', nut: 'Tiếp tục',
-             note: 'Bước kế mở bảng soát đáp án và mức độ nhận thức, rồi xuất file Word theo form Azota.' },
-  bang:    { ten: 'Bảng đáp án', nut: 'Xuất Excel',
+  tailieu: { ten: 'Tài liệu bài tập', soat: 'Đang soát tài liệu…' },
+  azota:   { ten: 'Đề Azota', soat: 'Đang soát đề theo form Azota…' },
+  bang:    { ten: 'Bảng đáp án',
              note: 'File Excel chỉ gồm số câu và đáp án, không có lời giải dài.' },
 };
 const xuatState = { kieu: 'answer', fmt: 'pdf' };
@@ -1884,17 +1917,68 @@ try {
   if (f === 'pdf' || f === 'word') xuatState.fmt = f;
 } catch { /* trình duyệt chặn localStorage → dùng mặc định */ }
 
-function openXuat() {
-  if (!state.currentDoc) { showToast('Chưa có tài liệu để xuất', 'warning'); return; }
-  xuatRender();
+const XUAT_MUC = { tailieu: 'tl-modal', azota: 'azota-modal' };   // mục có bảng soát trong hộp Xuất
+let xuatLuot = 0;                 // tăng mỗi lần đổi kiểu / đóng hộp → bỏ kết quả soát về muộn
+let xuatDaNap = {};               // kiểu đã điền giá trị mặc định trong lần mở này
+
+function openXuat(kieu) {
+  if (!state.currentDoc) { showToast('Chưa có tài liệu để xuất', 'warning'); return Promise.resolve(); }
+  if (XUAT_KIEU[kieu]) xuatState.kieu = kieu;
+  xuatDaNap = {};
+  azotaChanged = false;
   $('xuat-modal').classList.add('show');
+  return xuatNap();
 }
 
 function xuatChon(kieu) {
   if (!XUAT_KIEU[kieu]) return;
   xuatState.kieu = kieu;
   try { localStorage.setItem('xuat_kieu', kieu); } catch { /* bỏ qua */ }
+  return xuatNap();
+}
+
+// Hiện mục của kiểu đang chọn; kiểu có bảng soát thì soát lại đề trước rồi mới hiện
+async function xuatNap() {
+  const k = xuatState.kieu, luot = ++xuatLuot, muc = XUAT_MUC[k], cho = $('xuat-cho');
   xuatRender();
+  $('xuat-don').hidden = !!muc;
+  Object.values(XUAT_MUC).forEach(id => { $(id).hidden = true; });
+  cho.hidden = !muc;
+  $('xuat-opt').scrollTop = 0;
+  if (!muc) return;
+  $('xuat-go').disabled = true;
+  cho.className = 'xuat-cho';
+  cho.innerHTML = ic('dong-ho') + ' ' + XUAT_KIEU[k].soat;
+  let loi = '';
+  try {
+    loi = await (k === 'azota' ? azotaNap : tlNap)(!xuatDaNap[k], () => luot !== xuatLuot);
+  } catch (e) {
+    loi = e.message || 'Không soát được tài liệu';
+  }
+  if (luot !== xuatLuot) return;                 // Thầy đã chọn kiểu khác hoặc đóng hộp
+  if (loi) {
+    cho.className = 'xuat-cho loi';
+    cho.innerHTML = ic('canh-bao') + ' ' + escHtml(loi);
+    const b = el('button', 'btn btn-secondary', 'Thử lại');
+    b.onclick = xuatNap;
+    cho.appendChild(b);
+    return;
+  }
+  xuatDaNap[k] = true;
+  cho.hidden = true;
+  $(muc).hidden = false;
+  xuatNut();
+}
+
+// Nhãn nút Xuất theo kiểu đang chọn
+function xuatNut() {
+  const k = xuatState.kieu, n = ['goc', 'hs', 'gv'].filter(b => $('tl-ban-' + b).checked).length;
+  const chu = k === 'tailieu' ? (n ? `Xuất ${n} bản` : 'Xuất tài liệu')
+    : k === 'azota' ? 'Xuất file Azota' : k === 'bang' ? 'Xuất Excel'
+    : xuatState.fmt === 'word' ? 'Xuất Word' : 'Xuất PDF';
+  $('xuat-go').innerHTML = ic('xuat') + ' ' + chu;
+  $('xuat-go').disabled = k === 'tailieu' && !n;
+  $('xuat-tach').hidden = k !== 'tailieu';
 }
 
 function xuatDinhDang(fmt) {
@@ -1918,7 +2002,7 @@ function xuatRender() {
     b.classList.toggle('on', f === xuatState.fmt);
     b.setAttribute('aria-pressed', f === xuatState.fmt ? 'true' : 'false');
   });
-  let note = cfg.note;
+  let note = cfg.note || '';
   if (cfg.fmt && xuatState.fmt === 'word') {
     note += ' Công thức trong file Word ở dạng $…$ — Thầy chạy AIOMT hoặc VPT để thành công thức.';
   }
@@ -1936,15 +2020,15 @@ function xuatRender() {
   if (k === 'answer' && tong > 0 && coGiai === 0) {
     info.textContent += ' — chưa câu nào có lời giải, bản đáp án sẽ giống bản học sinh.';
   }
-  $('xuat-go').innerHTML = ic('xuat') + ' ' + (cfg.nut || (xuatState.fmt === 'word' ? 'Xuất Word' : 'Xuất PDF'));
+  xuatNut();
 }
 
 async function doXuat() {
   const k = xuatState.kieu;
+  if (k === 'tailieu') return doExportTL();      // hộp ở lại: kết quả từng bản hiện ngay trong mục
+  if (k === 'azota') return doExportAzota();
   closeModal('xuat-modal');
   if (k === 'student' || k === 'answer') return exportAs(k, xuatState.fmt);
-  if (k === 'tailieu') return openTL();
-  if (k === 'azota') return openAzota();
   if (k === 'bang') return exportAnswerTable();
 }
 
@@ -1995,24 +2079,22 @@ async function azotaFetchPreview() {
   return data;
 }
 
-async function openAzota() {
-  if (!state.currentDoc) { showToast('Chưa có tài liệu để xuất', 'warning'); return; }
-  showLoading('Đang soát đề theo form Azota...');
-  try {
-    azotaData = await azotaFetchPreview();
-  } catch (e) {
-    showToast(e.message, 'error');
-    return;
-  } finally {
-    hideLoading();
-  }
-  if (!azotaData.n_questions) {
-    showToast('Tài liệu chưa có câu hỏi nào để đưa vào đề Azota', 'warning');
-    return;
-  }
-  azotaChanged = false;
+function openAzota() { return openXuat('azota'); }
+
+// Nạp mục Đề Azota. lanDau: điền giá trị mặc định vào các ô. cu(): kết quả về muộn → bỏ. → câu báo lỗi hoặc ''
+async function azotaNap(lanDau, cu) {
+  const d = await azotaFetchPreview();
+  if (cu()) return '';
+  if (!d.n_questions) return 'Tài liệu chưa có câu hỏi nào để đưa vào đề Azota';
+  azotaData = d;
+  azotaUndo = null;                    // mức độ có thể đã đổi ở mục khác → không hoàn tác đè lên
+  if (lanDau) azotaDien();
+  renderAzotaTable();
+  return '';
+}
+
+function azotaDien() {
   azotaOpen.clear();
-  azotaUndo = null;
   $('az-title').value = azotaData.title_default || '';
   $('az-header').value = (azotaData.header_default || []).join('\n');
   $('az-with-sol').checked = azotaData.with_solutions_default !== false;
@@ -2024,18 +2106,11 @@ async function openAzota() {
     azotaChanged = true;
     markUnsaved();
   };
-  renderAzotaTable();
-  $('azota-modal').classList.add('show');
 }
 
-function closeAzota() {
-  closeModal('azota-modal');
-  // Đáp án trắc nghiệm vừa chọn → editor tô xanh đúng phương án
-  if (azotaChanged) renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
-}
+function closeAzota() { closeModal('xuat-modal'); }
 
 async function azotaRefresh() {
-  const top = $('az-table').scrollTop;
   try {
     azotaData = { ...azotaData, ...(await azotaFetchPreview()) };
   } catch (e) {
@@ -2043,7 +2118,6 @@ async function azotaRefresh() {
     return;
   }
   renderAzotaTable();
-  $('az-table').scrollTop = top;
 }
 
 function azotaSetAnswer(id, value) {
@@ -2191,7 +2265,7 @@ function azotaApproveAll() {
   let msg = `Đã duyệt ${todo.length} ý theo AI (mức Thầy đã chọn tay giữ nguyên).`;
   if (look.length) msg += `\nAI còn phân vân ${look.length} ý — nên liếc lại: ${cut(look)}.`;
   if (miss.length) msg += `\n${miss.length} ý chưa có mức, cần chọn tay: ${cut(miss)}.`;
-  if (look.length || miss.length) msg += '\nTick "Chỉ hiện câu cần xem" để soát nhanh. Lỡ tay thì bấm ↶ Hoàn tác.';
+  if (look.length || miss.length) msg += '\nTick "Chỉ hiện câu cần xem" để soát nhanh. Lỡ tay thì bấm nút Hoàn tác.';
   showToast(msg, look.length || miss.length ? 'warning' : 'success', 12000);
   azotaRefresh();
 }
@@ -2214,7 +2288,7 @@ function renderLevelActions() {
   const b = $('az-lv-all');
   b.disabled = !n;
   b.innerHTML = ic('duyet') + (n ? ` Duyệt tất cả theo AI (${n} ý)` : ' Duyệt tất cả theo AI');
-  $('az-lv-undo').style.display = azotaUndo ? '' : 'none';
+  $('az-lv-undo').hidden = !azotaUndo;
 }
 
 function azotaLevelCell(row) {
@@ -2246,12 +2320,12 @@ function azotaLevelCell(row) {
     f.appendChild(el('span', 'az-lv-flag needs_review', `≠ nhãn gốc ${escHtml(row.src_level)}`));
     cell.appendChild(f);
   }
-  const acts = el('div', 'az-lv-acts');
+  const acts = cell.firstElementChild || cell.appendChild(el('div', 'az-lv-line'));   // cùng hàng với 4 nút mức
   const accept = {};
   lv.ids.forEach(id => { if (!lv.approved[id] && ai[id] && ai[id].level) accept[id] = ai[id].level; });
   if (Object.keys(accept).length) {
     const b = el('button', 'az-lv-ok', ic('duyet') + ' Theo AI');
-    b.title = 'Duyệt các ý chưa duyệt theo đề xuất của AI (đọc căn cứ ⓘ trước)';
+    b.title = 'Duyệt các ý chưa duyệt theo đề xuất của AI (đọc căn cứ ở nút thông tin trước)';
     b.onclick = () => azotaSetLevels(row, accept);
     acts.appendChild(b);
   }
@@ -2261,9 +2335,10 @@ function azotaLevelCell(row) {
     b.onclick = () => { azotaOpen.has(row.id) ? azotaOpen.delete(row.id) : azotaOpen.add(row.id); renderAzotaTable(); };
     acts.appendChild(b);
   }
-  if (lv.ai && !lv.ai_fresh) acts.appendChild(el('span', 'az-muted', 'đề đã sửa sau lần AI phân tích'));
-  if (row.src_level) acts.appendChild(el('span', 'az-lv-src', 'nhãn gốc: ' + escHtml(row.src_level)));
-  cell.appendChild(acts);
+  const phu = [];
+  if (lv.ai && !lv.ai_fresh) phu.push('<span class="az-muted">đề đã sửa sau lần AI phân tích</span>');
+  if (row.src_level) phu.push('<span class="az-lv-src">nhãn gốc: ' + escHtml(row.src_level) + '</span>');
+  if (phu.length) cell.appendChild(el('div', 'az-lv-acts', phu.join(' ')));
   return cell;
 }
 
@@ -2396,13 +2471,14 @@ function renderAzotaTable() {
       if (row.lv.ai && azotaOpen.has(row.id)) tbl.appendChild(azotaLevelDetail(row, COLS));
     });
   });
-  const box = $('az-table');
+  const box = $('az-table'), cuon = $('xuat-opt'), top = cuon.scrollTop;   // vẽ lại bảng: giữ chỗ đang đọc
   box.innerHTML = '';
   if (onlyLook && !shown) {
     box.appendChild(el('div', 'az-lv-empty', ic('duyet') + ' Không còn câu nào cần xem — mọi ý đã duyệt, AI không còn phân vân.'));
     return;
   }
   box.appendChild(tbl);
+  cuon.scrollTop = top;
 }
 
 async function doExportAzota() {
@@ -2442,7 +2518,7 @@ async function doExportAzota() {
       msg += `\nMức độ: đã ghi ${lvPut}/${lvWant} ý` + (lvPut < lvWant ? ' (ý chưa duyệt không ghi)' : '') + '.';
     if ($('az-lv-tag').checked && !$('az-lv-tf').checked && azotaData.parts.some(p => p.kind === 'tf'))
       msg += '\nCâu Đúng–Sai chưa ghi mức (chưa bật "ghi theo ý").';
-    if (notes) msg += `\nLưu ý: còn ${notes} ghi chú cần xem (bảng trong hộp thoại).`;
+    if (notes) msg += `\nLưu ý: còn ${notes} ghi chú cần xem (cột cuối của bảng soát).`;
     showToast(msg, put < want || notes ? 'warning' : 'success', 9000);
   } catch (e) {
     showToast('Lỗi: ' + e.message, 'error');
@@ -2646,7 +2722,7 @@ function tlLevelBox(q, info) {
   lv.ids.forEach(id => { if (!lv.approved[id] && ai[id] && ai[id].level) accept[id] = ai[id].level; });
   if (Object.keys(accept).length) {
     const b = el('button', 'az-lv-ok', ic('duyet') + ' Theo AI');
-    b.title = 'Duyệt các ý chưa duyệt theo đề xuất của AI (đọc căn cứ ⓘ trước)';
+    b.title = 'Duyệt các ý chưa duyệt theo đề xuất của AI (đọc căn cứ ở nút thông tin trước)';
     b.onclick = () => tlSetLevels(q, accept);
     box.appendChild(b);
   }
@@ -2704,7 +2780,7 @@ async function tlApproveAll() {
   await tlRefresh();
   const todo = tlPendingAI();
   if (!todo.length) {
-    showToast('Không có đề xuất AI nào đang chờ duyệt — bấm "AI nhận diện" ở tab Cả tài liệu trước, hoặc chọn mức ở tab Câu đang chọn', 'warning', 6000);
+    showToast('Không có đề xuất AI nào đang chờ duyệt — bấm "AI nhận diện mức độ" trước, hoặc chọn mức ở tab Câu đang chọn', 'warning', 6000);
     return;
   }
   const snap = {};
@@ -2727,7 +2803,7 @@ async function tlApproveAll() {
   let msg = `Đã duyệt ${todo.length} ý theo AI (mức Thầy đã chọn tay giữ nguyên).`;
   if (look.length) msg += `\nAI còn phân vân ${look.length} ý — nên liếc lại: ${cut(look)}.`;
   if (miss.length) msg += `\n${miss.length} ý chưa có mức, cần chọn tay: ${cut(miss)}.`;
-  if (look.length || miss.length) msg += '\nLỡ tay thì bấm ↶ Hoàn tác.';
+  if (look.length || miss.length) msg += '\nLỡ tay thì bấm nút Hoàn tác.';
   showToast(msg, look.length || miss.length ? 'warning' : 'success', 12000);
   tlPaintAll();
 }
@@ -2889,7 +2965,7 @@ function tlPaintBar() {
     b.disabled = !s.cho;
     b.innerHTML = ic('duyet') + (id === 'tl-lv-all' ? ' Duyệt theo AI' : ' Duyệt tất cả theo AI') + (s.cho ? ` (${s.cho} ý)` : '');
   });
-  $('tl-lv-undo').style.display = tlUndo ? '' : 'none';
+  $('tl-lv-undo').hidden = !tlUndo;
   if ($('tl-m-lv')) $('tl-m-lv').innerHTML = h ? 'Mức độ: ' + h : '';
   tlPaintSummary(lines, own, nq);
 }
@@ -2909,12 +2985,19 @@ function tlPaintSummary(lines, own, nq) {
 }
 
 // ── Hộp thoại Xuất tài liệu ──
-async function openTL() {
-  if (!state.currentDoc) { showToast('Chưa có tài liệu để xuất', 'warning'); return; }
-  showLoading('Đang soát tài liệu...');
+function openTL() { return openXuat('tailieu'); }
+
+// Nạp mục Tài liệu bài tập — tham số như azotaNap
+async function tlNap(lanDau, cu) {
   const ok = await tlRefresh();
-  hideLoading();
-  if (!ok || !tlInfo) { showToast('Không soát được tài liệu — xem lại kết nối tới ứng dụng', 'error'); return; }
+  if (cu()) return '';
+  if (!ok || !tlInfo) return 'Không soát được tài liệu — xem lại kết nối tới ứng dụng';
+  if (lanDau) tlDien();
+  tlPaintBar();
+  return '';
+}
+
+function tlDien() {
   const o = tlInfo.tuy_chon || {};
   $('tl-title').value = tlInfo.tieu_de_mac_dinh || '';
   const k = tlInfo.khoi_mac_dinh;
@@ -2927,8 +3010,6 @@ async function openTL() {
   ['goc', 'hs', 'gv'].forEach(b => { $('tl-ban-' + b).checked = !o.ban || !o.ban.length || o.ban.includes(b); });
   $('tl-result').style.display = 'none';
   $('tl-result').innerHTML = '';
-  tlPaintBar();
-  $('tl-modal').classList.add('show');
 }
 
 function tlDownloadBtn(label, name) {
@@ -2987,7 +3068,7 @@ async function doExportTL() {
       box.appendChild(el('div', 'az-good', ic('tim') + ' Bộ soát bộ ba (số dòng kẻ, lời giải, mức độ, lề, logo): sạch.'));
     }
     if (ban.includes('goc'))
-      box.appendChild(el('div', 'az-muted', 'Bước tiếp: mở Bản gốc bằng Word → chạy VPT → lưu → bấm "' + ic('keo') + ' Tách bản HS / GV…".'));
+      box.appendChild(el('div', 'az-muted', 'Bước tiếp: mở Bản gốc bằng Word → chạy VPT → lưu → bấm Tách bản HS / GV… ở góc dưới hộp này (hoặc trong Công cụ).'));
     box.scrollIntoView({ block: 'nearest' });
     showToast(`Đã xuất ${d.files.length} file tài liệu` + ((d.saved_to || []).length ? ' — đã lưu vào ' + d.saved_to.join(', ') : ''),
               warn ? 'warning' : 'success', 6000);
@@ -3053,7 +3134,7 @@ async function tachStart() {
   btn.disabled = true;
   btn.innerHTML = ic('dong-ho') + ' Đang tách...';
   st.style.display = 'block';
-  st.innerHTML = '<span style="color:var(--navy);">' + ic('dong-ho') + ' Đang soi kiểu đoạn / dấu trang và tách hai bản…</span>';
+  st.innerHTML = '<span class="tt-dang">' + ic('dong-ho') + ' Đang soi kiểu đoạn / dấu trang và tách hai bản…</span>';
   try {
     const r = await fetch('/api/tailieu/tach-ban', { method: 'POST', body: fd });
     const d = await r.json().catch(() => null);
@@ -3236,7 +3317,7 @@ async function checkNinerRouter() {
       badge.textContent = 'Chưa chạy';
       badge.style.background = 'var(--red-bg)';
       badge.style.color = 'var(--red)';
-      showToast('9Router chưa khởi động. Vào thư mục 9router-master → npm run dev', 'warning', 6000);
+      showToast('9Router chưa khởi động. Mở cửa sổ lệnh, chạy: 9router --no-browser', 'warning', 6000);
     }
   } catch {
     badge.textContent = 'Lỗi';
@@ -3383,6 +3464,19 @@ function toggleLeftPanel() {
 // Dùng lại đúng các hàm vẽ cũ (tlFillMeta, buildEditBar) — không viết lại logic.
 let ctxTimer = null;
 
+// Thu gọn / mở ngăn phải. Thu gọn còn một dải hẹp có nút mở; lựa chọn được nhớ cho lần sau.
+function ctxToggle(mo) {
+  const main = $('main');
+  if (!main) return;
+  const coFocus = $('ctx').contains(document.activeElement);
+  const an = mo === undefined ? !main.classList.contains('ctx-an') : !mo;
+  main.classList.toggle('ctx-an', an);
+  $('ctx-thu').setAttribute('aria-expanded', an ? 'false' : 'true');
+  $('ctx-mo').setAttribute('aria-expanded', an ? 'false' : 'true');
+  try { localStorage.setItem('ngan_phai_an', an ? '1' : '0'); } catch { /* bỏ qua */ }
+  if (coFocus) $(an ? 'ctx-mo' : 'ctx-thu').focus();     // con trỏ bàn phím không rơi vào chỗ vừa ẩn
+}
+
 function ctxTab(t) {
   ['cau', 'doc'].forEach(k => {
     const on = k === t, body = $('ctx-' + k), tab = $('ctx-tab-' + k);
@@ -3421,9 +3515,15 @@ function ctxStatusHtml(q) {
   const nHinh = (q.images || []).length + (q.option_images || []).reduce((a, x) => a + ((x || []).length), 0);
   const dapAn = String(q.correct_answer || '').trim();
   const row = (k, v, cls) => `<div class="ctx-row"><span>${k}</span><b class="${cls}">${v}</b></div>`;
+  // Câu ghép: đoạn dữ liệu + hình chung nằm ở câu đầu nhóm — nói rõ để khỏi tưởng câu này "không có hình"
+  const g = groupInfo(q);
+  const nChung = g ? (g.leader.shared_images || []).length : 0;
+  let hinh = nHinh ? nHinh + ' hình' : '';
+  if (nChung) hinh += (hinh ? ' + ' : '') + nChung + ' hình dùng chung';
   return row('Đáp án Thầy chọn', dapAn ? escHtml(dapAn) : 'chưa chọn', dapAn ? 'ok' : 'muted')
        + row('Lời giải', coGiai ? (q.show_solution === false ? 'có · đang ẩn' : 'có') : 'chưa có', coGiai ? 'ok' : 'muted')
-       + row('Hình', nHinh ? nHinh + ' hình' : 'không có', nHinh ? '' : 'muted');
+       + row('Hình', hinh || 'không có', hinh ? '' : 'muted')
+       + (g ? row('Dữ liệu dùng chung', 'Câu ' + g.members.map(m => escHtml(String(m.number))).join(', '), '') : '');
 }
 
 function ctxStatus() {
@@ -3438,9 +3538,10 @@ function ctxRender() {
   document.querySelectorAll('.question-card.sel').forEach(c => c.classList.remove('sel'));
   const f = state.selQid ? ctxFind(state.selQid) : null;
   body.innerHTML = '';
-  if (!f) { state.selQid = null; empty.hidden = false; return; }
+  if (!f) { state.selQid = null; empty.hidden = false; $('ctx-mo-chu').textContent = 'Ngăn phải'; return; }
   empty.hidden = true;
   const q = f.q, vd = q.kind === 'vi_du';
+  $('ctx-mo-chu').textContent = (vd ? 'Ví dụ ' : 'Câu ') + q.number;     // dải hẹp khi thu gọn: đang chọn câu nào
   const card = $('card-' + q.id);
   if (card) card.classList.add('sel');
 
@@ -3475,6 +3576,23 @@ function ctxRender() {
   body.appendChild(buildEditBar(q, f.secIdx, f.qIdx));
 }
 
+// F6: nhảy giữa câu đang chọn ở vùng soạn và ngăn phải (đi bằng Tab phải qua hết các câu phía sau)
+function ctxJump() {
+  const ctx = $('ctx'), a = document.activeElement;
+  if (!ctx || document.querySelector('.modal-overlay.show')) return false;
+  if (a && ctx.contains(a)) {
+    const card = state.selQid && $('card-' + state.selQid);
+    const t = card && card.querySelector('.q-text');
+    if (t) { t.focus(); return true; }
+    return false;
+  }
+  if ($('main').classList.contains('ctx-an')) ctxToggle(true);      // đang thu gọn thì mở ra trước
+  const body = [...ctx.querySelectorAll('.ctx-body')].find(b => !b.hidden);
+  const t = body && [...body.querySelectorAll('button, input, select')].find(e => !e.disabled && e.offsetParent);
+  (t || $('ctx-tab-cau')).focus();
+  return true;
+}
+
 // Thanh định dạng: mờ khi con trỏ không nằm trong một ô chữ của vùng soạn
 function ctxFormatState() {
   const tb = $('editor-toolbar'), a = document.activeElement;
@@ -3485,6 +3603,12 @@ function ctxFormatState() {
 
 function closeModal(id) {
   $(id).classList.remove('show');
+  if (id === 'xuat-modal') {
+    xuatLuot++;
+    // Đáp án / mức độ vừa đổi trong bảng soát Azota → vẽ lại thẻ câu trong editor
+    if (azotaChanged && state.currentDoc) renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+    azotaChanged = false;
+  }
   // Dừng poll nền khi đóng modal chuyển đổi — nếu không, request 2s/lần
   // tiếp tục chạy ngầm cho tới khi job xong (file lớn = nhiều phút)
   if (id === 'p2w-modal' && p2wPollTimer) { clearInterval(p2wPollTimer); p2wPollTimer = null; }
@@ -3738,7 +3862,7 @@ function p2wRenderStatus(files) {
       right = `<button class="p2w-dl" onclick="p2wDownload(${f.index},'${(f.out_name||'').replace(/'/g,'')}')">${ic('nhap')} Tải Word</button>`
             + `<span class="p2w-status">${f.seconds || ''}s${ocr}</span>`;
     } else {
-      right = `<span class="p2w-status">${f.message || ''}</span>`;
+      right = `<span class="p2w-status">${escHtml(boEmoji(f.message))}</span>`;
     }
     row.innerHTML = `<span class="p2w-name ${cls}">${icon} ${f.name}</span>${right}`;
     list.appendChild(row);
@@ -3822,7 +3946,7 @@ async function docxImgStart() {
   btn.disabled = true;
   btn.innerHTML = ic('dong-ho') + ' Đang xử lý...';
   st.style.display = 'block';
-  st.innerHTML = '<span style="color:var(--navy);">' + ic('dong-ho') + ' Đang trích hình, gán số câu và làm nét…</span>';
+  st.innerHTML = '<span class="tt-dang">' + ic('dong-ho') + ' Đang trích hình, gán số câu và làm nét…</span>';
 
   try {
     const r = await fetch('/api/docx-images', { method: 'POST', body: fd });
@@ -3832,26 +3956,26 @@ async function docxImgStart() {
       const msg = (d && d.error) || (r.status === 413
         ? 'File quá lớn — hãy tách nhỏ rồi thử lại.'
         : 'Lỗi server (' + r.status + ')');
-      st.innerHTML = '<span style="color:var(--red);">' + ic('canh-bao') + ' ' + msg + '</span>';
+      st.innerHTML = '<span class="tt-loi">' + ic('canh-bao') + ' ' + escHtml(msg) + '</span>';
       btn.disabled = false;
       btn.innerHTML = ic('chay') + ' Bắt đầu tách hình';
       return;
     }
     const cach = d.phuong_phap === 'ai' ? 'AI gán số câu' : 'nhận diện cục bộ (AI không dùng được)';
-    let html = `<div style="color:var(--green);font-weight:600;">${ic('duyet')} Xong: ${d.so_cau} câu · ${d.so_hinh} hình (${cach})</div>`;
+    let html = `<div class="tt-xong">${ic('duyet')} Xong: ${d.so_cau} câu · ${d.so_hinh} hình (${cach})</div>`;
     if (d.hinh_trong_bang)
-      html += `<div style="color:var(--amber-fg);margin-top:6px;">${ic('canh-bao')} Có ${d.hinh_trong_bang} hình nằm trong bảng — chưa lấy theo cài đặt hiện tại.</div>`;
+      html += `<div class="tt-canh">${ic('canh-bao')} Có ${d.hinh_trong_bang} hình nằm trong bảng — chưa lấy theo cài đặt hiện tại.</div>`;
     if (d.hinh_loi)
-      html += `<div style="color:var(--amber-fg);margin-top:6px;">${ic('canh-bao')} ${d.hinh_loi} hình không đọc được (định dạng EMF/WMF của Word).</div>`;
+      html += `<div class="tt-canh">${ic('canh-bao')} ${d.hinh_loi} hình không đọc được (định dạng EMF/WMF của Word).</div>`;
     if (d.saved_to && d.saved_to.length)
-      html += `<div style="color:var(--text-muted);margin-top:6px;font-size:12px;">Đã lưu vào: ${d.saved_to.join(' · ')}</div>`;
-    html += `<button class="btn btn-primary" style="margin-top:10px;" onclick="docxImgDownload('${d.filename.replace(/'/g, '')}')">${ic('nhap')} Tải file Word</button>`;
+      html += `<div class="goi-y">Đã lưu vào: ${escHtml(d.saved_to.join(' · '))}</div>`;
+    html += `<button class="btn btn-primary" onclick="docxImgDownload('${d.filename.replace(/'/g, '')}')">${ic('nhap')} Tải file Word</button>`;
     st.innerHTML = html;
     showToast(`Đã tách ${d.so_hinh} hình của ${d.so_cau} câu`, 'success', 4000);
     btn.innerHTML = ic('chay') + ' Tách file khác';
     btn.disabled = false;
   } catch (e) {
-    st.innerHTML = '<span style="color:var(--red);">' + ic('canh-bao') + ' Lỗi kết nối: ' + e.message + '</span>';
+    st.innerHTML = '<span class="tt-loi">' + ic('canh-bao') + ' Lỗi kết nối: ' + escHtml(e.message) + '</span>';
     btn.disabled = false;
     btn.innerHTML = ic('chay') + ' Bắt đầu tách hình';
   }
@@ -4008,7 +4132,7 @@ function p2mdRenderStatus(files) {
       right = `<button class="p2w-dl" onclick="p2mdDownload(${f.index},'${(f.out_name||'').replace(/'/g,'')}')">${ic('nhap')} Tải Markdown</button>`
             + `<span class="p2w-status">${f.seconds || ''}s</span>`;
     } else {
-      right = `<span class="p2w-status">${f.message || ''}</span>`;
+      right = `<span class="p2w-status">${escHtml(boEmoji(f.message))}</span>`;
     }
     row.innerHTML = `<span class="p2w-name ${cls}">${icon} ${f.name}</span>${right}`;
     list.appendChild(row);
@@ -4035,7 +4159,8 @@ document.addEventListener('keydown', (e) => {
 // Đóng modal khi click overlay
 document.addEventListener('click', (e) => {
   if (e.target.classList.contains('modal-overlay')) {
-    e.target.classList.remove('show');
+    if (e.target.id === 'xuat-modal') closeModal('xuat-modal');
+    else e.target.classList.remove('show');
   }
   if (e.target.id === 'print-preview') {
     e.target.classList.remove('show');

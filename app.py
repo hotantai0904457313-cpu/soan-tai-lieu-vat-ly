@@ -848,15 +848,20 @@ def api_export_word():
     doc = Document.from_dict(data['document'])
     from core.importer import plain_ds_tables
     plain_ds_tables(doc)        # bảng Đúng-Sai → ý a)–d) văn bản thuần (tài liệu nhập trước 14/11)
-    safe_title = ''.join(c for c in doc.title if c.isalnum() or c in ' _-').strip()[:50] or 'TaiLieu'
-    out_path = os.path.join(EXPORT_DIR, f'{safe_title}.docx')
+    safe_title = ''.join(c for c in (doc.title or '') if c.isalnum() or c in ' _-').strip()[:50] or 'TaiLieu'
+    # Như đường PDF: bản học sinh và bản đáp án phải khác tên — trước đây cùng tên
+    # '<tiêu đề>.docx' nên xuất bản sau là ĐÈ bản trước trong Downloads
+    suffix = '_DapAn' if show_sol else '_HocSinh'
+    out_path = os.path.join(EXPORT_DIR, f'{safe_title}{suffix}.docx')
     try:
         from core.exporter import export_word
         export_word(doc, out_path, show_sol, settings)
-        copy_to_destinations(out_path, settings)
-        return send_file(out_path, as_attachment=True,
+        saved_to = copy_to_destinations(out_path, settings)
+        resp = send_file(out_path, as_attachment=True,
                          download_name=os.path.basename(out_path),
                          mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+        resp.headers['X-Saved-Dirs'] = '|'.join(saved_to)
+        return resp
     except Exception as e:
         return jsonify({'error': f'Lỗi xuất Word: {str(e)}'}), 500
 

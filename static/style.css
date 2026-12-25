@@ -517,13 +517,21 @@ body {
   background: var(--amber-bg);
   border: 1px solid var(--amber-line);
   border-radius: var(--radius);
-  padding: 8px 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--amber-fg);
   display: none;
+  flex-direction: column;
+  max-height: 26vh;            /* không đẩy vùng soạn xuống quá 1/4 màn hình; nội dung dài thì cuộn riêng */
+  overflow: hidden;
 }
 #ai-review-box.error { background: var(--red-bg); border-color: var(--red-line); color: var(--red-dark); }
-#ai-review-box.show { display: block; }
+#ai-review-box.show { display: flex; }
+.rv-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--amber-line); flex-shrink: 0; }
+#ai-review-box.error .rv-head { border-bottom-color: var(--red-line); }
+.rv-head b { flex: 1; font-size: 12px; }
+.rv-close { width: 28px; height: 28px; border: none; background: transparent; color: inherit; border-radius: var(--radius); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.rv-close:hover { background: rgba(0,0,0,.08); }
+.rv-body { padding: 8px 12px; overflow-y: auto; white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* ── Sidebar thư viện ────────────────────────────────────── */
 #sidebar {
@@ -816,9 +824,7 @@ body {
 #loading-text { font-size: 14px; color: var(--navy); font-weight: 600; }
 
 /* ── PDF → Word ───────────────────────────────────────────── */
-#p2w-dropzone.drag,
-#p2md-dropzone.drag,
-#docximg-dropzone.drag { background: var(--navy-light); border-color: var(--accent); }
+.hop-tha.drag { background: var(--xuat-bg); border-color: var(--xuat); }
 
 /* ── Phạm vi kiến thức (modal chọn chế độ) ─────────────────── */
 .scope-opts { display: flex; flex-direction: column; gap: 8px; }
@@ -941,7 +947,7 @@ body {
 .az-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: -4px 0 10px; }
 .az-check input { width: 16px; height: 16px; }
 #az-summary { font-size: 13px; margin-bottom: 8px; }
-#az-table { max-height: 46vh; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+#az-table { border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .az-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .az-tbl td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .az-tbl tr.az-part td { background: var(--navy-light); color: var(--navy); font-weight: 700;
@@ -1061,7 +1067,6 @@ body {
   margin: 0 14px 8px 48px; padding: 6px 10px; background: var(--bg); border: 1px solid var(--navy-light);
   border-radius: var(--radius-sm); font-size: 12px; line-height: 1.5; color: var(--text);
 }
-#tach-dropzone.drag { background: var(--navy-light); border-color: var(--accent); }
 
 .tl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .tl-checks { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 2px 0 8px; }
@@ -1220,7 +1225,7 @@ button .ic + .ic { margin-left: -2px; }
 .xuat-info { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-muted); }
 .xuat-info.warn { color: var(--amber-fg); }
 .xuat-dest { margin-right: auto; align-self: center; font-size: 12px; color: var(--text-muted); }
-#sidebar.hidden { border-right: none; }   /* đóng Thư viện: không còn vạch kẻ hở ra cạnh cột trái */
+#sidebar.hidden { border-right: none; visibility: hidden; }   /* đóng Thư viện: không còn vạch kẻ hở ra cạnh cột trái */
 
 /* ── Biểu tượng công cụ nhiều màu (Thầy yêu cầu 25/12/2026, theo mẫu bảng "15 công thức Vật lí"):
       ô nền nhạt + viền mực đậm + phần thân tô màu. Sáu màu; mã màu chỉ khai ở đây. ── */
@@ -1276,7 +1281,7 @@ button .ic + .ic { margin-left: -2px; }
 .section-header { background: var(--white); border: 1px solid var(--border); border-left: 4px solid var(--navy); }
 /* Hai ngăn: mặc định 40 : 60, ẩn hẳn ngăn File gốc được và mở lại được */
 #panel-left { width: 40%; }
-#panel-left.collapsed { width: 0 !important; border: none; }
+#panel-left.collapsed { width: 0 !important; border: none; visibility: hidden; }   /* ẩn hẳn: phím Tab không lạc vào ngăn đang đóng */
 #panel-left.collapsed + #splitter { display: none; }
 .panel-header { background: var(--white); min-height: 44px; }
 .ic-o.ic-o-s { width: 28px; height: 28px; border-radius: var(--radius-sm); }
@@ -1291,6 +1296,12 @@ button .ic + .ic { margin-left: -2px; }
 .panel-header .ph-btn:hover { background: var(--bg); }
 .panel-header .ph-btn.on { background: var(--mau-lam-nen); border-color: var(--xuat-line); color: var(--navy); }
 .ph-label { margin-left: 8px; }
+/* Lời dẫn của phần (sửa được): có nền khi đang gõ, như ô đề của câu */
+.sec-intro { margin-bottom: 10px; padding: 4px; border-radius: var(--radius-sm); font-family: var(--font-doc); font-size: var(--doc-fs); outline: none; }
+.sec-intro:focus { background: var(--white); box-shadow: 0 0 0 2px var(--accent); }
+/* Cửa sổ hẹp: đầu ngăn giữ một hàng — tên ngăn co lại (…), huy hiệu và nút không xuống dòng */
+.ph-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-header .badge, .panel-header .ph-btn, .panel-header .ph-label, .panel-header .seg, .panel-header .ic-o { white-space: nowrap; flex-shrink: 0; }
 /* Tên app có dấu hiệu Vật lí */
 #toolbar .app-title { display: inline-flex; align-items: center; }
 .app-mark {
@@ -1398,8 +1409,10 @@ button .ic + .ic { margin-left: -2px; }
 .theory-block { font-size: var(--doc-fs); line-height: 1.55; }
 
 /* ══ Đợt 3 giao diện (25/12/2026): ngăn phải theo ngữ cảnh · thẻ câu gọn · thanh AI lên trên vùng soạn ══ */
+#main { --ctx-w: 340px; }
+#main.ctx-an { --ctx-w: 40px; }
 #ctx {
-  width: 340px; flex: none; overflow: hidden;
+  width: var(--ctx-w); flex: none; overflow: hidden;
   display: flex; flex-direction: column;
   background: var(--white); border-left: 1px solid var(--border);
 }
@@ -1468,11 +1481,19 @@ button .ic + .ic { margin-left: -2px; }
 #ai-panel-inner { padding: 8px 14px; gap: 8px; }
 #editor-toolbar.idle > *:not(.grp-lb) { opacity: .45; }
 /* File gốc (khi Thầy mở) chia với vùng soạn phần còn lại sau cột trái và ngăn phải */
-#panel-left { width: calc((100% - 84px - 340px) * .45); }
+#panel-left { width: calc((100% - 84px - var(--ctx-w)) * .45); }
 @media (max-width: 1200px) {
-  #ctx { width: 300px; }
-  #panel-left { width: calc((100% - 84px - 300px) * .45); }
+  #main:not(.ctx-an) { --ctx-w: 300px; }
 }
+/* Thu gọn ngăn phải: chỉ còn dải hẹp có nút mở, ghi câu đang chọn */
+.ctx-thu { margin-left: auto; align-self: center; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-muted); cursor: pointer; }
+.ctx-thu:hover { background: var(--navy-light); color: var(--navy); }
+.ctx-mo { display: none; flex: 1; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; border: none; background: var(--white); color: var(--navy); font-size: 13px; font-weight: 600; cursor: pointer; }
+.ctx-mo span { writing-mode: vertical-rl; white-space: nowrap; }
+.ctx-mo:hover { background: var(--navy-light); }
+.ctx-mo:focus-visible { outline-offset: -3px; }
+.ctx-an .ctx-mo { display: flex; }
+.ctx-an .ctx-tabs, .ctx-an .ctx-body { display: none; }
 /* Thẻ câu: nút "thêm hình cho phương án" chỉ hiện ở câu đang chọn (mỗi câu trắc nghiệm bớt 4 nút) */
 .question-card:not(.sel) .q-opt-img-add { display: none; }
 /* Tab Cả tài liệu: mỗi nhóm một khối, ô số xếp lưới 2 cột */
@@ -1535,3 +1556,106 @@ button .ic + .ic { margin-left: -2px; }
 /* Lỗi nhặt được: chữ ẩn của KaTeX định vị tuyệt đối "thoát" khỏi vùng cuộn → cả trang có thể bị đẩy trôi */
 #editor-content, #original-body { position: relative; }
 .modal-header > .ic:not(:first-child) { display: none; }   /* tiêu đề hộp thoại chỉ một biểu tượng */
+
+/* ══ Đợt 5 nhóm B (25/12/2026): bộ lớp chung cho 11 hộp thoại — thay cho style= ghi thẳng trong index.html ══
+   Cỡ hộp: 520 (biểu mẫu nhỏ) · 640 (công cụ, phạm vi, cài đặt) · 1240 (Xuất).
+   Nhịp dọc: thân hộp có lớp .nhip → mọi khối cách nhau đúng 12 px, khối con không tự đặt margin. */
+[hidden] { display: none !important; }
+#tach-modal .modal-box, #p2w-modal .modal-box, #p2md-modal .modal-box, #docximg-modal .modal-box,
+#scope-modal .modal-box, #settings-modal .modal-box { width: 640px; }
+.modal-body.nhip { display: flex; flex-direction: column; gap: 12px; }
+.modal-body.nhip > * { flex-shrink: 0; margin: 0; }
+.modal-body.nhip > :empty { display: none; }
+.modal-body input[type=checkbox], .modal-body input[type=radio] { accent-color: var(--navy); }
+.modal-body a { color: var(--accent); }
+/* vùng kéo-thả file */
+.hop-tha { padding: 20px; border: 2px dashed var(--border-strong); border-radius: var(--radius); background: var(--bg); text-align: center; cursor: pointer; transition: background .15s, border-color .15s; }
+.hop-tha:hover { border-color: var(--navy); background: var(--navy-light); }
+.tha-ten { font-size: 14px; font-weight: 600; color: var(--navy); }
+.tha-ghi { margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+/* ghi chú trong hộp: thường (xanh nhạt) và cảnh báo (vàng) */
+.ghi-chu { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--navy-light); color: var(--navy); font-size: 12px; line-height: 1.6; }
+.ghi-chu.vang { background: var(--amber-bg); border: 1px solid var(--amber-line); color: var(--amber-fg); }
+.ghi-chu.vang a { color: inherit; font-weight: 700; }
+/* dòng gợi ý nhỏ dưới một ô */
+.goi-y { font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.form-group > .goi-y { margin-top: 4px; }
+.goi-y b { color: var(--navy); }
+.goi-y code { padding: 2px 5px; border-radius: var(--radius-sm); background: var(--bg); }
+/* hàng ngang: ô + nút, ô tick + ô số trang */
+.hang { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hang.mot-dong { flex-wrap: nowrap; }
+.hang.mot-dong > input { flex: 1; min-width: 0; }
+.hang.mot-dong > .btn { flex-shrink: 0; }
+.o-tick { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.o-tick > input { width: 16px; height: 16px; flex-shrink: 0; }
+.nhan-o { font-size: 13px; }
+.o-trang, .o-lon { height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--white); color: var(--text); font-family: inherit; font-size: 13px; }
+.o-trang { width: 180px; }
+/* lựa chọn phương pháp */
+.o-chon { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--navy); border-radius: var(--radius); background: var(--navy-light); font-size: 13px; font-weight: 600; cursor: pointer; }
+.o-chon-ten { display: flex; align-items: center; gap: 8px; }
+.o-chon .goi-y { margin-top: 2px; font-weight: 400; }
+.nhan-khuyen { padding: 1px 8px; border-radius: 999px; background: var(--green); color: #fff; font-size: 11px; font-weight: 600; }
+.nhan-nhom { display: block; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.modal-body.nhip > .nhan-nhom { margin-bottom: -4px; }
+/* lưới hai cột của biểu mẫu */
+.luoi-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.luoi-2.lech { grid-template-columns: 1fr 1.6fr; }
+.luoi-2 > .form-group { margin: 0; }
+.tl-grid > .ca-hang { grid-column: 1 / -1; }
+.btn.ca-hang { width: 100%; }
+/* khối con nhiều phần (phạm vi kiến thức) */
+.khoi > * + * { margin-top: 12px; }
+.khoi > .form-group { margin-bottom: 0; }
+.khung-chu { max-height: 210px; overflow: auto; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--navy-light); color: var(--navy); font-family: var(--font-ui); font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
+.khoi > .nhan-nhom + .khung-chu { margin-top: 6px; }
+/* file đã chọn, danh sách file, trạng thái chạy */
+.ten-file { font-size: 13px; font-weight: 600; color: var(--navy); overflow-wrap: anywhere; }
+.ds-file { display: flex; flex-direction: column; gap: 8px; }
+.trang-thai { font-size: 13px; line-height: 1.55; }
+.trang-thai > * + * { margin-top: 6px; }
+.tt-dang { color: var(--navy); }
+.tt-loi { color: var(--red); }
+.tt-xong { color: var(--green); font-weight: 600; }
+.tt-canh { color: var(--amber-fg); }
+/* Cài đặt: dòng trạng thái Pandoc / 9Router */
+.khung-tt { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+.cham { flex-shrink: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--text-faint); }
+.nhan-tt { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--border); color: var(--text-muted); font-size: 11px; }
+.btn.nho { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.bat-buoc { color: var(--red); }
+/* ══ Hộp Xuất một màn hình (25/12/2026): cột trái 5 kiểu · bên phải tuỳ chọn / bảng soát, cuộn riêng ══ */
+.modal-box.xuat-box { width: 1240px; height: min(780px, 88vh); }
+.modal-body.xuat-body { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0; padding: 0; overflow: hidden; }
+.xuat-body > .xuat-col { padding: 16px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--bg); }
+.xuat-body .xuat-k small { display: none; }
+.xuat-body > .xuat-opt { padding: 16px 20px; overflow-y: auto; border: 0; border-radius: 0; background: var(--white); }
+.xuat-don { max-width: 620px; }
+.xuat-don .xuat-info { margin-top: 16px; }
+.xuat-cho { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-muted); }
+.xuat-cho.loi { color: var(--red); }
+.xuat-cho .btn { margin-left: 8px; }
+.xuat-muc > .xuat-lb { margin-bottom: 12px; font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--navy); }
+.xuat-muc #az-lv-summary { margin-bottom: 8px; }
+.xuat-muc .az-pv { max-width: 200px; }
+.xuat-muc .az-tbl td.az-note { overflow-wrap: anywhere; }      /* tên file hình dài không đẩy bảng tràn */
+.xuat-muc .az-tbl tr.az-part td { top: -16px; }      /* bù lề trên của vùng cuộn → tiêu đề PHẦN dính sát mép */
+/* hộp Xuất ở lại sau khi xuất: thông báo sang góc trái để không đè nút Xuất */
+body:has(#xuat-modal.show) #toast-container { right: auto; left: 20px; }
+.xuat-muc .az-lv-ok, .xuat-muc .az-lv-info { height: 22px; margin-left: 4px; white-space: nowrap; }
+.xuat-muc .az-lv-note .az-hint { margin-top: 6px; }
+/* cửa sổ hẹp: cột kiểu chỉ còn biểu tượng (tên hiện khi rê chuột) */
+@media (max-width: 1100px) {
+  .modal-body.xuat-body { grid-template-columns: 74px minmax(0, 1fr); }
+  .xuat-body > .xuat-col { padding: 12px 10px; }
+  .xuat-body > .xuat-col > .xuat-lb, .xuat-body .xuat-k-t { display: none; }
+  .xuat-body .xuat-k, .xuat-body .xuat-k.on { justify-content: center; padding: 6px 0; }
+  .xuat-muc .az-top { grid-template-columns: 1fr; gap: 0; }
+  .xuat-muc .az-tbl { display: block; overflow-x: auto; }
+}
+/* Khối ẩn sẵn — JS hiện bằng style.display. Để CUỐI tệp cho thắng các display ở trên. */
+.an-san { display: none; }
+.modal-body.nhip > .an-san { display: none; }
+/* ô số dòng kẻ trong bảng soát Tài liệu bài tập: lề trong 10 px của .form-group che mất con số */
+#tl-modal .tl-def input { width: 54px; padding: 4px 2px 4px 6px; text-align: center; }

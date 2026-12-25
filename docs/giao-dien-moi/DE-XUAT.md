@@ -1,4 +1,4 @@
-# Giao diện mới cho app soạn tài liệu — hướng thiết kế Thầy ĐÃ DUYỆT 25/12/2026 · cả 4 đợt Thầy đã duyệt (đợt 4 duyệt 25/12/2026) · chưa commit
+# Giao diện mới cho app soạn tài liệu — hướng thiết kế Thầy ĐÃ DUYỆT 25/12/2026 · cả 4 đợt Thầy đã duyệt (đợt 4 duyệt 25/12/2026) · đã commit `9f98606`
 
 > Lập 25/12/2026 theo yêu cầu của Thầy (24/12): học cách các web giáo dục sắp xếp bố cục, làm lại phần thị giác, nút bấm, biểu tượng qua Claude Design phối hợp Canva.
 > Thầy duyệt hướng thiết kế 25/12/2026 ("Duyệt, làm đợt 1") — bốn điểm ở mục 5 làm theo đề xuất. **Đợt 1 đã áp vào app (mục 8), đang chờ Thầy xem.** Đợt 2–4 chưa làm.
@@ -199,3 +199,158 @@ Thầy bấm "Ổn, làm đợt 4" sau khi xem đợt 3. Đây là đợt cuối
 - Thầy quyết: thanh công cụ dạng tab kiểu Word (góp ý ChatGPT) có cần không, sau khi đã dùng ngăn phải.
 - Gỡ `style=` ghi thẳng, gộp các lớp nút còn lại (`tb-btn`, `tl-btn`, `ed-btn`, `q-act-btn`, `q-edit-btn`) về một lớp; ngăn phải thu gọn được; tab File gốc trong ngăn phải.
 - Commit: toàn bộ 4 đợt + GĐ 2 tài liệu bài tập đang nằm chưa commit trong thư mục làm việc.
+
+## 13. Đợt 5 — nhóm A: chạy thật các chức năng ở vị trí mới (25/12/2026) — Thầy ĐÃ DUYỆT 25/12/2026 · đã commit
+
+Bốn đợt trước chỉ kiểm bằng trình duyệt chạy ẩn với một đề đã giải sẵn. Đợt này bấm thật từng chức năng từ vị trí mới (Chrome chạy ẩn 1440 × 900, bấm chuột và gõ phím thật, máy chủ và AI thật), hỏng chỗ nào sửa chỗ đó. Bố cục không đổi.
+
+**Tình trạng AI lúc thử (quan trọng — không phải lỗi giao diện):** cả hai tài khoản Antigravity trong 9Router (`hotantai…`, `phucluilum…`) đều bị Google trả **403** với `ag/gemini-3-flash` và `ag/gemini-3.8-flash-tiered`; lần gọi thành công cuối trong nhật ký 9Router là 23:27 ngày 24/12. Vì vậy mọi lượt AI sáng 25/12 (nhập đề, giải, mức độ, PDF→Word, PDF→Markdown) thực ra chạy bằng **khóa Gemini trực tiếp** của Thầy (app tự chuyển, có báo vàng "đã tự chuyển sang khóa Gemini của Thầy"). Hai việc không có đường dự phòng nên lỗi: **Nhận xét đề** (trả "Lỗi: 9Router lỗi 503 … 403") và phần AI của **Tách hình theo câu** (tự lùi về "nhận diện cục bộ"). Để khỏi đốt hạn mức ngày của khóa trực tiếp, hai công cụ PDF chỉ chạy 2 trang và 1 trang.
+
+### 13.1 Đã chạy thật — kết quả
+
+| Việc | Kết quả |
+|---|---|
+| **Nhập đề bằng nút Nhập đề (cột trái)** với `de_chu_28cau.pdf` | Chọn file → hộp chọn trang → nhập cả file: 64 s, **28 câu (18 + 4 + 6)**, đủ 4 phương án mọi câu trắc nghiệm, 2 hình, thông báo "Đã nhập … (28 câu)"; nút File gốc mở đúng PDF vừa nhập |
+| **Lưu vào Thư viện** (nút Lưu → hộp Thông tin) | Có id, thanh trên đổi tên + "Đã lưu lúc hh:mm", huy hiệu Lớp 12; mở lại từ Thư viện bằng chuột được |
+| **Kéo-thả file thật** vào màn hình bắt đầu (qua giao thức của Chrome, như kéo từ Explorer) | Vùng thả đổi kiểu khi rê; thả PDF → hộp chọn trang; tick "chọn trang" + gõ 1 → nhập thật riêng trang 1 (8 câu); thả file `.txt` → chỉ báo "Không nhận ra loại file" |
+| **Giải toàn đề** | 37 s, **28/28 câu có lời giải**, không câu nào "không giải được", lời giải hiện dần ("đã xong 1 / 16 / 22 / 28 câu"), công thức dựng đủ |
+| **Giải lại** một câu từ ngăn phải | 12 s; nút trên thẻ khoá trong lúc chạy; dòng trạng thái ngăn phải đổi "chưa có" → "có" |
+| **Nhận xét đề** | Lời gọi chạy, nhưng 9Router trả 403 → chỉ thấy câu báo lỗi; **chưa thấy một bản nhận xét thật** (xem 13.3) |
+| **AI nhận diện mức độ** (tab Cả tài liệu) | 47 s, 28 câu có đề xuất (40 ý: NB 10 · TH 30), nhãn đề xuất hiện trên thẻ |
+| **Duyệt theo AI** → **Hoàn tác** → duyệt lại | 40/40 ý duyệt, nhãn chuyển sang đã duyệt, Hoàn tác trả về 0, duyệt lại được; câu Đúng–Sai ở ngăn phải hiện mức từng ý a)–d) |
+| **Hộp thoại Xuất — đủ 5 kiểu** | Đề cho học sinh PDF (6 trang) + Word; Bản đáp án PDF (7 trang, không lộ LaTeX thô) + Word (`soat_word.py` sạch); Bảng đáp án Excel (32 hàng); Tài liệu bài tập qua bảng soát → 3 file (Bản gốc, Bản HS không còn lời giải, Bản GV), bộ soát bộ ba sạch, mức độ in 40 ý; Đề Azota qua bảng soát → `_Azota.docx` 28 câu, mức độ ghi 40/40 ý, `soat_word.py` sạch |
+| **Tách bản HS / GV** (Công cụ) với Bản gốc vừa xuất | "Kiểu đoạn còn nguyên", ra Bản HS (bỏ 59 đoạn) + Bản GV (bỏ 31 đoạn), bộ soát ổn, tải về được |
+| **Tách hình theo câu** với file Word bản đáp án | "Xong: 3 câu · 3 hình (nhận diện cục bộ — AI không dùng được)", tải được file |
+| **PDF sang Word** (trang 1–2 của `de_chu_28cau.pdf`) | 37 s, hộp không còn báo "chưa có khóa", hàng trạng thái chạy đúng, "Máy đã soát công thức: không thấy lỗi", tải về được, `soat_word.py` sạch |
+| **PDF sang Markdown** (trang 1 của `de_scan_3trang.pdf`) | 27 s, tải về được file `.md` — nhưng nội dung bị bọc trong JSON (xem 13.4) |
+| **Cài đặt → Lưu mà không đổi gì** | Hai ô model hiện đúng model đang lưu, khóa hiện `***`; sau khi Lưu, bảng `settings` trong CSDL giống hệt từng giá trị (22 mục) |
+| **Ngăn phải** với Ví dụ, câu ghép, Đúng–Sai | Đổi Ví dụ ↔ Câu từ ngăn phải; câu ghép chọn câu đầu / câu sau đúng; "Giải lại" câu sau của nhóm có gửi kèm dữ liệu + hình chung; xoá ý d) rồi thêm lại bằng nút "Ý d)" ở ngăn phải |
+| **Phím Tab** | Thanh trên → cột trái → đầu ngăn → thanh AI → định dạng → thẻ câu; vào thẻ nào thì ngăn phải chọn câu đó |
+| **Cửa sổ hẹp** 1100 / 1000 / 900 / 800 px | Không tràn ngang, nút Xuất còn trong màn hình; vùng soạn còn 716 / 616 / 516 / 416 px |
+
+Kịch bản (lượt đầu, trước khi sửa): `a1.cjs` 11/11 · `a2.cjs` 10/12 (hai mục trượt là hai lỗi thật: giải xong vẫn ghi "Đã lưu", ô nhận xét không đóng được — đã sửa) · `a3.cjs` 9/10 và `a4.cjs` 8/10 (ba mục trượt đều do kịch bản kiểm sai: đếm hàng bảng Azota sai bộ chọn, file tải về trùng tên bị ghi đè, câu thông báo của PDF sang Markdown khác chữ — đã soát lại bằng tay, chức năng chạy đúng) · `a5.cjs` 11/16 → sau khi sửa **16/16** · `a6.cjs` (kiểm lại các chỗ đã sửa) **9/9**. Hồi quy: `dot2.cjs` 32/32, `dot3.cjs` 16/16, `dot4.cjs` 8/8. `node --check static/app.js`; `chay_kiem_tra.py` **22/22 bộ đạt (274 s)**. Không lỗi JS.
+
+### 13.2 Lỗi nhặt được và ĐÃ SỬA
+
+| Lỗi | Sửa |
+|---|---|
+| Nhập đề xong, thanh trên và ô tiêu đề ghi mã tạm 32 ký tự (`c970f2fe…`) thay cho tên tài liệu (có từ trước, nay lộ rõ vì thanh trên in tên to) | `handleFileImport`: tiêu đề là mã tạm → lấy tên file Thầy vừa chọn |
+| **Giải toàn đề xong thanh trên vẫn ghi "Đã lưu"** (lời giải chưa nằm trong Thư viện; đóng app không được hỏi) — có từ trước | `solveAll` gọi `markUnsaved()` khi có lời giải mới |
+| Ô **Nhận xét đề** không có nút đóng, không giới hạn chiều cao, mất xuống dòng, lỗi của AI hiện như một nhận xét bình thường | Ô có đầu đề + nút đóng, cao tối đa 26 % màn hình rồi cuộn riêng, giữ xuống dòng, dựng công thức; chữ "Lỗi: …" tô kiểu lỗi; mở tài liệu khác thì ô cũ tự đóng (`showAIReview`, `hideAIReview`, `.rv-*`) |
+| **Xuất Word**: bản học sinh và bản đáp án lưu vào Downloads **cùng một tên** (`<tiêu đề>.docx` — bản sau đè bản trước), và thông báo không ghi nơi lưu | `app.py` `api_export_word`: tên có `_HocSinh` / `_DapAn` như đường PDF, trả `X-Saved-Dirs` |
+| Câu trong nhóm ghép: ngăn phải ghi "Hình: không có" dù nhóm có hình chung; bấm vào khối dữ liệu dùng chung không chọn câu nào | Dòng Hình ghi "n hình dùng chung" + thêm dòng "Dữ liệu dùng chung: Câu 3, 4"; bấm / đặt con trỏ vào khối → chọn câu đầu nhóm |
+| Phím Tab lạc vào Thư viện và ngăn File gốc đang đóng (9 điểm dừng không nhìn thấy) | Hai vùng đó `visibility: hidden` khi đóng; vào thẻ câu đầu tiên còn 27 lần Tab (trước 37) |
+| Từ thẻ câu tới ngăn phải bằng Tab phải đi qua mọi câu phía sau (hơn 400 lần nhấn) | Phím **F6** nhảy giữa câu đang chọn và ngăn phải (`ctxJump`) |
+| Ô lời dẫn của phần: không có viền khi đang gõ; sửa lời dẫn không báo "chưa lưu" | Lớp `.sec-intro` + `markUnsaved()` |
+| Cửa sổ hẹp: đầu ngăn soạn xuống 2 dòng ("File gốc", "28 câu" gãy chữ) | Tên ngăn co lại bằng dấu …, huy hiệu và nút không xuống dòng (`.ph-title`) |
+| Thông báo nổi nhận chuỗi như HTML (tên file / lỗi máy chủ có `<`, `&` có thể thành thẻ) | `showToast` ghi chữ thuần, vẫn giữ xuống dòng |
+| Bảng soát Tài liệu bài tập còn chỉ nút đã gỡ ("bấm ✂ Tách bản HS / GV…") | Đổi thành "vào mục Công cụ (cột trái) → Tách bản HS / GV" |
+
+File đổi: `static/app.js` (+66), `static/style.css` (+24), `templates/index.html` (2 dòng), `app.py` (đường xuất Word). Không đổi `id`, tên hàm cũ, `core/`, prompt, model.
+
+### 13.3 CHƯA làm / CHƯA kiểm (nói thẳng)
+
+- **Chưa thấy một bản Nhận xét đề thật**: 9Router 403 và việc này không có đường dự phòng sang khóa Gemini. Ô nhận xét mới chỉ kiểm với (a) câu báo lỗi thật và (b) một bản nhận xét mẫu 30 dòng do kịch bản trả thay máy chủ.
+- **Chưa chạy lượt nào qua 9Router thành công** — mọi lượt AI đều đi khóa Gemini trực tiếp. Giải toàn đề qua 9Router có hiện chữ dần (stream) hay không: chưa thấy lại.
+- PDF sang Word chỉ 2 trang, PDF sang Markdown chỉ 1 trang (giữ hạn mức ngày của khóa trực tiếp); nhánh **Word** và **ảnh** của nút Nhập đề chưa nhập thật (mỗi nhánh tốn thêm một lượt AI) — mới kiểm hàm nhận loại file.
+- Ba chỗ sửa "tên tài liệu sau nhập", "báo chưa lưu sau khi giải", "ô nhận xét dài" được kiểm bằng cách cho kịch bản trả lời thay máy chủ (không tốn lượt AI); trước khi sửa thì đã thấy lỗi bằng lượt chạy thật.
+- Kéo-thả: đã dùng lệnh kéo file của Chrome (gần với kéo thật), vẫn chưa phải bàn tay Thầy kéo từ Explorer. Chưa thử trên màn hình thật của Thầy (Ctrl+F5).
+- Cửa sổ 800 px vùng soạn chỉ còn 416 px (ngăn phải chiếm 300 px) — dùng được nhưng chật; lời giải triệt để là ngăn phải thu gọn được (nhóm B).
+- Ô "ⓘ" trong cột Mức độ của bảng soát Azota nằm dòng riêng dưới 4 nút mức (mỗi hàng cao gấp đôi) — có từ trước, chưa đụng.
+- Chưa có ảnh "trước" của cửa sổ hẹp (ảnh bị chụp đè sau khi sửa).
+
+### 13.4 Nhặt được nhưng NGOÀI phạm vi giao diện — chưa sửa, cần Thầy quyết
+
+1. **9Router: hai tài khoản Antigravity đều 403** (xem đầu mục). Cần Thầy vào dashboard 9Router đăng nhập lại / kiểm tài khoản; cho tới lúc đó app chạy bằng khóa Gemini trực tiếp (chậm hơn, hạn mức ngày có hạn) và Nhận xét đề không dùng được.
+2. **PDF sang Markdown qua khóa Gemini trực tiếp trả file bọc JSON** (`{"page_content": "## 3.2 …"}`) thay vì Markdown thuần — bộ đọc `convert_pdf_to_markdown` trong `core/pdf_to_word.py` không gỡ lớp bọc này. Mẫu thật đã lưu ở thư mục ghi chú chung của nhóm phiên (`mau-p2md-bi-boc-json-25-12.md`).
+3. **Nhận xét đề không có đường dự phòng** khi 9Router lỗi (`review_document` trong `core/ai_solver.py` trả thẳng "Lỗi: …") — khác các luồng khác đã tự chuyển khóa.
+4. Xuất PDF / Word / Azota: máy chủ chép một bản vào Downloads VÀ trình duyệt cũng tải về một bản (trên Chrome thật của Thầy sẽ thành hai file, bản sau có đuôi "(1)") — hành vi có từ trước, đổi thì đổi cách dùng nên chưa đụng.
+
+### 13.5 Ảnh và dọn dẹp
+
+Ảnh ở `dot-5/`: `truoc-ten-tai-lieu-la-ma-tam.png` → `sau-ten-tai-lieu-theo-ten-file.png`; `truoc-o-nhan-xet-khong-dong-duoc.png` → `sau-o-nhan-xet-bao-loi.png`, `sau-o-nhan-xet-dai.png`; `truoc-giai-xong-van-ghi-da-luu.png`; `sau-cau-ghep-ngan-phai.png`; `sau-cua-so-900.png`, `sau-cua-so-800.png`; chín ảnh `chay-that-*.png` (kéo-thả, nhập xong + File gốc, mức độ Đúng–Sai, xuất tài liệu, bảng soát Azota, tách bản, tách hình, PDF sang Word, PDF sang Markdown).
+
+Sau khi thử: Thư viện rỗng (5 tài liệu thử đã xoá), kho đề `data/uploads/originals` đúng 140 file, Downloads trở lại đúng 1516 file như lúc bắt đầu (15 file thử đã xoá), `data/exports` chỉ còn file có từ trước, ảnh / thư mục tải lên / bản sao lưu / bộ nhớ đệm trang / dòng nhật ký thời gian của các lượt thử đã xoá; bảng `settings` và `ai_history` giống hệt lúc đầu. Kịch bản `a1.cjs`–`a6.cjs` + `lib.cjs` ở thư mục tạm của phiên (`…\Temp\claude\s\174593397732\scratchpad\chup\`, có thể bị dọn).
+
+**Việc kế (nhóm B — chỉ làm sau khi Thầy duyệt nhóm A):** ngăn phải thu gọn / mở lại được; gỡ `style=` ghi thẳng trong 11 hộp thoại; quét chữ không dấu và emoji trong thông báo lỗi hiếm gặp; trình Thầy phương án (kèm ảnh) cho việc gộp hai bảng soát vào luồng Xuất và tab File gốc trong ngăn phải.
+
+## 14. Đợt 5 — nhóm B: ngăn phải thu gọn, hộp thoại một nhịp, chữ còn sót (25/12/2026) — Thầy ĐÃ DUYỆT 25/12/2026 · đã commit
+
+### 14.1 Đã làm
+
+| Việc | Kết quả |
+|---|---|
+| Ngăn phải thu gọn / mở lại | Nút ở cuối hàng tab. Thu gọn: ngăn 340 → 40 px, vùng soạn 1016 → 1316 px (màn hình 1440). Dải hẹp ghi câu đang chọn ("Câu 5"); bấm vào là mở lại. Nhớ lựa chọn qua lần mở sau (`localStorage ngan_phai_an`). F6 tự mở ngăn nếu đang thu gọn |
+| Gỡ `style=` trong 11 hộp thoại | 130 chỗ → 0 (cả trang còn 21, đều ngoài hộp thoại). Thay bằng một bộ lớp chung cuối `style.css` (`.hop-tha`, `.ghi-chu`, `.goi-y`, `.hang`, `.o-tick`, `.luoi-2`, `.an-san`…). 7 hộp có lớp `.nhip`: mọi khối cách nhau 12 px (trước: 6–26 px, mỗi hộp một kiểu). Cỡ hộp còn 4 mức: 520 · 640 · 820 · 1100 (riêng hộp Xuất 780 như cũ) |
+| Chữ không dấu | Quét hết `app.js`: không còn chuỗi nào |
+| Ký hiệu / emoji | Bỏ "↶", "ⓘ" trong thông báo; chữ trạng thái máy chủ gửi về có ⏳ / ⚠️ được bỏ emoji khi hiện (không đụng `core/`) |
+| Chỉ dẫn đã sai so với app hiện nay | Khởi động 9Router: `9router --no-browser` (trước chỉ vào thư mục đã xoá) ở Cài đặt và ở thông báo lỗi; tên model dự phòng ở Cài đặt; "nút Thông tin trên toolbar" → bấm vào tên tài liệu; "ngay trên thẻ câu" → ngăn phải |
+| Lỗi có từ trước, nhặt được khi so ảnh | Bảng soát Tài liệu bài tập: 5 ô "Dòng kẻ mặc định" không nhìn thấy con số (lề trong che mất) → đã hiện đủ |
+
+File đổi: `templates/index.html`, `static/app.js`, `static/style.css`, `static/icons.svg` (thêm `i-ngan-phai`). Không đổi `id`, tên hàm cũ, `core/`, prompt, model.
+
+**Quy ước thêm:** không ghi `style=` trong `index.html`; hộp thoại mới dùng `<div class="modal-body nhip">` và các lớp trên. Khối ẩn sẵn dùng `.an-san`; phần tử mà JS hiện bằng `style.display = ''` thì phải dùng thuộc tính `hidden`.
+
+### 14.2 Đã kiểm
+
+- 22/22 bộ kiểm tra đạt (198 s, chạy hai luồng: `test_digital_regression.py` riêng, 21 bộ kia nối nhau; tiêu chí như `chay_kiem_tra.py`). Sau đó chỉ sửa thêm một luật CSS (ô dòng kẻ).
+- Chrome chạy ẩn: thu gọn ngăn phải 8/8 (1440, 1100, 800 px; tải lại trang; F6; đang mở File gốc); 11 hộp thoại đều nằm trọn màn hình 1440 × 900, không cuộn ngang; ẩn / hiện các khối và chữ trạng thái 2/2; ô dòng kẻ 1/1. Hồi quy: đợt 2 32/32, đợt 3 16/16, đợt 4 8/8, ngăn phải + phím Tab 16/16.
+
+### 14.3 CHƯA kiểm / CHƯA làm
+
+- Không gọi AI lượt nào trong nhóm này; Nhận xét đề vẫn chưa thấy bản thật (9Router 403 — mục 13.4).
+- Các cảnh báo trong hộp PDF sang Word (thiếu Java, thiếu khóa) chỉ kiểm lúc ẨN — máy này đủ điều kiện nên chúng không hiện.
+- Chưa mở hộp thoại ở cửa sổ hẹp dưới 1440 px sau khi đổi cỡ hộp (luật "tối đa 95 % bề ngang" giữ nguyên).
+- Một số lỗi máy chủ trả thẳng chữ tiếng Anh của Python (`str(e)` trong `app.py`) — chưa dịch.
+- Chưa xem trên màn hình thật của Thầy (Ctrl+F5).
+
+### 14.4 Hai phương án đã trình (Thầy chọn việc 1 = A "Một màn hình" ngày 25/12/2026, đã làm — mục 15; việc 2 giữ như hiện nay)
+
+**Việc 1 — Gộp hai bảng soát (Azota, Tài liệu bài tập) vào hộp Xuất.** Hiện nay chọn kiểu ở hộp Xuất → bấm → hộp đó đóng, hộp soát khác mở ra; muốn đổi kiểu phải đóng và bấm Xuất lại (`pa-gop-0-hien-nay-buoc-1.png`, `-buoc-2.png`).
+
+| | A. Một màn hình | B. Hai bước |
+|---|---|---|
+| Ảnh | `pa-gop-2-mot-man-hinh-azota.png`, `pa-gop-2-mot-man-hinh-tai-lieu.png` | `pa-gop-1-hai-buoc.png` |
+| Cách dùng | Cột trái 5 kiểu, bên phải là tuỳ chọn / bảng soát của kiểu đang chọn, một nút Xuất | Như hiện nay, thêm dòng "1. Chọn kiểu › 2. Soát và xuất" và nút "Chọn kiểu khác" |
+| Được | Đổi kiểu bằng một cái bấm; cả 5 kiểu dùng giống nhau | Sửa ít, bảng soát giữ nguyên bề ngang |
+| Mất | Bảng soát Azota hẹp đi khoảng 110 px; sửa mã nhiều hơn | Vẫn hai màn hình nối nhau |
+
+Khuyến nghị: **A**. Khi làm sẽ xếp ô thông tin của cột Mức độ lên cùng hàng với 4 nút mức, để mỗi câu thấp lại.
+
+**Việc 2 — Tab File gốc trong ngăn phải.**
+
+| | A. Giữ như hiện nay | B. Thành tab thứ ba của ngăn phải |
+|---|---|---|
+| Ảnh | `pa-file-goc-1b-ngan-trai-ngan-phai-thu-gon.png` (ngăn phải thu gọn), `pa-file-goc-1-ngan-trai-nhu-hien-nay.png` | `pa-file-goc-2-tab-ngan-phai-rong.png`; ở bề rộng 340 px chữ quá nhỏ: `pa-file-goc-2a-tab-ngan-phai-340.png` |
+| Vùng soạn khi đang đối chiếu | 719 px (ngăn phải thu gọn) | 756 px (ngăn phải phải nở ra 600 px) |
+| Được | Vừa xem file gốc vừa chỉnh mức độ / dòng kẻ được | Bớt một vùng và một nút |
+| Mất | Màn hình có lúc ba vùng | Đang xem File gốc thì không thấy Câu đang chọn; ngăn nở / co mỗi lần đổi tab |
+
+Khuyến nghị: **A, không đổi** — ngăn phải thu gọn được rồi thì chỗ soạn hai bên gần bằng nhau.
+
+### 14.5 Ảnh và dọn dẹp
+
+`dot-5/`: `b-ngan-phai-thu-gon.png`, `b-ngan-phai-thu-gon-800px.png`; `b-hop-thoai-truoc-sau-1..3.png` (trái = trước, phải = sau); `pa-*.png` (phương án). Thư viện rỗng, kho đề 140 file, Downloads 1516 file như lúc đầu; các bản sao lưu `data/backups/doc_*.bak.json` mang tên "[THỬ ĐỢT …]" đã xoá.
+
+## 15. Đợt 5 — gộp hai bảng soát vào hộp Xuất, "một màn hình" (25/12/2026) — Thầy ĐÃ DUYỆT 25/12/2026 · đã commit
+
+### 15.1 Cách dùng mới
+
+Bấm **Xuất** → cột trái 5 kiểu, bên phải là tuỳ chọn hoặc bảng soát của kiểu đang chọn, một nút Xuất ở góc dưới. Đổi kiểu bằng một cái bấm; ô Thầy đã gõ giữ nguyên tới khi đóng hộp. App nhớ kiểu dùng lần trước nên lần sau vào thẳng bảng soát đó.
+
+- **Tài liệu bài tập:** nút ghi "Xuất 3 bản / 2 bản / 1 bản" theo số bản đang tick; xuất xong hộp ở lại, danh sách file và kết quả bộ soát hiện ngay trong mục; có nút "Tách bản HS / GV…" ở chân hộp.
+- **Đề Azota:** mỗi câu một hàng (37 px, trước 56 px) vì nút "Theo AI" và nút căn cứ đã lên cùng hàng với 4 mức. Cả mục cuộn một thanh, tiêu đề PHẦN dính trên đầu. Phần hướng dẫn dài gập lại ở "Cách dùng bảng soát này".
+- Mức độ duyệt ở mục này thấy ngay ở mục kia. Đổi kiểu thì nút Hoàn tác của lần "Duyệt tất cả" bên Azota tắt (tránh hoàn tác đè lên mức vừa sửa ở mục khác).
+- Khi hộp Xuất đang mở, thông báo nổi hiện ở góc TRÁI dưới (trước đè lên nút Xuất). Máy chủ báo lỗi thì hiện tại chỗ kèm nút Thử lại.
+- Cửa sổ ≤ 1100 px: cột kiểu chỉ còn biểu tượng.
+
+### 15.2 Cho người sửa mã
+
+`#tl-modal` và `#azota-modal` không còn là hộp thoại mà là hai `<section class="xuat-muc">` trong `#xuat-modal` (giữ id cũ; bỏ `#tl-export-btn`, thay bằng `#xuat-go`). `openAzota()` / `openTL()` = `openXuat('azota' | 'tailieu')`. `xuatNap()` soát đề mỗi lần chọn kiểu rồi mới hiện mục; kết quả về muộn bị bỏ (`xuatLuot`); giá trị mặc định chỉ điền lần đầu trong một lần mở (`xuatDaNap`). `closeModal('xuat-modal')` vẽ lại thẻ câu khi đáp án / mức độ đã đổi, kể cả khi đóng bằng cách bấm ra ngoài (trước đây bấm ra ngoài thì editor không vẽ lại).
+
+### 15.3 Đã kiểm / CHƯA kiểm
+
+- Đã kiểm (Chrome chạy ẩn): luồng 5 kiểu 10/10, mức độ và đáp án 9/9, xuất thật 3 bản + Azota + bảng đáp án 4/4; hồi quy đợt 2 32/32, đợt 3 16/16, đợt 4 8/8, ngăn phải 16/16 + 8/8 (kịch bản đợt 2 và 4 đã đổi kỳ vọng theo hộp mới). 22 bộ kiểm tra: 22/22 đạt (307 s, chạy lúc máy đang bấm thử song song; sau đó chỉ sửa thêm CSS).
+- Chưa kiểm: bấm "AI nhận diện mức độ" từ trong hộp mới bằng AI thật (hàm gọi AI không đổi; tránh tốn lượt); đề Azota có câu ghép / tự luận trong hộp mới; màn hình thật của Thầy (Ctrl+F5).
+
+Ảnh: `dot-5/c-hop-xuat-*.png`.
