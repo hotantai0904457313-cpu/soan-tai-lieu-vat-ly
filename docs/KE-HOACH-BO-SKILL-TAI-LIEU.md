@@ -3,7 +3,7 @@
 > Lập 24/12/2026. Thầy đã duyệt kế hoạch cùng ngày. **Mỗi sản phẩm đưa ra phải dừng chờ Thầy duyệt và chốt rồi mới làm tiếp.**
 > Mỗi giai đoạn làm ở một phiên riêng (quy ước tiết kiệm token).
 >
-> **✅ GĐ 3 (BỘ SKILL) — THẦY DUYỆT 25/12/2026, theo cả 5 lựa chọn đề nghị ở mục 13.4** (duyệt theo báo cáo; các mục ở 13.3 vẫn CHƯA kiểm). Hai skill mới `tai-lieu-bai-tap` + `tai-lieu-bai-tap-cong-cu` nằm ở `vatly-app/skill/`, zip để tải lên ở `skill/_xuat/`. Thầy tự tải zip lên claude.ai; chưa commit. Đã làm gì, đã kiểm / CHƯA kiểm: **mục 13**. GĐ 4 và GĐ 5 chỉ bắt đầu khi Thầy giao, mỗi giai đoạn một phiên mới.
+> **✅ GĐ 3 (BỘ SKILL) — THẦY DUYỆT 25/12/2026, theo cả 5 lựa chọn đề nghị ở mục 13.4** (duyệt theo báo cáo; các mục ở 13.3 vẫn CHƯA kiểm). Hai skill mới `tai-lieu-bai-tap` + `tai-lieu-bai-tap-cong-cu` nằm ở `vatly-app/skill/`, zip để tải lên ở `skill/_xuat/`. Thầy tự tải zip lên claude.ai; đã commit `f886e71` (chưa push). Đã làm gì, đã kiểm / CHƯA kiểm: **mục 13**. GĐ 4 và GĐ 5 chỉ bắt đầu khi Thầy giao, mỗi giai đoạn một phiên mới.
 >
 > **✅ GĐ 2 (APP) — THẦY DUYỆT 24/12/2026 (khuya)** (duyệt theo báo cáo; các mục ở 12.5 Thầy CHƯA tự thử — vẫn treo). Việc kế: GĐ 3 (skill), phiên mới; việc giao diện app chạy ở phiên riêng "giao-dien-app". Đã làm gì, cách dùng, đã kiểm / CHƯA kiểm: **mục 12**. Thầy trả lời 4 điểm treo đầu phiên: giữ kiểu `Câu 1 (NB).`; chỉ 4 mức nhận thức; **trắc nghiệm 0 dòng kẻ**; **số câu căn cứ tài liệu gốc** (giữ số đang có). Chưa commit. Việc kế chỉ bắt đầu khi Thầy duyệt GĐ 2: GĐ 3 (skill) — phiên mới.
 >
