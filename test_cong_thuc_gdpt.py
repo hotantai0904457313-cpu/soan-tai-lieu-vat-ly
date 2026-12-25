@@ -5,9 +5,9 @@ Hai lớp kiểm tra (CLAUDE.md mục 15.11):
   1. BẤT BIẾN cho MỌI dòng của test_data/cong_thuc_gdpt2018.txt (lớp 10–12 + chuyên đề):
      chạy 2 lần ra y hệt · dấu $ đủ cặp · không còn LaTeX rơi ngoài $ · cổng chất lượng
      (page_gate.doc_problems) không báo gì. Dạng F (lớp chữ PDF bẹp) chỉ kiểm không lỗi.
-  2. KỲ VỌNG TƯỜNG MINH cho 7 loại lỗi L1–L7: biến ≠ đơn vị, kí hiệu độ, hạt nhân,
+  2. KỲ VỌNG TƯỜNG MINH cho 8 loại lỗi L1–L8: biến ≠ đơn vị, kí hiệu độ, hạt nhân,
      công thức gõ Unicode, đơn vị dính chữ / sau π / đơn vị ghép, lệnh AIOMT–VPT không
-     hiểu, chữ tiếng Việt giữa công thức.
+     hiểu, chữ tiếng Việt giữa công thức, dấu $ đóng bị hiểu là dấu mở (kèm 4.000 câu ghép).
 
     python test_cong_thuc_gdpt.py
 """
@@ -89,7 +89,64 @@ CASES = [
     ('W = ½mω²A² = ½kA²', r'$W = \frac{1}{2}m\omega^2A^2 = \frac{1}{2}kA^2$'),   # ²A không phải hạt nhân
     ('P_hp = P²R/U²', '$P_{hp} = P^2R/U^2$'),
     (r'$Q > 0\, A < 0$', '='),                           # A đem so sánh là công (≠ ampe)
+    # Biến nhân với ngoặc lớn / trị tuyệt đối, có hay không có dấu cách (25/12/2026)
+    (r'$2A\left(1 - \cos\alpha\right)$', r'$2A(1 - \cos\alpha)$'),
+    (r'$S_{min} = 2A \left[1 - \cos\frac{\Delta\varphi}{2}\right]$', r'$S_{min} = 2A [1 - \cos\frac{\Delta\varphi}{2}]$'),
+    (r'$2A \left( 1 - \cos x\right)$', ('!', r'\mathrm{A}')),
+    (r'$2A (1 - \cos\alpha)$', '='),
+    (r'$2A\big(1 - x\big)$', '$2A(1 - x)$'),
+    (r'$2A\left|\cos\frac{\pi(d_2-d_1)}{\lambda}\right|$', r'$2A|\cos\frac{\pi(d_2-d_1)}{\lambda}|$'),
+    (r'$2A \cos\varphi$', '='),
+    (r'$2T\left(n + 1\right)$', '$2T(n + 1)$'),
+    # Có dấu cách rồi mới tới ngoặc / hàm: lời chú hoặc phép thế số → ĐƠN VỊ (agent soát 25/12/2026)
+    ('Công suất P = 60 W (cosφ = 1).', r'$P = 60\mathrm{W}'),
+    ('Biên độ A = 5 cm (φ = 0), T = 2 s (ω = π rad/s).', [r'A = 5\mathrm{cm}', r'T = 2\mathrm{s}']),
+    ('Lực ma sát F_ms = 2 N ($\\mu = 0,2$).', r'$F_{ms} = 2\mathrm{N}$ ($\mu = 0,2$)'),
+    (r'$s = 10 m (\Delta t = 2 s)$', r'$s = 10\mathrm{m} (\Delta t = 2\mathrm{s})$'),
+    (r'$F_x = 100 N \cos 30^\circ$', r'$F_x = 100\mathrm{N} \cos 30^\circ$'),
+    (r'$P = UI\cos\varphi = 220 V . 2 A \cos\varphi$', r'220\mathrm{V} . 2\mathrm{A} \cos\varphi$'),
+    (r'$U = I(R + r) = 2 A (3 \Omega + 2 \Omega) = 10 V$', r'= 2\mathrm{A} (3 \Omega + 2 \Omega) = 10\mathrm{V}$'),
+    (r'$\Delta m = m_0(1 - 2^{-t/T}) = 100 g (1 - 2^{-3}) = 87,5 g$', r'= 100\mathrm{g} (1 - 2^{-3}) = 87,5\mathrm{g}$'),
+    (r'$t = 2,02 s (\pm 0,01 s)$', r'$t = 2,02\mathrm{s} (\pm 0,01\mathrm{s})$'),
+    (r'$F = 5\,N\left(\alpha = 60^\circ\right)$', r'$F = 5\mathrm{N}(\alpha = 60^\circ)$'),
+    (r'$q = I.t = 0,5.120\text{ s} = 60 C$', r'= 60\mathrm{C}$'),
+    (r'$v^2 = 2g\left(h_1 - h_2\right)$', '$v^2 = 2g(h_1 - h_2)$'),
+    # Biên độ đứng sau số mũ, có dấu cách
+    (r'$a_{max} = \omega^2 A$', '='),
+    (r'$F_{max} = m\omega^2 A$', '='),
+    (r'$I = 10^{-3} A$', r'$I = 10^{-3}\mathrm{A}$'),
+    (r'$B = 2.10^{-5} T$', r'$B = 2.10^{-5}\mathrm{T}$'),
+    # Dãy bằng nhau: phải nhìn qua mắt xích "1,5 s =" để biết vế trái là đại lượng gì
+    (r'$\Delta t = 1,5$ s $= 1,5T$', r'$\Delta t = 1,5\mathrm{s} = 1,5T$'),
+    (r'$1,5\text{ s} = 1,5T$', r'$1,5\mathrm{s} = 1,5T$'),
+    ('$S = 20 cm = 4A$', r'$S = 20\mathrm{cm} = 4A$'),
+    ('$S$ = 20 cm = 4A', [r'$S = 20\mathrm{cm}$', ('!', r'\mathrm{A}')]),
+    ('$W = 0,5 J = 2A$', r'$W = 0,5\mathrm{J} = 2A$'),
+    ('Lực $F$ = 0,05 N = 5.10^{-2} N.', r'$F = 0,05\mathrm{N} = 5.10^{-2}\mathrm{N}$'),
+    ('Cường độ dòng điện $I$ = 0,002 A = 2.10^{-3} A.', r'$I = 0,002\mathrm{A} = 2.10^{-3}\mathrm{A}$'),
+    ('$B = 0,05 T = 5.10^{-2} T$', r'$B = 0,05\mathrm{T} = 5.10^{-2}\mathrm{T}$'),
+    (r'$m = m_0.2^{-t/T} = 100.2^{-3} g$', r'= 100.2^{-3}\mathrm{g}$'),
+    (r'$W = \frac{1}{2}U^2 C$', '='),                    # C là điện dung
+    (r'$V = \pi R^2 h$', '='),
+    (r'$\Phi = BS \Rightarrow 1 Wb = 1 T.m^2$', [r'1\mathrm{Wb} = 1\mathrm{T}', ('!', '1 T')]),
+    (r'$q = I.t \Rightarrow 1 C = 1 A.1 s$', r'1\mathrm{C} = 1\mathrm{A}.1\mathrm{s}$'),
+    (r'$v = 40 cm/s = 2A.\omega$', r'$v = 40\mathrm{cm/s} = 2A.\omega$'),
+    ('$m_2 = 3m = 600 g$', r'= 600\mathrm{g}$'),
+    ('$M = m_1 + m_2 = 2m = 400 g$', r'= 400\mathrm{g}$'),
+    ('$a = 19,6 m/s^2 = 2g$', r'$a = 19,6\mathrm{m/s}^2 = 2g$'),
+    ('$s = 20 m = 2h$', r'$s = 20\mathrm{m} = 2h$'),
+    (r'$\lambda = 80 cm = 2l$', r'$\lambda = 80\mathrm{cm} = 2l$'),
+    ('$D = 1 kg/l; 1 dm^3 = 1 l$', r'1\mathrm{dm}^3 = 1\mathrm{l}$'),
+    ('$t = 24 h = 3T$', r'$t = 24\mathrm{h} = 3T$'),
     # … nhưng đúng là đơn vị thì vẫn bọc
+    (r'$\tau = 7200 s = 2 h$', r'$\tau = 7200\mathrm{s} = 2\mathrm{h}$'),
+    ('$t = 120$ min $= 2$ h', r'$t = 120\mathrm{min} = 2\mathrm{h}$'),
+    ('$x = 500 mA = 0,5 A$', r'$x = 500\mathrm{mA} = 0,5\mathrm{A}$'),
+    ('$V = 2000 cm^3 = 2 l$', r'$V = 2000\mathrm{cm}^3 = 2\mathrm{l}$'),
+    ('$B = 2 Wb/m^2 = 2 T$', r'= 2\mathrm{T}$'),
+    (r'$I = \frac{U}{R} = 2A$', r'= 2\mathrm{A}$'),
+    ('$I = 2 A (1)$', r'$I = 2\mathrm{A} (1)$'),              # (1) là số thứ tự phương trình
+    ('$t = 5 s (t > 0)$', r'$t = 5\mathrm{s} (t > 0)$'),
     ('$I = 2A$', r'$I = 2\mathrm{A}$'),
     ('$q = 2C$', r'$q = 2\mathrm{C}$'),
     ('$B = 0,5T$', r'$B = 0,5\mathrm{T}$'),
@@ -185,6 +242,25 @@ CASES = [
     (r'$A \text{ và } B$', '$A$ và $B$'),
     (r'$n = 300\text{ vòng/phút} = 5\text{ vòng/s}$', ['vòng/phút', 'vòng/s', ('!', 'vong')]),
     (r'$m_{\text{nước}} = 2\text{ kg}$', r'$m_{\mathrm{nuoc}} = 2\mathrm{kg}$'),   # chỉ số: bỏ dấu, giữ trong công thức
+    # ── L8. Dấu $ đóng của công thức trước bị hiểu là dấu $ mở (25/12/2026) ─────────
+    ('Vận tốc $v =$ 5 m/s và $t$ là thời gian', r'Vận tốc $v = 5\mathrm{m/s}$ và $t$ là thời gian'),
+    ('$t = 6$ s $= 3T$ nên', r'$t = 6\mathrm{s} = 3T$ nên'),
+    ('$v = 5$ m/s $= 18$ km/h', r'$v = 5\mathrm{m/s} = 18\mathrm{km/h}$'),
+    ('$a$ $=$ $b$', '$a = b$'),
+    ('Với $m = 2$ kg, $v =$ 5 m/s nên $p = mv = 10$ kg.m/s.', [r'$v = 5\mathrm{m/s}$ nên', r'$p = mv = 10\mathrm{kg.m/s}$.']),
+    ('A. $x =$ 2 cm. B. $x =$ 3 cm.', r'A. $x = 2\mathrm{cm}$. B. $x = 3\mathrm{cm}$.'),
+    ('Ta có $t =$ 6 s $= 3T$ nên $T = 2$ s.', r'$t = 6\mathrm{s} = 3T$ nên $T = 2\mathrm{s}$.'),
+    ('$F = ma$; $F =$ 10 N; $n =$ 5 lần', [r'$F = 10\mathrm{N}$;', '$n = 5$ lần']),
+    ('v = \\frac{s}{t} ⇒ $v = 5 m/s$', [r'$v = \frac{s}{t} \Rightarrow$', r'$v = 5\mathrm{m/s}$']),
+    ('Lấy g = 10 m/s^2 ⇒ $P = mg = 20$ N.', [r'Lấy $g = 10\mathrm{m/s}^2 \Rightarrow$', r'$P = mg = 20\mathrm{N}$.']),
+    ('\\frac{T_1}{T_2} = 2 ⇒ $T_1 = 2T_2$ và $p_1 = 2p_2$', '$T_1 = 2T_2$ và $p_1 = 2p_2$'),
+    # khối $$…$$ nằm cùng dòng với công thức thường
+    ('$$W = 5\\text{ J}$$ với $m = 100$ g.', r'$W = 5\mathrm{J}$ với $m = 100\mathrm{g}$.'),
+    ('thì $$F = ma = 6\\text{ N}$$ => Chọn C, còn $P = 20$ N.', r'$F = ma = 6\mathrm{N}$ => Chọn C, còn $P = 20\mathrm{N}$.'),
+    ('$$a = 2$$ $$b = 3$$ và $c = 5$ cm.', r'$a = 2$ $b = 3$ và $c = 5\mathrm{cm}$.'),
+    ('gia tốc $a = 2$ m/s² ($a > 0$) nên $F = 4$ N.', [r'($a > 0$) nên $F = 4\mathrm{N}$', ('!', '( a')]),
+    ('thể tích $V = 2$ m³ ($p$ không đổi) nên $T = 300$ K', r'($p$ không đổi) nên $T = 300\mathrm{K}$'),
+    ('$A$ $= 5$ cm và $B$ $= 3$ cm', [r'$A = 5\mathrm{cm}$ và', r'$B = 3\mathrm{cm}$']),
 ]
 
 # Đường PDF (không có AIOMT): công thức phải hạ xuống chữ đọc được, không lộ lệnh LaTeX
@@ -217,7 +293,7 @@ for tag, kind, text in items():
 for k in sorted(by_kind):
     print(f'  dạng {k}: {by_kind[k][0] - by_kind[k][1]}/{by_kind[k][0]} đạt')
 
-print('── 2. Kỳ vọng tường minh L1–L7 ──')
+print('── 2. Kỳ vọng tường minh L1–L8 ──')
 for src, exp in CASES:
     out, probs = invariants(src, 'T')
     ok = _one(out, src, exp) and not probs
@@ -230,6 +306,40 @@ n += 1
 if P('| a | $x^2$ | b |') != '| a | $x^2$ | b |':        # dòng bảng Markdown thật giữ nguyên
     bad += 1
     print('  FAIL  dòng bảng Markdown bị đổi')
+
+print('── 2b. Ghép ngẫu nhiên công thức + chữ nối: không thừa dấu $, không mất dấu tiếng Việt ──')
+_SP = ['$v$', '$v = 5$', '$v =$', '$= 5$', '$= 3T$', r'$\lambda$', r'$\frac{a}{b}$', '$10^5$', '$=$', '$x^2$']
+_NOI = [' ', ' và ', ' m ', ' = ', ' là 5 m/s và ', ' = 5 cm ', ' 5 m ', ' s ', ' bằng 2 ', ' m = ']
+m0 = 0
+for a in _SP:
+    for n1 in _NOI:
+        for b in _SP:
+            for n2 in ('', ' m/s', ' và $t$', ' s $= 2$ h'):
+                src = 'Vận tốc ' + a + n1 + b + n2
+                out = P(src)
+                m0 += 1
+                left = re.sub(r'\$[^$\n]+\$', ' ', out)
+                probs = []
+                if '$' in left or '$$' in out:
+                    probs.append('thừa / lệch dấu $')
+                if out.count('và') != src.count('và') or out.count('là') != src.count('là'):
+                    probs.append('chữ tiếng Việt mất dấu')
+                if P(out) != out:
+                    probs.append('chạy lần 2 khác')
+                n += 1
+                if probs:
+                    bad += 1
+                    if bad <= 25:
+                        print(f'  FAIL  {src!r} → {out!r} !! ' + ' · '.join(probs))
+print(f'  {m0} câu ghép')
+
+print('── 2c. Cổng chất lượng thấy dấu $ thừa dù tổng số dấu chẵn ──')
+for t, co in ((r'$\Delta t = 1,5\mathrm{s} = 1,5\mathrm{T}$$$', True), ('Vận tốc $$v = 5 m/s va $t$ là', True),
+              ('$a$$b$ và $c$', False), ('$$x = 1 + y$$ $$y = 2x$$', False), ('Giá 5 nghìn, không có công thức', False)):
+    n += 1
+    if any(w == 'dấu $ thừa' for _, w, _ in pg.doc_problems([t])) != co:
+        bad += 1
+        print(f'  FAIL  {t!r}: {"phải báo" if co else "báo oan"}')
 
 print('── 3. Đường PDF: không lộ lệnh LaTeX ──')
 for src in PLAIN:

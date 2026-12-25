@@ -231,7 +231,7 @@ python -m tai_lieu soat "<gốc>" "<HS>" "<GV>"    soát bộ ba
 3. Trước khi qua VPT, công thức còn ở dạng `$…$` nên dài hơn lúc đã chuyển → vài dòng phương án trông bị tràn / xuống dòng. Bề rộng được ước theo công thức ĐÃ chuyển (như Xuất đề Azota); phải nhìn lại sau VPT mới kết luận được.
 4. Chưa thử trên một đề thật do Thầy nhập + giải trong app (bảng `documents` đang trống) — mới thử trên tài liệu mẫu và 2 đề đọc từ PDF mẫu.
 
-**Phát hiện ngoài phạm vi GĐ 1 (KHÔNG sửa, chờ Thầy giao):** quy tắc công thức L1 (`../CLAUDE.md` mục 15.11) còn sót một ca — biên độ A đứng sau số mũ CÓ dấu cách bị hiểu là ampe: `$a_{max} = \omega^2 A$` → `\omega^2\mathrm{A}`, `$F = m\omega^2 A$` cũng vậy (viết liền `\omega^2A` thì đúng; `\omega^2 A^2` và `\omega^2 x` đúng). Tài liệu mẫu đang viết liền để tránh. Sửa thì làm ở `core/latex_normalize.py` + thêm ca vào `test_cong_thuc_gdpt.py`.
+**Phát hiện ngoài phạm vi GĐ 1 (✅ đã sửa 25/12/2026 cùng hai lỗi công thức nhặt được ở GĐ 5):** quy tắc công thức L1 (`../CLAUDE.md` mục 15.11) còn sót một ca — biên độ A đứng sau số mũ CÓ dấu cách bị hiểu là ampe: `$a_{max} = \omega^2 A$` → `\omega^2\mathrm{A}`, `$F = m\omega^2 A$` cũng vậy (viết liền `\omega^2A` thì đúng; `\omega^2 A^2` và `\omega^2 x` đúng). Tài liệu mẫu đang viết liền để tránh. Sửa thì làm ở `core/latex_normalize.py` + thêm ca vào `test_cong_thuc_gdpt.py`.
 
 ### 11.5 Điểm tôi tự chọn — chờ Thầy duyệt / đổi
 

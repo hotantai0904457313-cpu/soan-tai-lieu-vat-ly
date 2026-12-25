@@ -164,6 +164,18 @@ class _DollarInDisplay:
         return any(re.search(r'(?<!\\)\$', b) for b in bodies)
 
 
+class _StrayDollar:
+    """Còn dấu $ sau khi ghép cặp từ trái sang ("…= 1,5T$$$", "$$v = 5 m/s va $t$"). Số dấu
+    vẫn CHẴN nên luật "số dấu $ lẻ" không thấy, mà AIOMT dịch lệch mọi công thức phía sau
+    (25/12/2026). Hai công thức kề nhau "$a$$b$" và khối "$$…$$" không bị báo."""
+    _PAIRS = re.compile(r'\$\$[^$]+\$\$|\$[^$\n]+\$')
+
+    @classmethod
+    def search(cls, text):
+        text = (text or '').replace('\\$', ' ')
+        return text.count('$') % 2 == 0 and '$' in cls._PAIRS.sub(' ', text)
+
+
 _PAGE_RULES = [
     ('JSON / lời dặn của AI lọt vào bài', re.compile(
         r'[“"](?:markdown|figures|bbox)[”"]\s*:|</?USER_REQUEST|input_file_\d|'
@@ -324,6 +336,7 @@ _WORD_RULES = [
     ('chữ quảng bá của trang nguồn', re.compile(r'TAILIEUONTHI|🌐')),
     ('dấu ** hoặc | thừa', re.compile(r'\*\*|^\s*\|.*\|\s*$')),
     ('dấu $ lọt trong khối $$', _DollarInDisplay),
+    ('dấu $ thừa', _StrayDollar),
     # AI đọc "NBScos(ωt)" thành "NBSC\text{os}", viết \text{cos} thay \cos (20/12/2026)
     ('tên hàm lượng giác viết sai', re.compile(
         r'\\(?:text|mathrm)\{(?:os|[Cc]os|[Ss]in|[Cc]ot)\}|(?<![0-9])\\(?:text|mathrm)\{[Tt]an\}')),

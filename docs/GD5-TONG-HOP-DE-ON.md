@@ -77,11 +77,19 @@ Thầy duyệt GĐ 5 theo báo cáo và giữ các lựa chọn đề nghị:
 
 Kiểm lại độc lập ở phiên giao việc: tính lại tay 28 đáp án của bộ đề thử, khớp cả 28; xem ảnh trang cả bốn file. Nhãn trục cụt dấu ngoặc ở Phần III Câu 1 và Câu 5 là do hình trong PDF nguồn đã cụt sẵn.
 
-## 7. Lỗi có sẵn nhặt được, chưa sửa (ngoài phạm vi)
+## 7. Lỗi có sẵn nhặt được — đã sửa 25/12/2026 (Thầy giao sau khi duyệt)
 
-`core/latex_normalize.prepare_word_math`, liên quan công thức ra Word:
+`core/latex_normalize.prepare_word_math`, liên quan công thức ra Word. Chi tiết và chốt chặn: `../CLAUDE.md` mục 15.11 (L1 phần "25/12", L8).
 
-- `$2A\left(1 - \cos\alpha\right)$` → `2\mathrm{A}(…)`: biến biên độ thành ampe khi viết `\left(`. Viết `2A(` thì đúng.
-- `$\Delta t = 1,5$ s $= 1,5T$` → `… = 1,5\mathrm{T}$$$`: chu kì thành tesla **và thừa một cặp `$$` ở cuối dòng**.
+- `$2A\left(1 - \cos\alpha\right)$`, `$a_{max} = \omega^2 A$`: biên độ không còn thành ampe.
+- `$\Delta t = 1,5$ s $= 1,5T$`: chu kì không còn thành tesla, hết thừa `$$` ở cuối dòng.
+- Cùng họ, vá luôn: `$v =$ 5 m/s và $t$` (từng hỏng cặp `$`, "và" thành "va"); khối `$$…$$` nằm cùng dòng với công thức thường; ngoặc mở bị kéo vào công thức; `\Rightarrow` rơi ra ngoài công thức.
 
-`th_xuat.py` cảnh báo khi gặp loại thứ nhất và loại biến thành đơn vị; lời giải trong bộ thử đã viết tránh.
+`th_xuat.py` vẫn cảnh báo khi một biến thành đơn vị; lời giải trong bộ thử viết tránh từ trước nên không phải dựng lại.
+
+**Còn lại, chưa sửa:**
+
+- `$V = 10^{-3}$ m^3 ⇒ $p = 2$ atm`: m³ đứng trước mũi tên chưa thành đơn vị (ra `$m^3 \Rightarrow$`, đủ cặp `$` nhưng m in nghiêng).
+- VPT chỉ đổi cặp `$…$`, nên khối `$$…$$` chuyển xong còn dư `$[công thức]$` (file IPclass 12 trang 71–88 có 7 đoạn).
+- Nhãn đứng trước công thức gõ Unicode bị kéo vào công thức: `Hình 7: v = v₀ + at` → `Hình $7: v = …$`.
+- Gói skill trong `skill/_xuat/` và bản trên claude.ai còn `latex_normalize.py` cũ. Đóng gói lại (`python dong_goi_skill.py --cap-nhat`) sau khi phần sửa dở của `core/` (khóa Gemini) đã xong, vì gói lấy cả các file đó.

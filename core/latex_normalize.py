@@ -69,9 +69,15 @@ def unwrap_pseudo_math(text: str) -> str:
         inner = m.group(1)
         return m.group(0) if _is_real_math(inner) else inner
 
-    text = re.sub(r'\$\$(.+?)\$\$', _u, text, flags=re.DOTALL)
-    text = re.sub(r'\$([^$\n]+?)\$', _u, text)
-    return text
+    # Khối $$…$$ xét riêng; $…$ chỉ dò ở phần NGOÀI khối. Dò chung thì "$$W = 5$$ với $m = 2$"
+    # khớp nhầm "$ với $" (dấu đóng của khối + dấu mở kế tiếp) và gỡ mất hai dấu (25/12/2026)
+    out = []
+    for part in re.split(r'(\$\$.+?\$\$)', text, flags=re.DOTALL):
+        if part.startswith('$$') and part.endswith('$$') and len(part) > 4:
+            out.append(part if _is_real_math(part[2:-2]) else part[2:-2])
+        else:
+            out.append(re.sub(r'\$([^$\n]+?)\$', _u, part))
+    return ''.join(out)
 
 
 def normalize_latex(text: str) -> str:
@@ -787,6 +793,37 @@ _MAU_MERGE_OPEN_START = re.compile(
     r'|\\ge(?![A-Za-z])|<|>)[^$\n]*)\$(?!\$)')
 
 
+# "$v =$ 5 m/s", "$t =$ 2 s": công thức dừng ở dấu "=", giá trị nằm ngoài → kéo giá trị vào
+_MAU_MERGE_OPEN_NUM = re.compile(
+    r'\$([^$\n]*[^$\n=<>!]=)[ \t]*\$[ \t]*(\d+(?:[.,]\d+)?)(?:[ \t]*(' + _MAU_UNIT_ALT + r'))?'
+    + _MAU_UNIT_END + r'(?![.,]?\d|[ \t]*\^|\$)')
+
+
+def _merge_open_num(m):
+    head, num, unit = m.groups()
+    if unit and (not _ambig_ok(unit, m.string, m.end()) or _eq_blocks_unit(head, unit)):
+        return m.group(0)
+    return '$%s %s%s$' % (head, num, '\\text{%s}' % unit if unit else '')
+
+
+def _sub_open(rx, repl, text: str) -> str:
+    """rx.sub, nhưng CHỈ nhận chỗ khớp có dấu $ đầu tiên là dấu MỞ công thức. Dò bằng
+    regex thường thì chữ nằm GIỮA hai công thức cũng khớp "$…$" (dấu đóng của công thức
+    trước + dấu mở của công thức sau): "$v =$ 5 m/s và $t$" → "$$v =  5 m/s va $t$",
+    "$t = 6$ s $= 3T$" → thừa "$$" ở cuối — lệch mọi cặp $ phía sau (25/12/2026)."""
+    out, pos, start = [], 0, 0
+    while True:
+        m = rx.search(text, start)
+        if not m:
+            return ''.join(out) + text[pos:]
+        d = text.index('$', m.start())
+        if text.count('$', 0, d) % 2:            # dấu đóng → tìm tiếp ngay sau nó
+            start = d + 1
+            continue
+        out += [text[pos:m.start()], repl(m)]
+        pos = start = m.end()
+
+
 def _merge_adj(m):
     a, b = m.group(1), m.group(2)
     glue = '' if (b.startswith('\\text{') and re.search(r'[\d}]$', a)) else ' '
@@ -840,12 +877,14 @@ def _mau_fix_math_expr(expr: str) -> str:
     # Chữ đơn đang là BIẾN trong cùng biểu thức (V' = 2V, \Delta V = 2V) thì
     # KHÔNG phải đơn vị.
     # "630000 J = 630 kJ", "500 mA = 0,5 A": chữ sau "số + dấu cách" rồi "= số" là đổi đơn vị
-    probe = re.sub(r'(?<=\d)[ \t]+[A-Z](?=[ \t]*=[ \t]*[\d,.]+[ \t]*(?:\\text\{)?[A-Za-z\\])', ' ', expr)
+    # (cả "0,05 N = 5.10^{-2} N": giá trị thứ hai viết dạng luỹ thừa của 10)
+    probe = re.sub(r'(?<=\d)[ \t]+[A-Z](?=[ \t]*=[ \t]*[\d,.]+(?:\^\{?-?\d+\}?)?[ \t]*(?:\\text\{)?[A-Za-z\\])', ' ', expr)
     var_letters = {a or b for a, b in _VAR_LETTER_RE.findall(probe)}
     unit_rx = re.compile(r'([0-9}])\s*(' + _MAU_UNIT_ALT + r')(?![A-Za-zµμΩÀ-Ỹà-ỹ}_])')
     # (23/12/2026) "S = 4A", "t = 2T", "2g(h_1 - h_2)", "A^{1/3}": chữ sau con số là BIẾN.
     # Một chỗ đã là biến thì mọi chỗ "số + chữ đó" trong cùng công thức cũng là biến.
     bare = re.sub(r'(?<=\d)[ \t]+(?=[A-Z])', '', _TEXT_ARG_ANY_RE.sub(' ', expr))
+    bare = re.sub(r'(10\^(?:\{-?\d+\}|-?\d))[ \t]+(?=[A-Z])', r'\1', bare)      # "2.10^{-3} A": ampe, không phải biến A
     var_letters |= {u for u in _AMBIG_UNIT_LETTERS if u.isupper() and _lone_var_re(u).search(bare)}
     for m0 in unit_rx.finditer(expr):
         if len(m0.group(2)) == 1 and _var_not_unit(expr, m0.start(), m0.end(), m0.group(2)):
@@ -1065,8 +1104,7 @@ def _merge_trail(m):
 def _merge_span_eq(m):
     if not _ambig_ok(m.group(3), m.string, m.end()):
         return m.group(0)
-    lhs = _LHS_SYM_RE.fullmatch(m.group(1).strip())
-    if lhs and _lhs_blocks_unit(lhs.group(1), m.group(3)):
+    if _eq_blocks_unit(m.group(1) + '=', m.group(3)):
         return m.group(0)
     return '$%s = %s\\text{%s}$' % (m.group(1).strip(), m.group(2), m.group(3))
 
@@ -1074,18 +1112,19 @@ def _merge_span_eq(m):
 def _merge_pass(text: str) -> str:
     """Các bước gộp span (1–3). Chạy trước VÀ sau bước chuẩn hoá từng vùng,
     vì bước 4 có thể sinh span mới cần kéo biến vào (V = $10^{-3}\\text{m}^3$)."""
-    text = _MAU_MERGE_EXP.sub(_merge_exp, text)                     # 1
-    text = _MAU_MERGE_SCI.sub(_merge_sci, text)                     # 2
-    text = _MAU_MERGE_TRAIL_UNIT.sub(_merge_trail, text)            # 2b
-    text = _MAU_MERGE_VAR.sub(lambda m: '$%s = %s$' % (m.group(1), m.group(2)), text)  # 3
-    text = _MAU_MERGE_SPAN_EQ.sub(_merge_span_eq, text)
-    text = _MAU_MERGE_SPAN_SPAN.sub(r'$\1 = \2$', text)
-    text = _MAU_MERGE_ADJ.sub(_merge_adj, text)
+    text = _sub_open(_MAU_MERGE_EXP, _merge_exp, text)                     # 1
+    text = _sub_open(_MAU_MERGE_SCI, _merge_sci, text)                     # 2
+    text = _sub_open(_MAU_MERGE_TRAIL_UNIT, _merge_trail, text)            # 2b
+    text = _sub_open(_MAU_MERGE_VAR, lambda m: '$%s = %s$' % (m.group(1), m.group(2)), text)  # 3
+    text = _sub_open(_MAU_MERGE_OPEN_NUM, _merge_open_num, text)
+    text = _sub_open(_MAU_MERGE_SPAN_EQ, _merge_span_eq, text)
+    text = _sub_open(_MAU_MERGE_SPAN_SPAN, lambda m: '$%s = %s$' % (m.group(1), m.group(2)), text)
+    text = _sub_open(_MAU_MERGE_ADJ, _merge_adj, text)
     prev = None
     while prev != text:                 # "$v_{tb} =$ $\\frac{s}{t}$" · "$i = …$ $= 1,5\\text{mm}$"
         prev = text
-        text = _MAU_MERGE_OPEN_END.sub(lambda m: '$%s %s$' % (m.group(1).rstrip(), m.group(2).lstrip()), text)
-        text = _MAU_MERGE_OPEN_START.sub(lambda m: '$%s %s$' % (m.group(1).rstrip(), m.group(2).lstrip()), text)
+        for rx in (_MAU_MERGE_OPEN_END, _MAU_MERGE_OPEN_START):
+            text = _sub_open(rx, lambda m: '$%s %s$' % (m.group(1).rstrip(), m.group(2).lstrip()), text)
     return text
 
 
@@ -1442,6 +1481,11 @@ def _paren_trim(run: list) -> tuple:
             trail = ')' + trail
             s = s[:-1].rstrip()
             changed = True
+        # "F_ms = 2 N (" + "$\\mu = 0,2$)": ngoặc MỞ lẻ ở cuối cụm thuộc về lời chú đứng sau
+        if s.endswith('(') and s.count('(') > s.count(')'):
+            trail = ' (' + trail
+            s = s[:-1].rstrip()
+            changed = True
         if not changed:
             break
     return lead, s, trail
@@ -1596,6 +1640,7 @@ def fix_func_names(text: str) -> str:
 #   L5  đơn vị sau π, sau ), μ      20\pi cm/s, 5\cos(4\pi t) cm, 0,6\mu m, N.m^2/C^2
 #   L6  lệnh AIOMT/VPT không hiểu   \mathscr, \tg, \SI{}{}, \tag, \left\{ \begin{array}…\right.
 #   L7  chữ tiếng Việt giữa công thức  300\text{ vòng/phút} = 5\text{ vòng/s} (không bỏ dấu, đưa ra ngoài)
+#   L8  dấu $ đóng bị hiểu là dấu mở  $v =$ 5 m/s và $t$ → "$$v = 5 m/s va $t$" (xem _sub_open)
 
 _TEXT_ARG_ANY_RE = re.compile(r'\\(?:text|mathrm|operatorname|mathbf|textbf|mathcal)\{[^{}]*\}')
 _AMBIG_UNIT_LETTERS = 'AT'
@@ -1609,8 +1654,34 @@ _AMBIG_SLASH = set('ATCFHVNWhlgsm')
 _LHS_SYM_RE = re.compile(
     r"(?:\\(?:Delta|delta)\s*)?(?:\\(?:vec|overrightarrow|overline|bar)\{)?"
     r"(\\[A-Za-z]+|[A-Za-z])\}?(?:_\{[^{}]*\}|_[A-Za-z0-9]|'|\\prime)*")
+_BIG_PAREN = r'\\(?:left|[bB]igg?l?)[ \t]*'
+# Dính LIỀN sau chữ: 2g(h_1 - h_2), 2A\cos\varphi, 2A\left(1 - \cos\alpha\right). Có dấu cách thì KHÔNG
+# phải: "s = 10 m (\Delta t = 2 s)", "P = 60 W (\cos\varphi = 1)", "100 N \cos 30^\circ" là đơn vị.
 _VAR_TAIL_RE = re.compile(
     r'\(|\\(?:cos|sin|tan|cot|sqrt|frac|vec|overrightarrow|ln|log|lg|mu|varepsilon|Phi|sigma|tau|eta)(?![A-Za-z])')
+_VAR_BIG_TAIL_RE = re.compile(_BIG_PAREN + r'[(\[]')
+# Riêng BIÊN ĐỘ, con số viết liền "2A": 2A (1 - \cos\alpha), 2A \cos\varphi, 2A|\cos\varphi|
+_AMP_TAIL_RE = re.compile(
+    r'[ \t]*(?:' + _BIG_PAREN + r')?(?:\\(?:cos|sin)(?![A-Za-z])|\|[ \t]*\\(?:cos|sin)(?![A-Za-z])|'
+    r'[(\[](?=[^$]*?\\(?:cos|sin|sqrt)(?![A-Za-z])))')
+_NOTE_REL_RE = re.compile(
+    r'[=<>≈≤≥≠⊥±:]|\\(?:approx|geq?|geqslant|leq?|leqslant|neq?|perp|parallel|pm|text|mathrm|to|rightarrow|Rightarrow)(?![A-Za-z])')
+
+
+def _paren_note(s: str) -> bool:
+    """Trong ngoặc mở ĐẦU TIÊN của s có dấu quan hệ hay chữ thường (\\text) → là lời chú
+    "(\\alpha = 60^\\circ)", "(\\text{hiệu dụng})" chứ không phải thừa số nhân."""
+    m = re.search(r'[(\[]', s)
+    if not m:
+        return False
+    depth, i = 0, m.start()
+    for i in range(m.start(), len(s)):
+        depth += (s[i] in '([') - (s[i] in ')]')
+        if depth == 0:
+            break
+    return bool(_NOTE_REL_RE.search(s[m.start():i]))
+
+
 _UNIT_AFTER_SLASH_RE = re.compile(r'/\(?(?:' + _MAU_UNIT_ALT + r')(?![A-Za-z])')
 _LONE_VAR_CACHE = {}
 
@@ -1646,11 +1717,57 @@ def _lhs_blocks_unit(lhs, unit: str) -> bool:
     return False
 
 
+_LINK_QTY_RE = re.compile(                           # mắt xích "số + đơn vị": 1,5\text{s} · 20 cm · 2000 cm^3
+    # MỘT con số thôi: "q = 0,5.120 s = 60 C" là tích (dòng điện × thời gian), không phải thời gian
+    r'[-+]?(?:0\.\d+|\d+(?:,\d+)?)(?:\.10\^\{?-?\d+\}?)?[ \t]*(?:\\text\{[ \t]*)?(' + _MAU_UNIT_ALT + r')[ \t]*\}?((?:\^\{?-?\d+\}?)?)')
+_LEN_UNITS = {'m', 'cm', 'mm', 'dm', 'km', 'nm'}
+_TIME_UNITS = {'s', 'ms', 'min', 'h'}
+# Mắt xích loại nào thì chữ đứng sau chắc chắn là BIẾN: thời gian = …T (chu kì), độ dài = …A (biên độ),
+# độ dài = …h (độ cao), …l (chiều dài). Gam, culông, fara, henry: không suy từ mắt xích ("2m = 400 g").
+_LINK_VAR = {'T': _TIME_UNITS, 'A': _LEN_UNITS, 'h': _LEN_UNITS, 'l': _LEN_UNITS, 'L': _LEN_UNITS}
+_CLAUSE_SPLIT_RE = re.compile(r'\\(?:Left)?[rR]ightarrow|\\q?quad|;')
+
+
+def _eq_blocks_unit(head: str, unit: str) -> bool:
+    """head kết thúc bằng "=" (ngay trước con số): chữ sau con số có phải BIẾN không.
+    Dãy bằng nhau thì xét cả mắt xích "số + đơn vị" đứng trước, vì hai vế cùng một đại lượng:
+      "Δt = 1,5 s = 1,5T", "20 cm = 4A"  → biến (thời gian ≠ tesla, độ dài ≠ ampe)
+      "500 mA = 0,5 A", "7200 s = 2 h"   → đơn vị (cùng loại)
+      "W = 0,5 J = 2A"                   → theo kí hiệu đầu dãy (công, không phải ampe)."""
+    if len(unit) != 1 or unit not in _UNIT_LHS_ONLY:
+        return _lhs_blocks_unit(_direct_lhs(head, len(head)), unit)
+    head = head.rstrip()
+    while head.endswith('='):
+        body = head[:-1]
+        cut = body.rfind('=')
+        parts = _CLAUSE_SPLIT_RE.split(body[cut + 1:])
+        link = _LINK_QTY_RE.fullmatch(parts[-1].strip())
+        if not link:
+            break
+        prev, exp = link.groups()
+        if prev[-1] == unit or (prev in _TIME_UNITS and unit == 'h'):
+            return False
+        if not exp and prev in _LINK_VAR.get(unit, ()):
+            return True
+        if cut < 0 or len(parts) > 1:                  # đầu công thức / mệnh đề mới: không còn gì để suy
+            return False
+        head = body[:cut + 1].rstrip()
+    return _lhs_blocks_unit(_direct_lhs(head, len(head)), unit)
+
+
 def _var_not_unit(expr: str, start: int, end: int, unit: str) -> bool:
     """Chữ đơn đứng sau con số là BIẾN chứ không phải đơn vị (L1)."""
     tail = expr[end:]
     if _VAR_TAIL_RE.match(tail):                       # 2g(h_1 - h_2), 2A\cos\varphi
         return True
+    if _VAR_BIG_TAIL_RE.match(tail) and not _paren_note(tail):       # 2A\left(1 - \cos\alpha\right)
+        return True
+    if unit == 'A' and end - start == 2 and _AMP_TAIL_RE.match(tail) and not (
+            re.match(r'[ \t]*(?:\\[A-Za-z]+[ \t]*)?[(\[]', tail) and _paren_note(tail)):
+        k = re.search(r'[\d.,]*$', expr[:start + 1]).start()
+        # "220V.2A \cos\varphi" (nhân hai đại lượng), "I = 2A \cos…" thì vẫn là ampe
+        if not re.search(r'(?:[.·×]|\\cdot|\\times)[ \t]*$', expr[:k]) and _direct_lhs(expr, k) not in ('I', 'i'):
+            return True
     if tail.startswith('^') and not re.match(r'\^\{?-?\d+\}?(?![/\d])', tail):
         return True                                    # A^{1/3}, A^{\frac{1}{3}}
     if tail.startswith('/') and unit in _AMBIG_SLASH and not _UNIT_AFTER_SLASH_RE.match(tail):
@@ -1664,7 +1781,13 @@ def _var_not_unit(expr: str, start: int, end: int, unit: str) -> bool:
         return True                                    # v_0^2/(2g), Q^2/(2C): mẫu số "2 × biến"
     if _inside_sqrt(expr, k):
         return True                                    # \sqrt{2h/g}, \sqrt{2gh}: trong căn không có đơn vị trần
-    return _lhs_blocks_unit(_direct_lhs(expr, k), unit)
+    if _UNIT_PRODUCT_RE.match(tail):                   # 1 Wb = 1 T.m^2, 1 C = 1 A.1 s: tích các đơn vị
+        return False
+    return _eq_blocks_unit(expr[:k], unit)
+
+
+_UNIT_PRODUCT_RE = re.compile(
+    r'[ \t]*(?:\.|\\cdot)[ \t]*(?:1[ \t]*)?(?:\\text\{)?(?:' + _MAU_UNIT_ALT + r')(?![A-Za-z_(\\])')
 
 
 def _inside_sqrt(expr: str, pos: int) -> bool:
@@ -1696,7 +1819,15 @@ def _units_after_symbols(expr: str) -> str:
     expr = re.sub(r'(\\pi(?:\^\{?\d\}?)?)[ \t]*(' + _PI_UNITS + r')(?![A-Za-z_}])', r'\1\\text{\2}', expr)
     expr = re.sub(r'\)[ \t]*(' + _AFTER_PAREN_UNITS + r')(?![A-Za-z_}(])', r')\\text{\1}', expr)
     if '=' in expr:                                    # R = 1,2.10^{-15}A^{1/3} m: đơn vị cuối công thức sau số mũ
-        expr = re.sub(r'(\^(?:\{[^{}]*\}|\d))[ \t]+(' + _MAU_UNIT_ALT + r')[ \t]*$', r'\1\\text{\2}', expr)
+        def _tail_unit(m):
+            # a_{max} = \omega^2 A, W = \frac{1}{2}U^2 C: cơ số là KÍ HIỆU → chữ sau là biến.
+            # Cơ số là con số (I = 10^{-3} A, m = 100.2^{-3} g) thì vẫn là đơn vị.
+            u = m.group(2)
+            if len(u) == 1 and u in _UNIT_LHS_ONLY and not re.search(r'\d$', expr[:m.start()]):
+                if _direct_lhs(expr, expr.rindex('=') + 1) not in tuple(_UNIT_LHS_ONLY[u]):
+                    return m.group(0)
+            return r'%s\text{%s}' % (m.group(1), u)
+        expr = re.sub(r'(\^(?:\{[^{}]*\}|\d))[ \t]+(' + _MAU_UNIT_ALT + r')[ \t]*$', _tail_unit, expr)
     if '=' in expr:                                    # x = 10 + 5t (m) · v = 5 + 2t (m/s)
         expr = re.sub(r'(?<=[A-Za-z0-9)}])[ \t]+\((' + _MAU_UNIT_ALT + r')\)[ \t]*$', r' \\text{(\1)}', expr)
     if re.search(r'\\(?:cos|sin)(?![A-Za-z])', expr):
@@ -1712,7 +1843,8 @@ def _units_after_symbols(expr: str) -> str:
         prev = expr
         expr = _UNIT_CONT_SLASH_RE.sub(r'\1\\text{\2}', expr)
         expr = _UNIT_CONT_DOT_RE.sub(r'\1\\text{\2}', expr)
-    return expr
+    # \text{Wb}/\text{m}^2 → \text{Wb/m}^2 (trước đây chỉ gộp ở lần chạy thứ hai)
+    return re.sub(r'\\text\{([^{}]+)\}/\\text\{([^{}]+)\}', r'\\text{\1/\2}', expr)
 
 
 _THIN_SP = r'(?:\\[,;:!]|\\ |~|\\quad(?![A-Za-z])|\\(?:text|mathrm)\{[ \t]*\}|[ \t])*'
@@ -2085,7 +2217,9 @@ def prepare_word_math(text: str, split_fn=None) -> str:
     text = _uni_runs(_uni_in_spans(text))
     # Bỏ dấu TRƯỚC unwrap: unwrap coi span có chữ có dấu là văn xuôi và gỡ $
     # (span văn xuôi thật thì strip_accents_in_math để nguyên dấu → vẫn được gỡ)
-    text = unicode_to_latex(wrap_bare_latex(_tidy_spans(text)))
+    # wrap_bare_latex có thể gom cả mũi tên Unicode vào công thức vừa bọc ("$v = \\frac{s}{t} ⇒$"):
+    # đổi nó NGAY trong công thức, không thì unicode_to_latex bọc thêm $ vào giữa (25/12/2026)
+    text = unicode_to_latex(_uni_in_spans(wrap_bare_latex(_tidy_spans(text))))
     text = unwrap_pseudo_math(strip_accents_in_math(text))
     if split_fn:
         text = split_fn(text)

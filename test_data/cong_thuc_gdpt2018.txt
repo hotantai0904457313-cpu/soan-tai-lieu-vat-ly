@@ -97,6 +97,8 @@
 11.nang-luong | U | W = ½mω²A² = ½kA²; W_đ = 3W_t ⇒ x = ±A/2
 11.nang-luong | B | W = \frac{1}{2}m\omega^2A^2 = \frac{1}{2}.0,1.(10\pi)^2.(0,04)^2 \approx 0,079 J
 11.nang-luong | F | W = 1 2 mω 2 A 2 = 1 2 kA 2
+11.dao-dong | T | Quãng đường $S_{max} = 2A\sin\dfrac{\Delta\varphi}{2}$, $S_{min} = 2A\left(1 - \cos\dfrac{\Delta\varphi}{2}\right)$; $S = 20$ cm $= 4A$
+11.dao-dong | T | Khoảng thời gian $\Delta t = 1,5$ s $= 1,5T$ nên vật đi được $S = 6A$; tốc độ $v =$ 5 m/s và $t$ là thời gian
 # ───── LỚP 11 — Sóng
 11.song | T | $\lambda = vT = \dfrac{v}{f}$; $v = \lambda f = 0,5.40 = 20\text{ m/s}$; $u = A\cos\left(\omega t - \dfrac{2\pi x}{\lambda}\right)$
 11.song | T | $u_M = 4\cos\left(20\pi t - \dfrac{\pi x}{3}\right)\text{ (mm)}$; $\Delta\varphi = \dfrac{2\pi d}{\lambda}$
@@ -114,6 +116,7 @@
 11.song-dung | T | $L = n\dfrac{\lambda}{2}$ $(n = 1, 2, 3, \ldots)$; $L = (2n - 1)\dfrac{\lambda}{4}$; $f = \dfrac{nv}{2L}$
 11.song-dung | T | $\ell = k\dfrac{\lambda}{2} \Rightarrow \lambda = \dfrac{2\ell}{k} = \dfrac{2.1,2}{4} = 0,6\text{ m}$
 11.song-dung | U | L = nλ/2 (n = 1, 2, 3,…); L = (2n − 1)λ/4
+11.song | T | Biên độ tổng hợp $A_M = 2a\left|\cos\dfrac{\pi(d_2 - d_1)}{\lambda}\right|$; sóng dừng $A_M = 2A\left|\sin\dfrac{2\pi x}{\lambda}\right|$
 # ───── LỚP 11 — Điện trường
 11.coulomb | T | $F = k\dfrac{|q_1q_2|}{r^2} = \dfrac{|q_1q_2|}{4\pi\varepsilon_0r^2}$ với $k = 9.10^9\text{ N.m}^2/\text{C}^2$
 11.coulomb | T | $F = k\dfrac{\left|q_1 q_2\right|}{\varepsilon r^2}$; $k = \dfrac{1}{4\pi\varepsilon_0} = 9.10^9\ \dfrac{\text{N.m}^2}{\text{C}^2}$; $\varepsilon_0 = 8,85.10^{-12}\text{ C}^2/(\text{N.m}^2)$
