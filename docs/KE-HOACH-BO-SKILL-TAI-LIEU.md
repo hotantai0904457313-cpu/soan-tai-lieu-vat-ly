@@ -3,6 +3,8 @@
 > Lập 24/12/2026. Thầy đã duyệt kế hoạch cùng ngày. **Mỗi sản phẩm đưa ra phải dừng chờ Thầy duyệt và chốt rồi mới làm tiếp.**
 > Mỗi giai đoạn làm ở một phiên riêng (quy ước tiết kiệm token).
 >
+> **✅ GĐ 3 (BỘ SKILL) — THẦY DUYỆT 25/12/2026, theo cả 5 lựa chọn đề nghị ở mục 13.4** (duyệt theo báo cáo; các mục ở 13.3 vẫn CHƯA kiểm). Hai skill mới `tai-lieu-bai-tap` + `tai-lieu-bai-tap-cong-cu` nằm ở `vatly-app/skill/`, zip để tải lên ở `skill/_xuat/`. Thầy tự tải zip lên claude.ai; chưa commit. Đã làm gì, đã kiểm / CHƯA kiểm: **mục 13**. GĐ 4 và GĐ 5 chỉ bắt đầu khi Thầy giao, mỗi giai đoạn một phiên mới.
+>
 > **✅ GĐ 2 (APP) — THẦY DUYỆT 24/12/2026 (khuya)** (duyệt theo báo cáo; các mục ở 12.5 Thầy CHƯA tự thử — vẫn treo). Việc kế: GĐ 3 (skill), phiên mới; việc giao diện app chạy ở phiên riêng "giao-dien-app". Đã làm gì, cách dùng, đã kiểm / CHƯA kiểm: **mục 12**. Thầy trả lời 4 điểm treo đầu phiên: giữ kiểu `Câu 1 (NB).`; chỉ 4 mức nhận thức; **trắc nghiệm 0 dòng kẻ**; **số câu căn cứ tài liệu gốc** (giữ số đang có). Chưa commit. Việc kế chỉ bắt đầu khi Thầy duyệt GĐ 2: GĐ 3 (skill) — phiên mới.
 >
 > **✅ GĐ 1 — THẦY DUYỆT 24/12/2026 (đêm)**, sau khi xem bản mẫu và chỉnh 2 điểm (dòng kẻ giãn 1,15 như Word; đề / phương án / dòng kẻ không cần cùng trang — xem đầu mục 11). Thầy duyệt bộ dàn trang + tách bản; các điểm ở mục 10.1 và 11.5 Thầy CHƯA trả lời riêng → đang giữ như bản mẫu, hỏi lại khi làm GĐ 2. Vẫn CHƯA kiểm: VPT thật trên file thử, in giấy (mục 11.4). Chưa commit. **Việc kế: GĐ 2 (app) ở phiên mới** — danh sách việc ở mục 11.6.
@@ -302,3 +304,39 @@ Hệ quả trong bộ dàn trang: số câu lặp lại giữa các phần (đ�
 - Hộp thoại xuất chưa có "độ đậm logo" và "trắc nghiệm 1 cột / 2 cột" (mẫu đã chốt một cột, logo 7 %); chỉ có bật / tắt logo.
 - Chưa có ô "in / không in mức độ cho TỪNG bản" (Thầy chốt cả hai bản đều in).
 - Xuất không tự tải 3 file về trình duyệt (trình duyệt hay chặn tải nhiều file) — file đã nằm sẵn ở Downloads, hộp thoại có nút tải từng bản.
+
+## 13. GĐ 3 (✅ Thầy duyệt 25/12/2026) — BỘ SKILL
+
+### 13.1 Đã làm
+
+| File | Việc |
+|---|---|
+| `skill/tai-lieu-bai-tap/SKILL.md` | Skill điều phối: xác định nguồn → dàn bài (DỪNG) → `tai-lieu.json` → kiểm + trình mức độ (DỪNG) → dựng 3 file → soát → giao → tách lại sau VPT. Có định dạng JSON |
+| `skill/tai-lieu-bai-tap-cong-cu/` | `SKILL.md` + `scripts/`: `tl_dung.py` (JSON → 3 file; nhận cả JSON tài liệu của app), `tl_tach_ban.py` (tách, soi, liệt kê câu, đổi số dòng), `tl_soat.py`, `tl_nap.py` (tìm bộ máy). Script chỉ gọi `tai_lieu/` + `core/`, không chứa quy tắc trình bày hay công thức |
+| `tai_lieu/doi_dong.py` (mới) | `ds_cau`, `doi_dong`: thêm / bớt dòng kẻ trên file Word đã có, kể cả sau VPT; chưa nối vào app |
+| `dong_goi_skill.py` (mới) | Chép 31 file bộ máy vào zip (nguyên từng byte, có băm) → `skill/_xuat/`. `--cap-nhat`: thêm zip `design-system-thay-tai` (đặc tả mẫu, số đo điền thẳng từ `mau.py`) và `lam-slide-va-tai-lieu` (một dòng chuyển hướng), vá trên bản sao |
+| `test_tai_lieu.py` phần F, G | +28 ca: đổi số dòng, bản zip giống app từng byte, chạy ở thư mục không có app, 8 loại JSON sai bị chặn |
+
+`tl_tu_word.py` (Word giữ MathType) ghi ở mục 4 thuộc GĐ 4 nên chưa làm; SKILL.md dặn Claude nói rõ là chưa làm được.
+
+### 13.2 Đã kiểm
+
+- **Đề thật** `test_data/model_bench/de_chu_28cau.pdf` (18 + 4 + 6 câu; có 2 đồ thị, 1 bảng số liệu, 1 nhóm câu ghép): chép thành JSON, giải cả 28 câu, các đáp số tính toán kiểm bằng Python, dựng 3 file: bộ soát SẠCH, `soat_word.py` bản gốc SẠCH. Mở bằng Word thật: Bản HS 4 trang, Bản GV 5 trang (công thức còn dạng `$…$`). File ở `data/exports/thu-skill-gd3/` (bản này in mức độ **đề xuất**, chưa ai duyệt).
+- Bản zip chạy ở thư mục không có app, bằng Python 3.12 không có PyMuPDF: cùng đề trên, SẠCH.
+- `test_tai_lieu.py` 146/146; đủ 22 bộ của `chay_kiem_tra.py`: **22/22 đạt** (213 s, chạy song song theo làn, không qua chính lệnh `python chay_kiem_tra.py`).
+
+### 13.3 CHƯA kiểm
+
+1. Chưa cài skill thật, nên chưa biết câu nói nào của Thầy làm nó tự kích hoạt; chưa chạy trên claude.ai.
+2. Chưa đi trọn đường "giao một chủ đề → soạn mới", vì đường này phải dừng chờ Thầy duyệt dàn bài và mức độ. Mới thử đường đề có sẵn.
+3. VPT thật vẫn treo từ GĐ 1; đổi số dòng mới thử trên bản chưa qua VPT.
+
+### 13.4 ✅ Thầy chốt 25/12/2026: "Duyệt theo đề nghị" — cả 5 điểm theo cột "Thầy chốt"
+
+| # | Điểm | Thầy chốt | Cách khác (không chọn) |
+|---|---|---|---|
+| 1 | Cài ở đâu | Thầy tải zip lên claude.ai như `de-azota`: dùng được cả trên web lẫn trên máy; đổi mẫu thì đóng gói và tải lại | Chỉ cài trên máy, ở `~/.claude/skills` (thư mục này tự sao lưu) |
+| 2 | Mức độ khi Claude soạn | Trình bảng, Thầy duyệt rồi mới in | In luôn mức Claude đề xuất, Thầy sửa sau |
+| 3 | Thầy chỉ đưa tên chủ đề | Claude hỏi số câu từng loại và tỉ lệ mức độ, trình dàn bài | Thầy cho một khung mặc định, Claude dựng luôn |
+| 4 | Máy có app | Dùng thẳng bộ máy của app, zip chỉ dùng ở nơi không có app | Luôn dùng bản trong zip |
+| 5 | Tên trường trong `lam-slide-va-tai-lieu` | Để nguyên: skill này ghi "THPT chuyên Hùng Vương", design system ghi "THPT Hà Huy Tập" | Sửa cho thống nhất. Tài liệu bài tập không in tên trường nên không bị ảnh hưởng |

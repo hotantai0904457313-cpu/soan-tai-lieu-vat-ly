@@ -540,6 +540,126 @@ try:
     check('file thử VPT: công thức ở đề, phương án, ý, lời giải',
           all(any('$' in x['chu'] for x in kieu(Fv['doan'], k)) for k in ('K_CAU', 'K_PHUONG_AN', 'K_Y', 'K_LOI_GIAI')))
     check('file thử VPT gọn (≤ 6 câu)', bv['so_cau'] + bv['so_vi_du'] <= 6, bv['so_cau'])
+
+    # ───────────────────────── F. ĐỔI SỐ DÒNG + BỘ SKILL (GĐ 3) ─────────────────────────
+    print('F. Đổi số dòng kẻ trên file đã có')
+    import hashlib
+    import json
+    import subprocess
+    from tai_lieu.doi_dong import doi_dong, ds_cau
+    fd = os.path.join(TMP, 'doi')
+    bd = dung_bo_ba(mau_thu.tai_lieu_mau(), fd, ten='goc')
+    truoc = ds_cau(bd['goc'])
+    check('ds_cau đọc đúng nhãn + số dòng của mọi câu',
+          [(c['nhan'], c['so_dong']) for c in truoc] == [(c['nhan'], c['so_dong']) for c in bd['chi_tiet']], truoc)
+    check('ds_cau nhận đúng loại câu',
+          [c['loai'] for c in truoc] == ['vi_du' if c['nhan'].startswith('Ví dụ') else c['kind'] for c in bd['chi_tiet']])
+    moi = os.path.join(fd, 'moi.docx')
+    kd = doi_dong(bd['goc'], moi, theo_stt={2: 3, 1: 1}, theo_loai={'essay': 8, 'short': 0})
+    mong = [1 if c['stt'] == 1 else 3 if c['stt'] == 2 else 8 if c['loai'] == 'essay' else
+            0 if c['loai'] == 'short' else c['so_dong'] for c in truoc]
+    check('đổi từng câu (kể cả 0 → 3) và đổi theo loại ra đúng số dòng', [c['so_dong'] for c in ds_cau(moi)] == mong,
+          [c['so_dong'] for c in ds_cau(moi)])
+    chung = lambda f: [x['chu'] for x in doc_doan(f)['doan'] if x['kieu'] != K['K_DONG_CHAM']]
+    check('mọi đoạn khác giữ nguyên chữ và thứ tự', chung(moi) == chung(bd['goc']))
+    k9 = kiem_ban_goc(moi)
+    check('sau khi đổi: bộ soi bản gốc vẫn thấy đủ, dấu trang khớp số đoạn',
+          k9['cach'] == 'kieu' and k9['dau_trang_con']['hs'] == k9['chi_hs'], k9['ket_luan'])
+    ten_dt = [b.get(qn('w:name')) for b in DocxDoc(moi).element.body.iter(qn('w:bookmarkStart'))]
+    id_dt = [b.get(qn('w:id')) for b in DocxDoc(moi).element.body.iter(qn('w:bookmarkStart'))]
+    check('dấu trang không trùng tên / mã', len(set(ten_dt)) == len(ten_dt) and len(set(id_dt)) == len(id_dt))
+    kq9 = tach_ban(moi, fd, ten='moi')
+    check('tách lại từ file đã đổi dòng: bộ soát sạch', soat_bo_ba(moi, kq9['hs'], kq9['gv'], cong_thuc=False) == [])
+    for ten_ca, ham in (('Bản GV', lambda: doi_dong(kq9['gv'], os.path.join(fd, 'x.docx'), theo_stt={1: 2})),
+                        ('câu không tồn tại', lambda: doi_dong(moi, os.path.join(fd, 'x.docx'), theo_stt={99: 2})),
+                        ('loại lạ', lambda: doi_dong(moi, os.path.join(fd, 'x.docx'), theo_loai={'tn': 2}))):
+        try:
+            ham()
+            check(f'từ chối {ten_ca}', False)
+        except ValueError:
+            check(f'từ chối {ten_ca}', not os.path.exists(os.path.join(fd, 'x.docx')))
+
+    print('G. Bộ skill: đóng gói + chạy ở nơi không có app')
+    import dong_goi_skill as DG
+    xa = os.path.join(TMP, 'skill_xa')
+    os.makedirs(xa)
+    zips = DG.dong_goi(os.path.join(TMP, 'skill_zip'))
+    for z in zips.values():
+        with zipfile.ZipFile(z) as f:
+            f.extractall(xa)
+    cc = os.path.join(xa, DG.CONG_CU)
+    lech = [t for t in DG.tep_bo_may()
+            if open(os.path.join(APP, t), 'rb').read() != open(os.path.join(cc, 'goi', t), 'rb').read()]
+    check('bộ máy trong zip giống app từng byte', not lech, lech)
+    mf = json.load(open(os.path.join(cc, 'goi', 'MANIFEST.json'), encoding='utf-8'))
+    check('MANIFEST ghi đủ và đúng băm', set(mf['tep']) == set(DG.tep_bo_may()) and all(
+        hashlib.sha256(open(os.path.join(cc, 'goi', t), 'rb').read()).hexdigest() == b for t, b in mf['tep'].items()))
+    for ten_sk in DG.SKILL:
+        md = open(os.path.join(xa, ten_sk, 'SKILL.md'), encoding='utf-8').read()
+        mo_ta = re.search(r'^description: "(.*)"$', md, re.M)
+        check(f'{ten_sk}: phần đầu SKILL.md hợp lệ (tên khớp, mô tả ≤ 1024 ký tự)',
+              md.startswith('---\n') and f'name: "{ten_sk}"' in md and mo_ta and len(mo_ta.group(1)) <= 1024,
+              mo_ta and len(mo_ta.group(1)))
+
+    def chay(script, *a, bo_may='goi'):
+        env = dict(os.environ, HOME=xa, USERPROFILE=xa, PYTHONIOENCODING='utf-8', VATLY_APP='', TL_BO_MAY='',
+                   PYTHONPATH='')
+        r = subprocess.run([sys.executable, '-W', 'ignore', os.path.join(cc, 'scripts', script), *a, '--bo-may', bo_may],
+                           cwd=xa, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
+        return r.returncode, r.stdout + r.stderr
+
+    tl = {'tieu_de': 'Thử skill', 'khoi': 12, 'muc_do_da_duyet': True, 'phan': [
+        {'loai': 'ly_thuyet', 'nhan': 'LÝ THUYẾT', 'loi_dan': r'$T = \frac{2\pi}{\omega}$',
+         'cau': [{'vi_du': True, 'so': 1, 'de': 'Ví dụ thử.', 'loi_giai': '$T = 1$ s.'}]},
+        {'loai': 'trac_nghiem', 'nhan': 'PHẦN I. TRẮC NGHIỆM', 'cau': [
+            {'so': 7, 'de': 'Chu kì có đơn vị là', 'phuong_an': ['giây.', 'mét.', 'héc.', 'rađian.'], 'dap_an': 'A',
+             'loi_giai': 'Chọn A.', 'muc_do': 'NB'}]},
+        {'loai': 'dung_sai', 'nhan': 'PHẦN II. ĐÚNG SAI', 'cau': [
+            {'so': 1, 'de': 'Xét các ý:', 'y': ['Ý một.', 'Ý hai.', 'Ý ba.', 'Ý bốn.'], 'dap_an': 'ĐSĐĐ',
+             'loi_giai': 'a) Đúng. b) Sai. c) Đúng. d) Đúng.', 'muc_do': {'a': 'NB', 'b': 'TH', 'c': 'VD', 'd': 'VDC'}}]}]}
+    fj = os.path.join(xa, 'tl.json')
+
+    def ghi(j):
+        with open(fj, 'w', encoding='utf-8') as f:
+            json.dump(j, f, ensure_ascii=False)
+    ghi(tl)
+    ma, ra9 = chay('tl_dung.py', fj, '-o', os.path.join(xa, 'ra'))
+    check('tl_dung.py bản đóng gói: dựng 3 file, bộ soát sạch, không cần app',
+          ma == 0 and 'BỘ SOÁT: SẠCH' in ra9 and 'bản đóng gói' in ra9 and len(os.listdir(os.path.join(xa, 'ra'))) == 3, ra9[-600:])
+    goc9 = os.path.join(xa, 'ra', 'THỬ SKILL - Bản gốc.docx')
+    chu9 = ' '.join(x['chu'] for x in doc_doan(goc9)['doan']) if os.path.isfile(goc9) else ''
+    check('giữ số câu gốc + in mức đã duyệt', all(t in chu9 for t in ('Câu 7 (NB).', 'a) (NB)', 'd) (VDC)')), chu9[:300])
+    ma, ra9 = chay('tl_tach_ban.py', goc9, '--dong', 'mcq=2')
+    check('tl_tach_ban.py --dong: đổi dòng rồi tách, bộ soát sạch', ma == 0 and '0 → 2 dòng' in ra9 and 'SẠCH' in ra9, ra9[-400:])
+    ma, ra9 = chay('tl_soat.py', goc9, goc9.replace('Bản gốc', 'Bản HS'), goc9.replace('Bản gốc', 'Bản GV'))
+    check('tl_soat.py: SẠCH', ma == 0 and 'SẠCH' in ra9, ra9[-300:])
+
+    tl2 = copy.deepcopy(tl)
+    tl2['muc_do_da_duyet'] = False
+    ghi(tl2)
+    ma, ra9 = chay('tl_dung.py', fj, '-o', os.path.join(xa, 'ra2'))
+    g2 = os.path.join(xa, 'ra2', 'THỬ SKILL - Bản gốc.docx')
+    chu9 = ' '.join(x['chu'] for x in doc_doan(g2)['doan']) if os.path.isfile(g2) else '(NB)'
+    check('mức chưa duyệt: có báo chờ duyệt, KHÔNG in vào tài liệu', ma == 0 and 'chờ Thầy duyệt' in ra9 and '(NB)' not in chu9)
+
+    def hong(ten_ca, sua, mong_chu):
+        j = copy.deepcopy(tl)
+        sua(j)
+        ghi(j)
+        ma, ra_ = chay('tl_dung.py', fj, '-o', os.path.join(xa, 'ra_hong'))
+        check(f'JSON sai — {ten_ca}: chặn, không ghi file', ma == 1 and mong_chu in ra_ and
+              not os.path.isdir(os.path.join(xa, 'ra_hong')), ra_[-300:])
+    c1 = lambda j: j['phan'][1]['cau'][0]
+    hong('đáp án khác lời giải', lambda j: c1(j).update(dap_an='B'), 'đáp án khác lời giải')
+    hong('LaTeX một gạch chéo', lambda j: c1(j).update(de='Tính $\frac{1}{2}$'), 'ký tự điều khiển')
+    hong('thiếu phương án', lambda j: c1(j).update(phuong_an=['giây.', 'mét.', 'héc.']), 'có 3 phương án')
+    hong('mức độ lạ', lambda j: c1(j).update(muc_do='khó'), 'chỉ nhận NB, TH, VD, VDC')
+    hong('đúng–sai ghi một mức cho cả câu', lambda j: j['phan'][2]['cau'][0].update(muc_do='TH'), 'từng ý')
+    hong('hình không có', lambda j: c1(j).update(hinh=['khong-co.png']), 'không thấy file hình')
+    hong('hình ngoài thư mục', lambda j: c1(j).update(hinh=['../x.png']), 'nằm trong thư mục hình')
+    hong('trống đáp án', lambda j: c1(j).update(dap_an='', loi_giai='Không rõ.'), 'chưa có đáp án')
+    dt = DG.dac_ta_mau()
+    check('đặc tả cho design system điền số từ mau.py, không sót chỗ trống', '{' not in dt and f'{mau.LE_TRAI_MM:g} mm' in dt)
 finally:
     for n in pngs:
         try:
