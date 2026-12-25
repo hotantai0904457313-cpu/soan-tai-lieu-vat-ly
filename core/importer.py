@@ -16,7 +16,14 @@ from core import question_kind as _qkind
 
 IMG_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data', 'uploads', 'images')
 PDF_MIN_IMG_PX = 30    # ảnh nhúng PDF nhỏ hơn ngưỡng này (px) coi là rác (icon, bullet)
-os.makedirs(IMG_DIR, exist_ok=True)
+try:
+    os.makedirs(IMG_DIR, exist_ok=True)
+except OSError:
+    # Trong app: không có chỗ lưu ảnh thì phải báo lỗi ngay, nếu không nhập đề sẽ mất hình mà im lặng.
+    # Bản đóng gói trong skill (goi/, không có app.py) có thể nằm ở nơi chỉ cho đọc: bộ dàn trang chỉ mượn
+    # các hàm thuần của file này, không lưu ảnh vào IMG_DIR, nên nạp module không được chết ở đây (25/12/2026).
+    if os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app.py')):
+        raise
 
 # ── Nhận diện cấu trúc (dùng cho import thông thường) ────────────
 

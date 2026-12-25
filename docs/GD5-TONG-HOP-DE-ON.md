@@ -92,4 +92,4 @@ Kiểm lại độc lập ở phiên giao việc: tính lại tay 28 đáp án c
 - `$V = 10^{-3}$ m^3 ⇒ $p = 2$ atm`: m³ đứng trước mũi tên chưa thành đơn vị (ra `$m^3 \Rightarrow$`, đủ cặp `$` nhưng m in nghiêng).
 - VPT chỉ đổi cặp `$…$`, nên khối `$$…$$` chuyển xong còn dư `$[công thức]$` (file IPclass 12 trang 71–88 có 7 đoạn).
 - Nhãn đứng trước công thức gõ Unicode bị kéo vào công thức: `Hình 7: v = v₀ + at` → `Hình $7: v = …$`.
-- Gói skill trong `skill/_xuat/` và bản trên claude.ai còn `latex_normalize.py` cũ. Đóng gói lại (`python dong_goi_skill.py --cap-nhat`) sau khi phần sửa dở của `core/` (khóa Gemini) đã xong, vì gói lấy cả các file đó.
+- Gói skill: đã đóng gói lại và lưu lên claude.ai chiều 25/12/2026 (`tai-lieu-bai-tap` 1.2.0, `tai-lieu-bai-tap-cong-cu` 1.2.0, `tong-hop-de-on` 1.1.0). Sửa `tai_lieu/` hoặc `core/` thì đóng gói và lưu lại.

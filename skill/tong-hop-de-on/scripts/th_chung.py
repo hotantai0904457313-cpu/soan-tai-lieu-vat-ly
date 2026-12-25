@@ -71,10 +71,15 @@ def tim_cong_cu() -> str:
     nha = os.path.expanduser('~')
     ung = [os.environ.get('TL_CONG_CU', ''),
            os.path.join(DAY, '..', '..', 'tai-lieu-bai-tap-cong-cu', 'scripts')]
+    def gio(d):                      # máy còn giữ bản cài cũ bên cạnh bản mới: bản có tl_dung.py mới hơn đứng trước
+        try:
+            return os.path.getmtime(os.path.join(d, 'tl_dung.py'))
+        except OSError:
+            return 0
     for mau in (os.path.join(nha, 'web soan tai lieu', 'vatly-app', 'skill', 'tai-lieu-bai-tap-cong-cu', 'scripts'),
                 os.path.join(nha, '.claude', '**', 'tai-lieu-bai-tap-cong-cu', 'scripts'),
                 '/mnt/skills/**/tai-lieu-bai-tap-cong-cu/scripts'):
-        ung += sorted(glob.glob(mau, recursive=True)) if '*' in mau else [mau]
+        ung += sorted(sorted(glob.glob(mau, recursive=True)), key=gio, reverse=True) if '*' in mau else [mau]
     for d in ung:
         if d and os.path.isfile(os.path.join(d, 'tl_nap.py')):
             return os.path.abspath(d)

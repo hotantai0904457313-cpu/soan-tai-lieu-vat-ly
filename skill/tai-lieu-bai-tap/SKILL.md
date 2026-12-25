@@ -29,9 +29,11 @@ Claude lo **nội dung**: chọn câu, viết lời giải, đề xuất mức �
 Script nằm trong skill `tai-lieu-bai-tap-cong-cu`, thư mục `scripts/`. Chạy tại chỗ, không chép ra, không gõ lại.
 
 ```bash
-CC=$(find ~/.claude /mnt/skills "$HOME/web soan tai lieu/vatly-app/skill" -path "*tai-lieu-bai-tap-cong-cu/scripts/tl_dung.py" -not -path "*/_xuat/*" 2>/dev/null | head -1); CC=$(dirname "$CC"); echo "$CC"
+CC=$(for G in "$HOME/web soan tai lieu/vatly-app/skill" /mnt/skills "$HOME/.claude"; do find "$G" -path "*tai-lieu-bai-tap-cong-cu/scripts/tl_dung.py" -not -path "*/_xuat/*" -not -path "*/.trash/*" -print0 2>/dev/null | xargs -0 -r ls -t 2>/dev/null; done | head -1); CC=$(dirname "$CC"); echo "$CC"   # app → claude.ai → bản cài; bỏ bản đã xoá (.trash)
 PY="$HOME/AppData/Local/Python/pythoncore-3.14-64/python.exe"; [ -x "$PY" ] || PY=python3   # máy Thầy: Python của app
 ```
+
+In ra `.`, hoặc thư mục đó thiếu script cần dùng: nạp skill `tai-lieu-bai-tap-cong-cu` rồi dùng thư mục gốc được báo khi nạp (cộng `/scripts`).
 
 ### 1. Xác định nguồn
 
@@ -71,7 +73,7 @@ Sửa hết `[LỖI]`, đọc từng `[CẢNH BÁO]`. Sau đó trình Thầy b�
 "$PY" "$CC/tl_dung.py" tai-lieu.json -o "<thư mục giao>"
 ```
 
-Phải thấy `BỘ SOÁT: SẠCH` mới giao. Có chỗ sai thì sửa JSON, không sửa file Word. Dòng `!` báo bản đóng gói khác app: vẫn dựng được, nhưng nhắc Thầy đóng gói lại skill.
+Phải thấy `BỘ SOÁT: SẠCH` mới giao. Có chỗ sai thì sửa JSON, không sửa file Word. Dòng `!` là lời nhắc của bộ máy, đọc kĩ rồi báo Thầy. Vừa sửa `tai_lieu/` hoặc `core/` trong app thì nhắc Thầy chạy `python dong_goi_skill.py` và lưu lại gói lên claude.ai (chạy trên máy có app thì không có dòng nào tự nhắc việc này).
 
 Kết xuất ra ảnh rồi nhìn từng trang: hình đúng câu, phương án không tràn. Lúc này công thức còn dạng `$…$` nên vài dòng dài hơn thật; chạy VPT xong mới đúng.
 

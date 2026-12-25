@@ -139,14 +139,38 @@ def kiem_mot(c: dict, g: dict) -> tuple:
     return loi, cb, 'python'
 
 
+_CACH = r'(?:\s|\\[,;:! ]|~|\$)*'                 # khoảng cách giữa số và đơn vị: trống, \, ~, hoặc đơn vị nằm ngoài $
+
+
 def bien_thanh_don_vi(chu: str, chuan) -> list:
     """Biến viết liền sau con số mà bước chuẩn hoá công thức hiểu là đơn vị: "$1,5T$" → 1,5 tesla. Trả các cụm như vậy.
-    chuan = prepare_word_math của app. Đơn vị thật thì viết \\text{…} nên không bị báo oan."""
-    ra = []
-    for sp in re.findall(r'\$([^$]+)\$', C.nfc(chu or '')):
+    chuan = prepare_word_math của app. Đơn vị thật thì viết \\text{…} nên không bị báo oan.
+
+    Chuẩn hoá CẢ TRƯỜNG như lúc dựng Word, không xét từng cụm $…$ rời: bộ máy quyết biến hay đơn vị theo cả dòng
+    ("$\\Delta t = 1,5$ s $= 1,5T$" ra chu kì T; "$1,5T$" đứng riêng ra tesla). Rồi so lần thứ k của "số + chữ" ở chuỗi
+    gốc với lần thứ k ở chuỗi đã chuẩn hoá: gốc viết liền như biến mà kết quả là \\mathrm thì báo. Hai bên lệch số lần
+    (vd đơn vị viết bằng chữ "2\\text{ giây}") thì hễ kết quả có đơn vị là báo — thà nhắc thừa.
+    chu = MỘT trường (đề, một phương án, một ý, lời giải), đừng nối nhiều trường rồi mới đưa vào."""
+    chu = C.nfc(chu or '').replace('{,}', ',')
+    ung, mot = [], chu.replace('$$', '$')
+    for sp in re.findall(r'\$([^$]+)\$', mot):
         for m in re.finditer(r'(\d(?:[\d,.]*\d)?)([A-Za-z])(?![A-Za-z])', sp):
-            if re.search(re.escape(m.group(1)) + r'\s*\\mathrm\{' + m.group(2) + r'\}', chuan(f'${sp}$')):
-                ra.append(m.group(0))
+            if m.group(0) not in ung:
+                ung.append(m.group(0))
+    if not ung:
+        return []
+    sau, ra = chuan(chu), []
+    for cum in ung:
+        mau = re.compile(r'(?<![\d,.])' + re.escape(cum[:-1]) + '(' + _CACH + r')(\\(?:text|mathrm)\{\s*)?'
+                         + cum[-1] + r'(?![^\W\d_])')
+        goc, kq = list(mau.finditer(mot)), list(mau.finditer(sau))
+        if len(goc) == len(kq):
+            co = any(mot.count('$', 0, g.start()) % 2 and not g.group(1) and not g.group(2) and k.group(2)
+                     for g, k in zip(goc, kq))                         # số dấu $ đứng trước lẻ = đang ở trong công thức
+        else:
+            co = any(k.group(2) for k in kq)
+        if co:
+            ra.append(cum)
     return ra
 
 
@@ -429,8 +453,10 @@ def main(argv=None) -> int:
         prepare_word_math = None
     for i in chon if prepare_word_math else []:
         c = theo[i]
-        cum = bien_thanh_don_vi(' '.join([c.get('de') or '', *(c.get('phuong_an') or []), *(c.get('y') or []),
-                                          (giai.get(i) or {}).get('loi_giai') or '']), prepare_word_math)
+        cum = []
+        for truong in (c.get('du_lieu_chung'), c.get('de'), *(c.get('phuong_an') or []), *(c.get('y') or []),
+                       (giai.get(i) or {}).get('loi_giai')):
+            cum += [x for x in bien_thanh_don_vi(truong or '', prepare_word_math) if x not in cum]
         if cum:
             print(f'  [CẢNH BÁO] {i}: trong Word, {", ".join(cum)} sẽ thành số kèm đơn vị — nếu là biến thì viết cách khác (vd "1,5 \\cdot T")')
     n = list(kg['cach'].values())

@@ -23,10 +23,12 @@ Mỗi bộ đề một **thư mục việc**; mọi file trung gian nằm ở đ
 ### 0. Lấy công cụ
 
 ```bash
-TH=$(find ~/.claude /mnt/skills "$HOME/web soan tai lieu/vatly-app/skill" -path "*tong-hop-de-on/scripts/th_doc.py" -not -path "*/_xuat/*" 2>/dev/null | head -1); TH=$(dirname "$TH"); echo "$TH"
+TH=$(for G in "$HOME/web soan tai lieu/vatly-app/skill" /mnt/skills "$HOME/.claude"; do find "$G" -path "*tong-hop-de-on/scripts/th_doc.py" -not -path "*/_xuat/*" -not -path "*/.trash/*" -print0 2>/dev/null | xargs -0 -r ls -t 2>/dev/null; done | head -1); TH=$(dirname "$TH"); echo "$TH"   # app → claude.ai → bản cài; bỏ bản đã xoá (.trash)
 PY="$HOME/AppData/Local/Python/pythoncore-3.14-64/python.exe"; [ -x "$PY" ] || PY=python3   # máy Thầy: Python của app
 VIEC="<thư mục việc>"
 ```
+
+`TH` in ra `.`: dùng thư mục gốc được báo khi nạp skill này (cộng `/scripts`). Script tự tìm skill `tai-lieu-bai-tap-cong-cu`; cần chỉ tay thì đặt biến `TL_CONG_CU`.
 
 Cần thêm skill `tai-lieu-bai-tap-cong-cu` (dựng Word). Nơi không có app: `pip install pymupdf python-docx lxml pillow`.
 

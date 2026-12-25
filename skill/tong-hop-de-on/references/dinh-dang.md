@@ -43,7 +43,7 @@ Mã câu: `N1-I-05` = nguồn N1, phần I, câu 5 của nguồn. Câu soạn m�
 | `loi_nguon` | Đề nguồn sai chỗ nào; câu không tự vào đề |
 | `ghi_chu` | Lời nhắn cho Thầy, in ở bảng nguồn |
 
-Công thức LaTeX trong `$…$`. Đơn vị trong công thức viết `\text{cm}`. Biến đứng ngay sau số thập phân (`1,5T`) bị hiểu là đơn vị khi ra Word: viết `1,5 \cdot T` hoặc nói bằng lời; `th_xuat.py` có báo.
+Công thức LaTeX trong `$…$`. Đơn vị trong công thức viết `\text{cm}`. Biến viết liền sau con số hay bị hiểu là đơn vị khi ra Word: khi đứng riêng (`$1,5T$`, `$6A$`), sau dấu trừ hoặc ± (`$x = -0,5A$`), sau một biểu thức (`$t_2 - t_1 = 1,5T$`). Cách chắc chắn là viết `1,5 \cdot T`. `th_xuat.py` có báo; nhưng chèn dấu cách hay `\,` giữa số và biến thì vẫn thành đơn vị mà máy không báo.
 
 ## quyet-dinh.json
 

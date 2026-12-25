@@ -314,8 +314,77 @@ try:
     check('bản trùng ở nguồn khác đảo phương án, cùng nội dung → không báo lệch',
           not X.kiem_giai(['N1-I-01'], th, gi, {'trung': [{'giu': 'N1-I-01', 'bo': ['N2-I-01']}]})['loi'])
     from core.latex_normalize import prepare_word_math as pw
-    check('biến viết liền sau số bị hiểu thành đơn vị → bắt được', X.bien_thanh_don_vi('$\\Delta t = 1,5$ s $= 1,5T$', pw) == ['1,5T'])
+    check('biến viết liền sau số, công thức đứng riêng → Word in thành đơn vị → bắt được',
+          X.bien_thanh_don_vi('Sau thời gian $1,5T$ vật đi được $6A$', pw) == ['1,5T', '6A'])
     check('đơn vị thật và biến đúng → không báo oan', not X.bien_thanh_don_vi('$I = 2\\text{A}$, $S = 4A$, $s = 2A - 2A\\cos\\alpha$, 20 N', pw))
+    # Từ 25/12/2026 bộ máy xét cả dòng: "= 1,5T" nối vào phương trình thì T là chu kì. Cảnh báo phải theo đúng
+    # cái Word sẽ in (từng xét từng cụm $…$ rời nên báo oan dòng này).
+    check('cụm nối vào phương trình cùng dòng, Word in đúng biến → không báo oan',
+          X.bien_thanh_don_vi('$\\Delta t = 1,5$ s $= 1,5T$', pw) == [] and X.bien_thanh_don_vi('$t = 1,5T$ và $S = 6A$', pw) == [])
+    check('cùng một cụm: chỗ là đơn vị viết \\text, chỗ là biến đứng riêng → vẫn bắt chỗ biến',
+          X.bien_thanh_don_vi('$I = 2\\text{A}$ và quãng đường $2A$', pw) == ['2A']
+          and X.bien_thanh_don_vi('$I = 2\\text{A}$, $S = 2A$', pw) == [])
+    check('số dài hơn chứa số ngắn hơn không bị tính nhầm', X.bien_thanh_don_vi('$11,5T$ và $t = 1,5T$', pw) == ['11,5T'])
+    for s_, mong in ((r'Sau $1{,}5T$ vật đi được $6A$', ['1,5T', '6A']), (r'$t = 1{,}5T$', []),          # số viết kiểu LaTeX
+                     (r'$I = 2\,\text{A}$, $S = 2A$', []), ('Cảm ứng từ $B = 1,5$ T; thời gian $t = 1,5T$', []),
+                     ('Dòng điện I = 2A chạy qua; $S = 2A$', []), ('Sau $t = 2$ s vật có $x = 2s$', []),                                              # đơn vị ngoài $
+                     (r'$v = 2\text{m}/\text{s}$, vật khối lượng $2m$', ['2m']),                         # đơn vị ghép viết tách
+                     (r'li độ $x = -0,5A$', ['0,5A']), (r'$1,5 \cdot T$', []), ('$$S = 4A$$ rồi $1,5T$', ['1,5T']),
+                     (None, [])):
+        check(f'cảnh báo khớp cái Word sẽ in: {s_!r}', X.bien_thanh_don_vi(s_, pw) == mong, X.bien_thanh_don_vi(s_, pw))
+
+    # Lấy công cụ: từng nhặt nhầm bản cài cũ trong ~/.claude dù máy có app (25/12/2026)
+    nha = os.path.join(TMP, 'nhà giả')
+    def dat(*noi, ten='tai-lieu-bai-tap-cong-cu', tep=('tl_nap.py', 'tl_dung.py'), gio=None):
+        d_ = os.path.join(nha, *noi, ten, 'scripts')
+        os.makedirs(d_, exist_ok=True)
+        for t_ in tep:
+            open(os.path.join(d_, t_), 'w').close()
+            if gio:
+                os.utime(os.path.join(d_, t_), (gio, gio))
+        return os.path.normcase(os.path.abspath(d_))
+    import shutil as _sh
+    import subprocess as _sp
+    bash = next((b for b in (_sh.which('bash'), r'C:\Program Files\Git\bin\bash.exe') if b and os.path.isfile(b)
+                 and 'system32' not in b.lower() and 'windowsapps' not in b.lower()), None)
+    lenh = {}
+    for sk_, bien in (('tai-lieu-bai-tap', 'CC'), ('tong-hop-de-on', 'TH')):
+        md_ = open(os.path.join(APP, 'skill', sk_, 'SKILL.md'), encoding='utf-8').read()
+        lenh[bien] = next(d_ for d_ in md_.splitlines() if d_.startswith(bien + '=$('))
+    def bang_bash(bien):
+        r_ = _sp.run([bash, '-c', lenh[bien] + '\ncygpath -w "$' + bien + '" 2>/dev/null'], capture_output=True, text=True,
+                     encoding='utf-8', env=dict(os.environ, HOME=nha.replace(os.sep, '/')))
+        return os.path.normcase(os.path.abspath(r_.stdout.strip().splitlines()[-1])) if r_.stdout.strip() else ''
+    cu_env = {k: os.environ.get(k) for k in ('HOME', 'USERPROFILE', 'TL_CONG_CU')}
+    cu_day = C.DAY
+    try:
+        os.environ.update(HOME=nha, USERPROFILE=nha)
+        os.environ.pop('TL_CONG_CU', None)
+        C.DAY = os.path.join(nha, 'x', 'y', 'scripts')                    # không có skill công cụ nằm cạnh
+        check('không có bản nào → chuỗi rỗng, không lỗi', C.tim_cong_cu() == '')
+        cai = dat('.claude', 'plugins', 'synced', 'p', 'b', 'skills', gio=1_700_000_000)
+        dat('.claude', 'plugins', '.trash', 'a', 'skills', gio=1_790_000_000)
+        dat('.claude', 'plugins', '.trash', 'a', 'skills', ten='tong-hop-de-on', tep=('th_doc.py',), gio=1_790_000_000)
+        cai_th = dat('.claude', 'plugins', 'synced', 'p', 'c', 'skills', ten='tong-hop-de-on', tep=('th_doc.py',), gio=1_700_000_000)
+        check('bản cài cạnh bản đã xoá trong .trash (giờ mới hơn) → lấy bản cài', os.path.normcase(C.tim_cong_cu()) == cai, C.tim_cong_cu())
+        if bash:
+            check('SKILL.md: lệnh Lấy công cụ cũng bỏ .trash', bang_bash('CC') == cai and bang_bash('TH') == cai_th, (bang_bash('CC'), bang_bash('TH')))
+        moi_ = dat('.claude', 'plugins', 'synced', 'p', 'z', 'skills', gio=1_780_000_000)
+        check('hai bản cài khác giờ → lấy bản mới', os.path.normcase(C.tim_cong_cu()) == moi_, C.tim_cong_cu())
+        if bash:
+            check('SKILL.md: hai bản cài khác giờ → lấy bản mới', bang_bash('CC') == moi_, bang_bash('CC'))
+        app_ = dat('web soan tai lieu', 'vatly-app', 'skill', gio=1_600_000_000)
+        app_th = dat('web soan tai lieu', 'vatly-app', 'skill', ten='tong-hop-de-on', tep=('th_doc.py',), gio=1_600_000_000)
+        dat('web soan tai lieu', 'vatly-app', 'skill', '_xuat', gio=1_795_000_000)
+        check('có app → luôn lấy bản của app, dù bản cài mới hơn', os.path.normcase(C.tim_cong_cu()) == app_, C.tim_cong_cu())
+        if bash:
+            check('SKILL.md: có app → lấy bản của app, bỏ _xuat', bang_bash('CC') == app_ and bang_bash('TH') == app_th, (bang_bash('CC'), bang_bash('TH')))
+        else:
+            print('  (máy không có bash: bỏ qua các ca chạy lệnh trong SKILL.md)')
+    finally:
+        C.DAY = cu_day
+        for k_, v_ in cu_env.items():
+            os.environ.pop(k_, None) if v_ is None else os.environ.__setitem__(k_, v_)
 
     print('E. ĐỌC PDF VÀ HÌNH')
     m = D.moc_cau(['Từ câu 1 đến câu 2\nCâu 1. Một vật\nCâu 2:\nTần số\nxem câu 1 ở trên', 'Câu 1 (0,5 điểm). Ý\nCÂU 2. Hai\nCâu 1 và câu 2 dùng chung hình\nCâu 1. Ba'])

@@ -976,6 +976,66 @@ try:
     ma, ra_ = chay('tl_tu_word.py', f0, '--xem')
     check('tl_tu_word.py --xem: in bảng câu, không ghi file', ma == 0 and '7 câu' in ra_, ra_[-600:])
 
+    # Thư mục skill CHỈ CHO ĐỌC (nơi cài skill ngoài máy Thầy): bộ máy từng chết ngay lúc nạp vì core/importer.py
+    # tạo thư mục ảnh bên trong chính gói (25/12/2026). Bung một bản mới, chặn mọi lần tạo thư mục / mở file để
+    # ghi / xoá / đổi tên bên trong nó (audit hook: bắt cả pathlib, zipfile, tempfile) rồi chạy đủ bốn script.
+    xa2 = os.path.join(TMP, 'skill_chi_doc')
+    with zipfile.ZipFile(zips[DG.CONG_CU]) as f:
+        f.extractall(xa2)
+    cc2 = os.path.join(xa2, DG.CONG_CU)
+    cay = lambda: sorted(os.path.relpath(os.path.join(g, t), cc2) for g, tm, tep in os.walk(cc2) for t in tm + tep)
+    cay_dau = cay()
+    khoa = os.path.join(TMP, 'chi_doc.py')
+    with open(khoa, 'w', encoding='utf-8') as f:
+        f.write('import os, runpy, sys\n'
+                'goc = os.path.normcase(os.path.abspath(sys.argv[1])) + os.sep\n'
+                'GHI = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND\n'
+                'def trong(p):\n'
+                '    return isinstance(p, (str, bytes, os.PathLike)) and os.path.normcase(os.path.abspath(os.fsdecode(p))).startswith(goc)\n'
+                'def soi(ev, a):\n'
+                '    ghi = ev == "open" and trong(a[0]) and (set(str(a[1] or "")) & set("wax+") or (isinstance(a[2], int) and a[2] & GHI))\n'
+                '    doi = ev in ("os.mkdir", "os.remove", "os.rmdir", "os.rename") and (trong(a[0]) or (ev == "os.rename" and trong(a[1])))\n'
+                '    if ghi or doi:\n'
+                '        raise PermissionError(13, "thu muc skill chi cho doc (thu) " + ev, os.fsdecode(a[0]))\n'
+                'sys.addaudithook(soi)\n'
+                'sys.argv = sys.argv[2:]\n'
+                'sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[0]))\n'
+                'runpy.run_path(sys.argv[0], run_name="__main__")\n')
+
+    def chay_cd(script, *a):
+        env = dict(os.environ, HOME=xa, USERPROFILE=xa, PYTHONIOENCODING='utf-8', VATLY_APP='', TL_BO_MAY='',
+                   PYTHONPATH='', PYTHONDONTWRITEBYTECODE='1')
+        r = subprocess.run([sys.executable, '-W', 'ignore', khoa, cc2, os.path.join(cc2, 'scripts', script), *a,
+                            '--bo-may', 'goi'], cwd=xa, env=env, capture_output=True, text=True, encoding='utf-8',
+                           errors='replace')
+        return r.returncode, r.stdout + r.stderr
+    ghi(tl3)                                             # tài liệu có hình
+    ma, ra_ = chay_cd('tl_dung.py', fj, '-o', os.path.join(xa, 'ra_cd'))
+    g_cd = os.path.join(xa, 'ra_cd', 'THỬ SKILL - Bản gốc.docx')
+    check('thư mục skill chỉ cho đọc: tl_dung.py (có hình) vẫn dựng 3 file, bộ soát sạch',
+          ma == 0 and 'BỘ SOÁT: SẠCH' in ra_ and os.path.isfile(g_cd) and len(DocxDoc(g_cd).inline_shapes) == 2, ra_[-600:])
+    ma, ra_ = chay_cd('tl_tach_ban.py', g_cd, '--dong', 'mcq=2')
+    check('thư mục skill chỉ cho đọc: tl_tach_ban.py --dong vẫn sạch', ma == 0 and 'SẠCH' in ra_, ra_[-400:])
+    ma, ra_ = chay_cd('tl_soat.py', g_cd, g_cd.replace('Bản gốc', 'Bản HS'), g_cd.replace('Bản gốc', 'Bản GV'))
+    check('thư mục skill chỉ cho đọc: tl_soat.py vẫn sạch', ma == 0 and 'SẠCH' in ra_, ra_[-300:])
+    ma, ra_ = chay_cd('tl_tu_word.py', f0, '-o', os.path.join(xa, 'ra_word_cd'), '--khong-pdf')
+    check('thư mục skill chỉ cho đọc: tl_tu_word.py vẫn sạch', ma == 0 and 'BỘ SOÁT: SẠCH' in ra_, ra_[-600:])
+    check('thư mục skill chỉ cho đọc: gói không bị thêm file hay thư mục nào', cay() == cay_dau,
+          sorted(set(cay()) ^ set(cay_dau))[:6])
+    # …còn TRONG APP thì vẫn phải báo lỗi khi không tạo được thư mục ảnh (im lặng là nhập đề mất hết hình)
+    app_gia = os.path.join(TMP, 'app_gia')
+    shutil.copytree(os.path.join(cc2, 'goi'), app_gia)
+    os.makedirs(os.path.join(app_gia, 'data', 'uploads'))
+    open(os.path.join(app_gia, 'data', 'uploads', 'images'), 'w').close()          # chỗ thư mục ảnh lại là một FILE
+    nap_thu = lambda: subprocess.run([sys.executable, '-W', 'ignore', '-c', 'import core.importer'], cwd=app_gia,
+                                     env=dict(os.environ, PYTHONPATH=app_gia), capture_output=True, text=True,
+                                     encoding='utf-8', errors='replace')
+    r_goi = nap_thu()
+    open(os.path.join(app_gia, 'app.py'), 'w').close()
+    r_app = nap_thu()
+    check('không tạo được thư mục ảnh: bản đóng gói vẫn nạp, trong app thì báo lỗi rõ',
+          r_goi.returncode == 0 and r_app.returncode != 0 and 'images' in r_app.stderr, (r_goi.stderr[-200:], r_app.stderr[-200:]))
+
     # đề Word thật có MathType / Equation trong kho của app (máy nào không có kho thì bỏ qua)
     KHO = os.path.join(APP, 'data', 'uploads', 'originals')
     for dau, so_cau_, ct, hinh_ in (('01b4f1e1', 20, 14, 4), ('d61a2f63', 50, 8, 0), ('1ae4c2cf', 20, 65, 8), ('f40db942', 38, 137, 12),
