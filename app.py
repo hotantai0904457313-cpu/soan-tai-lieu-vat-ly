@@ -661,8 +661,9 @@ def api_ai_review():
 
     doc = Document.from_dict(data['document'])
     from core.ai_solver import review_document
-    review = review_document(doc, gemini_key, claude_key, niner_key, niner_url)
-    return jsonify({'review': review})
+    notices = []
+    review = review_document(doc, gemini_key, claude_key, niner_key, niner_url, notices=notices)
+    return jsonify({'review': review, 'notices': notices})
 
 
 @app.route('/api/curriculum', methods=['GET'])

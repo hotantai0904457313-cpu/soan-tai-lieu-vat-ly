@@ -380,5 +380,99 @@ finally:
         google.generativeai = _real_attr
     MC.reset()
 
+# ── Nhận xét đề: 9Router bị chặn → khóa Gemini trực tiếp (25/12/2026) ──────────
+print('== Nhận xét đề tự chuyển khóa')
+_BLOCKED = '9Router lỗi 403: {"error":{"message":"[antigravity/gemini-3-flash] [403]: HTTP 403 (reset after 2m)"}}'
+_o9, _og, _oc, _osleep = A._call_9router, A._call_gemini, A._call_claude, A.time.sleep
+seen = []
+
+
+def _r9_blocked(prompt, model, *a, **k):
+    seen.append(('router', model))
+    raise ValueError(_BLOCKED)
+
+
+def _gem_ok(prompt, model, key, **k):
+    seen.append(('gemini', model, key))
+    return 'Câu 2 thiếu dữ kiện.'
+
+
+try:
+    d = make_doc(3, 0, 0)
+    MC.reset()
+    A._call_9router, A._call_gemini = _r9_blocked, _gem_ok
+    nt = []
+    out = A.review_document(d, gemini_key='AIza', niner_key='k', notices=nt)
+    check('9Router 403 → nhận xét bằng khóa Gemini', out == 'Câu 2 thiếu dữ kiện.', out)
+    check('đi 9Router 1 lần rồi khóa Gemini của Thầy',
+          [s[0] for s in seen] == ['router', 'gemini'] and seen[-1][2] == 'AIza', seen)
+    check('có câu báo đã tự chuyển', len(nt) == 1 and 'khóa Gemini của Thầy' in nt[0], nt)
+    # Mọi model 9Router đang bị nhớ là hỏng → lần sau đi thẳng khóa Gemini, không gọi 9Router
+    for m in MC.configured():
+        MC.mark_dead(m, 'thử')
+    seen.clear()
+    nt2 = []
+    out = A.review_document(d, gemini_key='AIza', niner_key='k', notices=nt2)
+    check('lần sau đi thẳng khóa Gemini', [s[0] for s in seen] == ['gemini'] and not nt2, (seen, nt2))
+    MC.reset()
+
+    # 9Router còn tốt → không đụng khóa Gemini
+    seen.clear()
+    A._call_9router = lambda p, m, *a, **k: seen.append(('router', m)) or 'Đề thi không có lỗi rõ ràng.'
+    out = A.review_document(d, gemini_key='AIza', niner_key='k')
+    check('9Router tốt → vẫn dùng 9Router', out.startswith('Đề thi') and [s[0] for s in seen] == ['router'], seen)
+
+    # Chỉ có khóa Gemini / không có khóa nào / ô Claude chứa khóa 9Router
+    seen.clear()
+    out = A.review_document(d, gemini_key='AIza')
+    check('chỉ có khóa Gemini', out == 'Câu 2 thiếu dữ kiện.' and [s[0] for s in seen] == ['gemini'])
+    check('không có khóa', A.review_document(d) == 'Chưa cấu hình API key.')
+    A._call_claude = lambda *a, **k: seen.append(('claude',)) or 'x'
+    seen.clear()
+    A.review_document(d, gemini_key='AIza', claude_key='sk-bxxx')
+    check('ô Claude không phải khóa Anthropic → không gọi Claude', ('claude',) not in seen, seen)
+
+    # Mọi đường đều hỏng → báo "Lỗi:" (giao diện tô kiểu lỗi)
+    A._call_9router = _r9_blocked
+
+    def _gem_429(*a, **k):
+        raise RuntimeError(DAY_429)
+    A._call_gemini = _gem_429
+    out = A.review_document(d, gemini_key='AIza', niner_key='k')
+    check('mọi đường hỏng → "Lỗi: … thử lại sau"', out.startswith('Lỗi:') and 'thử lại sau' in out, out[:120])
+    A._call_gemini = _og
+
+    # Khóa trực tiếp: model quá tải 503 → thử model kế của cùng khóa
+    used = []
+
+    class _M503:
+        def __init__(self, name, **k):
+            self.name = name
+
+        def generate_content(self, *a, **k):
+            used.append(self.name)
+            if len(used) == 1:
+                raise RuntimeError('503 This model is currently experiencing high demand.')
+            return types.SimpleNamespace(text=' xong ')
+    _fake.GenerativeModel = _M503
+    _rm, _ra = sys.modules.get('google.generativeai'), getattr(google, 'generativeai', None)
+    sys.modules['google.generativeai'] = _fake
+    google.generativeai = _fake
+    A.time.sleep = lambda s: None
+    try:
+        r = A._call_gemini('p', A.GEMINI_MODELS[0], 'AIza')
+    finally:
+        A.time.sleep = _osleep
+        if _rm is not None:
+            sys.modules['google.generativeai'] = _rm
+        else:
+            sys.modules.pop('google.generativeai', None)
+        if _ra is not None:
+            google.generativeai = _ra
+    check('Gemini 503 → model kế cùng khóa', r == 'xong' and used == A.GEMINI_MODELS[:2], used)
+finally:
+    A._call_9router, A._call_gemini, A._call_claude = _o9, _og, _oc
+    MC.reset()
+
 print(f'{ok} PASS, {fail} FAIL')
 sys.exit(1 if fail else 0)

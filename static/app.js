@@ -1752,6 +1752,8 @@ async function reviewDoc() {
     const data = await r.json();
     if (data.error) { showToast(data.error, 'error'); return; }
     showAIReview(data.review);
+    // Máy chủ báo đã tự chuyển khóa (9Router bị chặn → khóa Gemini trực tiếp)
+    (data.notices || []).forEach(t => showToast(t, 'warning', 12000));
   } catch (e) {
     showToast('Lỗi: ' + e.message, 'error');
   } finally {

@@ -409,7 +409,10 @@ def _call_gemini(prompt: str, model: str, api_key: str,
         except Exception as e:
             last_err = e
             err = str(e)
-            if '429' in err or 'quota' in err.lower() or 'rate' in err.lower():
+            low = err.lower()
+            # 503 "high demand" = riêng model này quá tải → model kế của cùng khóa còn chạy
+            if ('429' in err or 'quota' in low or 'rate' in low
+                    or '503' in err or 'high demand' in low or 'overloaded' in low):
                 time.sleep(3)
                 continue
             raise
@@ -808,6 +811,15 @@ class _SolveRoute:
                 self._fail(i, e)
 
 
+class _ReviewRoute(_SolveRoute):
+    """Nhận xét đề: cùng thứ tự đường gọi như Giải bài, riêng Claude dùng model nhẹ."""
+
+    def _invoke(self, kind: str, mdl: str, prompt: str) -> str:
+        if kind == 'claude':
+            return _call_claude(prompt, CLAUDE_MODEL_FAST, self.keys[1], max_tokens=2048)
+        return super()._invoke(kind, mdl, prompt)
+
+
 def _make_chunks(doc: Document, ids: list, workers: int) -> list:
     """Chia danh sách câu (đúng thứ tự đề) thành các phần gần BẰNG nhau, số phần là bội
     của số luồng (đề 28 câu, 4 luồng → 4 phần × 7 câu: 1 vòng, thay vì 5 phần × 6 = 2
@@ -969,8 +981,10 @@ def stream_solve_document(doc: Document,
 def review_document(doc: Document,
                     gemini_key: str = '', claude_key: str = '',
                     niner_key: str = '', niner_url: str = 'http://localhost:20128/v1',
-                    model_review: str = '') -> str:
-    """Nhận xét đề: tìm lỗi, thiếu dữ kiện."""
+                    model_review: str = '', notices: list = None) -> str:
+    """Nhận xét đề: tìm lỗi, thiếu dữ kiện. Đường gọi AI như Giải bài (_SolveRoute):
+    9Router bị chặn / hết lượt / sập → tự chuyển khóa Gemini trực tiếp của Thầy, rồi Claude
+    thật. notices (nếu truyền): nhận câu báo "đã tự chuyển sang …" để hiện lên giao diện."""
     # Câu ghép: in đoạn dữ liệu chung trước nhóm — thiếu thì AI báo oan "thiếu dữ kiện"
     questions = []
     for sec in doc.sections:
@@ -992,17 +1006,17 @@ def review_document(doc: Document,
         + '\n'.join(questions)
         + '\n\nNhận xét (nếu đề ổn ghi: "Đề thi không có lỗi rõ ràng."):'
     )
+    route = _ReviewRoute(model_review, gemini_key, claude_key, niner_key, niner_url)
+    if not route.routes:
+        return 'Chưa cấu hình API key.'
     try:
-        # Dùng model review nếu có, mặc định model nhẹ
-        m = model_review or _default_9router_model()
-        if niner_key and _is_9router_model(m):
-            return _call_9router(prompt, m, niner_key, niner_url)
-        if claude_key:
-            return _call_claude(prompt, CLAUDE_MODEL_FAST, claude_key, max_tokens=2048)
-        if gemini_key:
-            return _call_gemini(prompt, GEMINI_MODELS[0], gemini_key)
-        if niner_key:
-            return _call_9router(prompt, _default_9router_model(), niner_key, niner_url)
-    except Exception as e:
+        return route.call(prompt)
+    except Exception as e:  # noqa: BLE001 — mọi đường gọi đều hỏng
+        from core.model_chain import looks_exhausted
+        if looks_exhausted(e):
+            return ('Lỗi: mọi đường gọi AI đều đang hết lượt hoặc bị chặn, Thầy thử lại sau. '
+                    f'Chi tiết: {str(e)}')
         return f'Lỗi: {str(e)}'
-    return 'Chưa cấu hình API key.'
+    finally:
+        if notices is not None:
+            notices.extend(route.notices)
