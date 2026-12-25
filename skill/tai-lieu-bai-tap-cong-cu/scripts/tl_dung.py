@@ -35,6 +35,16 @@ def _danh_sach(v) -> list:
     return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
 
 
+def _co(duong) -> dict:
+    """Rộng × cao (điểm ảnh) — bộ dàn trang cần để giữ hình trong khung; thiếu thì hình nào cũng rộng 8 cm."""
+    from PIL import Image as Anh
+    try:
+        with Anh.open(duong) as im:
+            return {'width': im.width, 'height': im.height}
+    except Exception:
+        return {}
+
+
 def _hinh(v, thu_muc, noi, loi) -> list:
     from core.document_model import Image
     ra = []
@@ -45,7 +55,7 @@ def _hinh(v, thu_muc, noi, loi) -> list:
         elif not os.path.isfile(os.path.join(thu_muc, ten)):
             loi.append(f'{noi}: không thấy file hình "{ten}" trong {thu_muc}')
         else:
-            ra.append(Image(filename=ten))
+            ra.append(Image(filename=ten, **_co(os.path.join(thu_muc, ten))))
     return ra
 
 

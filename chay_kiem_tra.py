@@ -38,9 +38,10 @@ TESTS = [
     ('test_khung_chu.py', 'Khung chữ ≠ bảng: Ví dụ / Câu đóng khung giữ chữ, viền khung không phải hình'),
     ('test_question_kind.py','Ví dụ ≠ Câu hỏi, gộp trang không mất ví dụ, bù câu AI làm rơi, câu dẫn không đổi thứ tự'),
     ('test_toc_do_p2w.py', 'tăng tốc PDF→Word không đổi kết quả: dò bảng / vị trí ảnh 1 lần, ảnh trang trí lưu đĩa, nhật ký thời gian'),
-    ('test_tai_lieu.py', 'tài liệu bài tập: dàn trang mẫu trung tâm, dòng chấm, mức độ, tách Bản HS / Bản GV (kể cả sau VPT)'),
+    ('test_tai_lieu.py', 'tài liệu bài tập: dàn trang mẫu trung tâm, dòng chấm, mức độ, tách Bản HS / Bản GV (kể cả sau VPT); từ Word có sẵn giữ nguyên MathType'),
     ('test_file_xuat.py', 'mỗi lần xuất PDF / Word / Azota / bảng đáp án ra đúng một file, không đè file có sẵn'),
     ('test_tai_lieu_app.py', 'tài liệu bài tập trong app: số dòng từng câu, giữ số câu gốc, xem trước, xuất bộ ba, tách bản'),
+    ('test_tong_hop_de.py', 'skill tổng hợp đề ôn: không rơi câu, lọc trùng không gộp nhầm, ma trận báo ô thiếu, mức chỉ in khi duyệt, đáp số tính lại'),
 ]
 # Test dùng tempfile.mkdtemp mà không dọn → trước 16/10/2026 để lại hàng chục thư mục tmp*
 # trong %TEMP%. Xoá thư mục tạm MỚI xuất hiện trong lúc chạy từng bộ. KHÔNG đổi biến TMP của

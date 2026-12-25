@@ -22,3 +22,7 @@ desktop.ini
 
 # ── Logo riêng của trường (người dùng tự thêm) ──────────────────
 static/logo.png
+
+# ── File mẫu dựng từ đề của người khác — kho công khai, chỉ giữ trên máy ──
+docs/mau-tai-lieu/mau-de-on/
+docs/mau-tai-lieu/mau-word-mathtype/

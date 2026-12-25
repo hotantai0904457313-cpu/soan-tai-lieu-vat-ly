@@ -71,6 +71,7 @@ class Cau:
     phan: str = ''                   # tên gọn của phần chứa câu ('Dạng 1', 'Phần II') — cho bảng đáp án
     lv: dict = None                  # thông tin mức độ của core.muc_do.row_info (băm, đã duyệt, AI) — cho app
     nhan_goc: str = ''               # nhãn mức độ in sẵn trong đề gốc ('TH') — chỉ để đối chiếu
+    so_in: str = ''                  # số in nguyên văn khi không phải số trơn ("1.5" — file Word có sẵn)
 
     @property
     def co_dap_an(self) -> bool:
@@ -135,7 +136,9 @@ def _so_dong(q, kind, vi_du, mac_dinh, so_dong_cau) -> int:
 
 
 def _kieu_cau(sec, q) -> str:
-    """N4."""
+    """N4. Câu lấy từ file Word có sẵn đã được quet_word định loại (q.kieu_quet)."""
+    if getattr(q, 'kieu_quet', ''):
+        return q.kieu_quet
     if sec.type in _KIEU_PHAN and not sec.is_theory:
         return _KIEU_PHAN[sec.type]
     from ._app import split_options_from_text, manual_tf, ai_tf
@@ -236,7 +239,7 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
 
     khoi, caus, ghi_chu = [], [], []
     so_cau = so_vd = so_muc = so_phan = 0
-    nhom_truoc = None
+    nhom_truoc, ten_phan = None, ''
     for sec, nhom in zip(secs, nhoms):
         if co_thanh and nhom in ('ly_thuyet', 'bai_tap') and nhom != nhom_truoc:
             so_la_ma = mau.SO_LA_MA[so_muc] if so_muc < len(mau.SO_LA_MA) else str(so_muc + 1)
@@ -258,11 +261,12 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
             khoi.append({'loai': 'hinh', 'hinh': list(sec.images)})
 
         az_kind = section_kind(sec)
-        if danh_so == 'theo_phan':
-            so_cau = 0
-        if any(not _la_vi_du(q) for q in sec.questions):
-            so_phan += 1
-        ten_phan = _ten_phan(tm, so_phan)
+        if not getattr(sec, 'noi_tiep', False):         # phần nối tiếp: chữ xen giữa hai câu của cùng một phần
+            if danh_so == 'theo_phan':
+                so_cau = 0
+            if any(not _la_vi_du(q) for q in sec.questions):
+                so_phan += 1
+            ten_phan = _ten_phan(tm, so_phan)
         for n, q in enumerate(sec.questions, 1):
             vd = _la_vi_du(q)
             kind = _kieu_cau(sec, q)
@@ -276,7 +280,10 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
             else:
                 so_cau += 1
                 so = goc or so_cau
-                nhan = f'Câu {so}'
+                nhan = f'{getattr(q, "tien_to", "") or "Câu"} {so}'
+            so_in = getattr(q, 'so_in', '') if danh_so == 'giu' else ''
+            if so_in:
+                nhan = f'{nhan.rsplit(" ", 1)[0]} {so_in}'
             md, chua = _muc_do(it_az if az_kind else None, muc_do)
             dau_nhom = group_leader(sec, q) is q
             c = Cau(q=q, kind=kind, vi_du=vd, so=so, nhan=nhan, de=(it['text'] or '').strip(),
@@ -288,7 +295,7 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
                     du_lieu_chung=(it['ctx'] or '').strip() if dau_nhom else '',
                     hinh_chung=list(it['ctx_imgs']) if dau_nhom else [],
                     hinh=list(q.images or []), phan=ten_phan,
-                    lv=(it_az.get('lv') if az_kind else None),
+                    lv=(it_az.get('lv') if az_kind else None), so_in=so_in,
                     nhan_goc=(it_az.get('src_level') or '') if az_kind else '')
             caus.append(c)
             khoi.append({'loai': 'cau', 'cau': c})

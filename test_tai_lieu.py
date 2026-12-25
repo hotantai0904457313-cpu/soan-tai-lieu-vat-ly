@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Bộ test offline của gói tai_lieu/ — bộ dàn trang tài liệu bài tập – đề cương (GĐ 1).
+"""Bộ test offline của gói tai_lieu/ — bộ dàn trang tài liệu bài tập – đề cương (GĐ 1), file Word có sẵn (GĐ 4, phần H).
 
 Tạo tài liệu mẫu → dựng bản gốc 2-trong-1 → tách Bản HS / Bản GV → ĐỌC NGƯỢC file Word để kiểm:
 lề, đầu / chân trang, logo chìm, kiểu đoạn, số dòng chấm, mức độ, lời giải, công thức, bộ soát, và
@@ -634,6 +634,19 @@ try:
     ma, ra9 = chay('tl_soat.py', goc9, goc9.replace('Bản gốc', 'Bản HS'), goc9.replace('Bản gốc', 'Bản GV'))
     check('tl_soat.py: SẠCH', ma == 0 and 'SẠCH' in ra9, ra9[-300:])
 
+    # hình trong JSON: vừa khung 8 × 5,5 cm như trong app (từng đặt mọi hình rộng 8 cm, hình đứng cao cả nửa trang)
+    from PIL import Image as Anh
+    os.makedirs(os.path.join(xa, 'hinh'))
+    for ten_h, co in (('dung.png', (200, 800)), ('ngang.png', (800, 300))):
+        Anh.new('RGB', co, (40, 90, 160)).save(os.path.join(xa, 'hinh', ten_h))
+    tl3 = copy.deepcopy(tl)
+    tl3['phan'][1]['cau'][0]['hinh'] = ['dung.png', 'ngang.png']
+    ghi(tl3)
+    ma, ra9 = chay('tl_dung.py', fj, '-o', os.path.join(xa, 'ra3'))
+    g3 = os.path.join(xa, 'ra3', 'THỬ SKILL - Bản gốc.docx')
+    co_h = [(round(s.width.cm, 1), round(s.height.cm, 1)) for s in DocxDoc(g3).inline_shapes] if os.path.isfile(g3) else []
+    check('hình trong JSON: hình đứng cao tối đa 5,5 cm, hình ngang rộng 8 cm', ma == 0 and co_h == [(1.4, 5.5), (8.0, 3.0)], co_h)
+
     tl2 = copy.deepcopy(tl)
     tl2['muc_do_da_duyet'] = False
     ghi(tl2)
@@ -660,6 +673,320 @@ try:
     hong('trống đáp án', lambda j: c1(j).update(dap_an='', loi_giai='Không rõ.'), 'chưa có đáp án')
     dt = DG.dac_ta_mau()
     check('đặc tả cho design system điền số từ mau.py, không sót chỗ trống', '{' not in dt and f'{mau.LE_TRAI_MM:g} mm' in dt)
+
+    # ───────────────────────── H. FILE WORD CÓ SẴN (GĐ 4) ─────────────────────────
+    print('H. Từ file Word có sẵn: giữ nguyên MathType / Equation / hình')
+    import glob
+    import io
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import Part
+    from docx.oxml import parse_xml
+    from docx.shared import Cm
+    from PIL import Image as PImg
+    from tai_lieu import dung_tu_word, quet_file, bang_cau, xuat_pdf
+    from tai_lieu import kho_word as kw
+    from tai_lieu.soat import soat_giu_nguyen
+    from tai_lieu.tu_word import mo_file
+    from tai_lieu.doi_dong import doi_dong, ds_cau
+
+    NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" '
+          'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" '
+          'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
+
+    class TaoDe:
+        """File Word giả lập một đề thật: MathType (OLE + ảnh WMF xem trước), Equation, hình trong dòng, hình trôi, bảng."""
+
+        def __init__(self):
+            self.d, self.n, self.p = DocxDoc(), 0, None
+
+        def doan(self, *mau_chu, dam=False):
+            self.p = self.d.add_paragraph()
+            for x in mau_chu:
+                self.them(x, dam)
+            return self.p
+
+        def them(self, x, dam=False, p=None):
+            p = p or self.p
+            if isinstance(x, str):
+                p.add_run(x).bold = dam or None
+            else:
+                x(p)
+
+        def mt(self, noi_dung):
+            """MathType: w:object, chỉ đối tượng đầu tiên khai báo v:shapetype (đúng như Word ghi)."""
+            def ghi(p):
+                self.n += 1
+                goi = self.d.part.package
+                anh = Part(PackURI(f'/word/media/ct{self.n}.wmf'), 'image/x-wmf', b'\xd7\xcd\xc6\x9a' + noi_dung.encode() * 3, goi)
+                ole = Part(PackURI(f'/word/embeddings/oleObject{self.n}.bin'),
+                           'application/vnd.openxmlformats-officedocument.oleObject', b'\xd0\xcf\x11\xe0' + noi_dung.encode() * 5, goi)
+                r1, r2 = self.d.part.relate_to(anh, RT.IMAGE), self.d.part.relate_to(ole, RT.OLE_OBJECT)
+                kieu_hinh = '<v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" path="m@4@5l@4@11@9@11@9@5xe"/>' if self.n == 1 else ''
+                p._p.append(parse_xml(
+                    f'<w:r {NS}><w:object w:dxaOrig="900" w:dyaOrig="360">{kieu_hinh}'
+                    f'<v:shape id="_x0000_i{1024 + self.n}" type="#_x0000_t75" style="width:45pt;height:18pt" o:ole="">'
+                    f'<v:imagedata r:id="{r1}" o:title=""/></v:shape><o:OLEObject Type="Embed" ProgID="Equation.DSMT4" '
+                    f'ShapeID="_x0000_i{1024 + self.n}" DrawAspect="Content" ObjectID="_17{self.n:08d}" r:id="{r2}"/></w:object></w:r>'))
+            return ghi
+
+        def eq(self, tu, mau_=None):
+            def ghi(p):
+                than = f'<m:f><m:num><m:r><m:t>{tu}</m:t></m:r></m:num><m:den><m:r><m:t>{mau_}</m:t></m:r></m:den></m:f>' if mau_ \
+                    else f'<m:r><m:t>{tu}</m:t></m:r>'
+                p._p.append(parse_xml(f'<m:oMath {NS}>{than}</m:oMath>'))
+            return ghi
+
+        def hinh(self, mau_anh, rong=4, troi=False):
+            def ghi(p):
+                b = io.BytesIO()
+                PImg.new('RGB', (200, 120), mau_anh).save(b, 'PNG')
+                b.seek(0)
+                r = p.add_run()
+                r.add_picture(b, width=Cm(rong))
+                if troi:                        # wp:inline → wp:anchor
+                    il = r._r.find('.//' + qn('wp:inline'))
+                    xml = il.xpath('.')[0]
+                    from lxml import etree
+                    s = etree.tostring(xml).decode()
+                    s = re.sub(r'<wp:inline([^>]*)>', r'<wp:anchor\1 simplePos="0" relativeHeight="2" behindDoc="0" locked="0" '
+                               r'layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column">'
+                               r'<wp:posOffset>3000000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph">'
+                               r'<wp:posOffset>10000</wp:posOffset></wp:positionV>', s, count=1)
+                    s = s.replace('</wp:inline>', '</wp:anchor>')
+                    s = re.sub(r'(<wp:extent[^>]*/>)', r'\1<wp:wrapSquare wrapText="bothSides"/>', s, count=1)
+                    il.getparent().replace(il, parse_xml(s))
+            return ghi
+
+        def bang(self, hang):
+            t = self.d.add_table(rows=len(hang), cols=len(hang[0]))
+            for i, h in enumerate(hang):
+                for j, o in enumerate(h):
+                    p = t.cell(i, j).paragraphs[0]
+                    for x in (o if isinstance(o, (list, tuple)) else [o]):
+                        self.them(x, p=p)
+            self.d.add_paragraph()
+
+    def de_gia_lap():
+        z = TaoDe()
+        z.doan('SỞ GD&ĐT TP.HCM', dam=True)
+        z.doan('Họ và tên: ………………… Lớp: ……')
+        z.doan('ĐỀ ÔN TẬP CHƯƠNG 1 – VẬT LÍ 11', dam=True)
+        z.doan('PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn. Thí sinh trả lời từ câu 1 đến câu 4.', dam=True)
+        z.doan('Câu 1. (TH) Chu kì của con lắc là ', z.mt('T1'), '. Tần số bằng')
+        z.doan('A. ', z.mt('A1'), '.\tB. ', z.mt('B1'), '.\tC. ', z.mt('C1'), '.\tD. ', z.mt('D1'), '.')
+        z.doan('Lời giải', dam=True)
+        z.doan('Ta có ', z.mt('LG1'), ' nên chọn đáp án thứ hai. ', z.hinh('red', 3))
+        z.doan('Chọn B.')
+        z.doan('Câu 2: Đồ thị li độ như hình bên. Biên độ là', z.hinh('blue', 5, troi=True))
+        z.bang([['A. 1 cm.', 'B. 2 cm.'], [['C. ', z.eq('4'), ' cm.'], ['D. ', z.eq('x', '2'), ' cm.']]])
+        z.doan('Sử dụng thông tin sau cho Câu 3 và Câu 4: Một vật dao động với phương trình ', z.mt('CHUNG'), '.')
+        z.doan('Câu 3. Biên độ là')
+        z.doan('A. 1.')
+        z.doan('B. 2.')
+        z.doan('C. 3.')
+        z.doan('D. 4.')
+        z.doan('Câu 4. Pha ban đầu là')
+        z.doan('A. 0.   B. ', z.eq('π', '2'), '.   C. π.   D. ', z.eq('π', '3'), '.')
+        z.doan('PHẦN II. Câu trắc nghiệm đúng sai', dam=True)
+        z.doan('Câu 1. Bảng số liệu đo được:')
+        z.bang([['t (s)', '0', '1', '2'], [['x (', z.eq('cm'), ')'], '5', '0', '-5']])
+        z.bang([['Phát biểu', 'Đ', 'S'], [['a) Chu kì là ', z.mt('Y1')], '', ''], ['b) Biên độ là 5 cm.', '', ''],
+                ['c) Vật đứng yên.', '', ''], ['d) Vật dao động điều hoà.', '', '']])
+        z.doan('PHẦN III. Câu trắc nghiệm trả lời ngắn', dam=True)
+        z.doan('Câu 1. Tính tốc độ cực đại theo ', z.eq('v', 'max'), ' (cm/s).')
+        z.doan('Câu 2. Tính gia tốc ở vị trí biên.')
+        z.doan('-----HẾT-----')
+        z.doan('BẢNG ĐÁP ÁN', dam=True)
+        z.bang([['Câu', '1', '2', '3', '4'], ['Đáp án', 'B', 'C', 'A', 'D']])
+        return z
+
+    def chay_word(z, ten, **kw_):
+        f = os.path.join(TMP, ten + '.docx')
+        z.d.save(f)
+        return f, dung_tu_word(f, os.path.join(TMP, ten + '_ra'), pdf=False, **kw_)
+
+    z = de_gia_lap()
+    f0, bw = chay_word(z, 'de_gia_lap')
+    cau = bw['cau']
+    check('nhận đủ 4 + 1 + 2 câu, đúng loại', [c['loai'] for c in cau] == ['mcq'] * 4 + ['tf'] + ['short'] * 2,
+          [(c['nhan'], c['loai']) for c in cau])
+    check('đáp án: bảng đáp án cuối file + "Chọn B" trong lời giải', [c['dap_an'] for c in cau[:4]] == ['B', 'C', 'A', 'D'], cau[:4])
+    check('tiêu đề lấy trong file, khối 11 từ tiêu đề', bw['khoi'] == 11 and 'ÔN TẬP CHƯƠNG 1' in
+          DocxDoc(bw['goc']).paragraphs[0].text)
+    check('bộ soát sạch: đủ công thức + hình, đúng câu, đúng thứ tự ở cả ba bản', bw['loi'] == [], bw['loi'])
+    check('đếm: 14 công thức, 2 hình', (bw['cong_thuc'], bw['hinh']) == (14, 2), (bw['cong_thuc'], bw['hinh']))
+    hs, gv, goc_ = doc_doan(bw['hs'])['doan'], doc_doan(bw['gv'])['doan'], doc_doan(bw['goc'])['doan']
+    chu_hs = '\n'.join(x['chu'] for x in hs)
+    check('Bản HS: không lời giải, không đáp án', not kieu(hs, 'K_LOI_GIAI') and 'nên chọn' not in chu_hs and 'Chọn B' not in chu_hs)
+    check('nhãn (TH) in sẵn: KHÔNG in khi Thầy chưa xác nhận, có nhắc', '(TH)' not in chu_hs and
+          any('ghi sẵn mức độ' in x for x in bw['ghi_chu']), bw['ghi_chu'])
+    check('trắc nghiệm 0 dòng kẻ, đúng–sai có dòng kẻ', [c[1] for c in cac_cau(hs)] == [0, 0, 0, 0] + [
+        mau.SO_DONG_MAC_DINH['tf']] + [mau.SO_DONG_MAC_DINH['short']] * 2, cac_cau(hs))
+    y4 = [x['chu'] for x in kieu(hs, 'K_Y')]
+    check('bảng Đúng–Sai thành 4 dòng ý a)–d), bảng số liệu giữ là bảng',
+          len(y4) == 4 and y4[1].startswith('b) Biên độ') and len(DocxDoc(bw['hs']).tables) == 1)
+
+    def goi_file(p):
+        with zipfile.ZipFile(p) as z_:
+            return {n: z_.read(n) for n in z_.namelist()}
+    zn, zg, zh = goi_file(f0), goi_file(bw['goc']), goi_file(bw['hs'])
+    ole = lambda g: sorted(v for n, v in g.items() if 'embeddings/' in n)
+    check('đối tượng MathType chép nguyên từng byte (nhấp đúp sửa được)', ole(zn) == ole(zg) and len(ole(zg)) == 8, len(ole(zg)))
+    check('ảnh xem trước WMF giữ nguyên đuôi + kiểu nội dung', sum(n.endswith('.wmf') for n in zg) == 8 and
+          b'image/x-wmf' in zg['[Content_Types].xml'])
+    check('ruột file Bản HS không còn công thức + hình của lời giải', len(ole(zh)) == 7 and
+          not any(b'LG1' in v for v in ole(zh)))
+    xg = zg['word/document.xml'].decode('utf-8')
+    check('mọi mã quan hệ trong thân bài đều có thật', set(re.findall(r'r:(?:id|embed)="(\w+)"', xg)) <=
+          set(re.findall(r'Id="(\w+)"', zg['word/_rels/document.xml.rels'].decode())))
+    check('mỗi file có khai báo v:shapetype trước đối tượng MathType đầu tiên',
+          all('v:shapetype' in t and t.index('v:shapetype') < t.index('v:shape ') for t in
+              (xg, zh['word/document.xml'].decode('utf-8'))))
+    check('mã hình không trùng nhau', len(re.findall(r'<wp:docPr [^>]*id="(\d+)"', xg)) ==
+          len(set(re.findall(r'<wp:docPr [^>]*id="(\d+)"', xg))))
+    check('hình trôi thành hình trong dòng, nằm trong Câu 2', 'wp:anchor' not in xg.split('w:sectPr')[0] and
+          next(c for c in cau if c['nhan'] == 'Câu 2')['hinh'] == 1)
+    check('không đổi công thức sang LaTeX', not re.search(r'\\frac|\\mathrm|\$[^$]*\$', '\n'.join(x['chu'] for x in goc_)))
+    i3 = next(i for i, x in enumerate(goc_) if x['chu'].startswith('Câu 3.'))
+    check('câu ghép: dữ liệu chung in một lần, ngay trước Câu 3', 'phương trình' in goc_[i3 - 1]['chu'] and
+          sum('phương trình' in x['chu'] for x in goc_) == 1)
+
+    # dùng tiếp được bằng các công cụ sẵn có
+    t2 = tach_ban(bw['goc'], os.path.join(TMP, 'tach_lai'))
+    check('tách bản lại được từ Bản gốc', t2['kiem']['cach'] == 'kieu' and soat_bo_ba(bw['goc'], t2['hs'], t2['gv'], cong_thuc=False) == [])
+    d2 = os.path.join(TMP, 'doi_dong_word.docx')
+    doi_dong(bw['goc'], d2, theo_stt={5: 7})
+    check('đổi số dòng kẻ trên kết quả (câu có bảng số liệu)', next(c for c in ds_cau(d2) if c['stt'] == 5)['so_dong'] == 7)
+
+    # Thầy bổ sung
+    _f, b2 = chay_word(de_gia_lap(), 'bo_sung', muc_do_goc=True, bo_sung={'muc_do_da_duyet': True, 'cau': [
+        {'stt': 5, 'dap_an': 'ĐĐSĐ', 'muc_do': {'a': 'NB', 'b': 'TH'}, 'so_dong': 4}, {'stt': 6, 'dap_an': '31,4', 'muc_do': 'VD'}]})
+    c2 = '\n'.join(x['chu'] for x in doc_doan(b2['hs'])['doan'])
+    check('mức độ Thầy duyệt + nhãn gốc đã xác nhận: in ở Bản HS', 'Câu 1 (TH).' in c2 and 'Câu 1 (VD).' in c2 and 'b) (TH)' in c2
+          and b2['loi'] == [], (b2['loi'], c2[:400]))
+    check('đáp án bổ sung vào Bản GV', '31,4' in '\n'.join(x['chu'] for x in doc_doan(b2['gv'])['doan']))
+    _f, b3 = chay_word(de_gia_lap(), 'chua_duyet', bo_sung={'cau': [{'stt': 1, 'muc_do': 'NB'}]})
+    check('mức độ chưa ghi "muc_do_da_duyet": không in, có báo', '(NB)' not in '\n'.join(x['chu'] for x in doc_doan(b3['goc'])['doan']) and
+          any('chờ Thầy duyệt' in x for x in b3['ghi_chu']))
+    for ten_ca, bs in (('khoá lạ', {'cau': [{'stt': 1, 'dapan': 'A'}]}), ('stt không có', {'cau': [{'stt': 99, 'dap_an': 'A'}]}),
+                       ('đáp án sai dạng', {'cau': [{'stt': 1, 'dap_an': 'E'}]})):
+        try:
+            chay_word(de_gia_lap(), 'bs_sai', bo_sung=bs)
+            check(f'bổ sung sai — {ten_ca}: phải chặn', False)
+        except ValueError:
+            check(f'bổ sung sai — {ten_ca}: chặn', True)
+
+    # bộ soát phải BẮT ĐƯỢC lỗi (không chỉ báo sạch)
+    kq0 = quet_file(f0)
+    soat = lambda goc=bw['goc'], hs_=bw['hs'], gv_=bw['gv']: soat_giu_nguyen(kq0, mo_file(f0), goc, hs_, gv_)
+    check('soát lại từ đầu: sạch', soat() == [], soat())
+
+    def pha(nguon, ten, sua):
+        d_ = DocxDoc(nguon)
+        sua(d_)
+        p_ = os.path.join(TMP, ten)
+        d_.save(p_)
+        return p_
+    obj = lambda d_: [r.getparent() for r in d_.element.body.iter(qn('w:object'))]
+    l1 = soat(goc=pha(bw['goc'], 'pha1.docx', lambda d_: obj(d_)[1].getparent().remove(obj(d_)[1])))
+    check('mất 1 công thức → báo đúng câu, đúng phương án', any('THIẾU 1' in x and 'Câu 1 (phương án A)' in x for x in l1), l1)
+
+    def doi_cho(d_):
+        a, b_ = obj(d_)[1], obj(d_)[2]
+        x, y = list(a), list(b_)
+        for e in x:
+            b_.append(e)
+        for e in y:
+            a.append(e)
+    l2 = soat(hs_=pha(bw['hs'], 'pha2.docx', doi_cho))
+    check('hai công thức đổi chỗ cho nhau → báo sai chỗ', any('sai chỗ' in x and 'Bản HS' in x for x in l2), l2)
+    l3 = soat(hs_=bw['gv'])
+    check('lời giải lọt Bản HS → báo', any('ruột file Bản HS' in x for x in l3) and any('THỪA' in x for x in l3), l3)
+
+    def xoa_chu(d_):
+        for t_ in d_.element.body.iter(qn('w:t')):
+            if t_.text and 'vị trí biên' in t_.text:
+                t_.text = t_.text.replace('vị trí biên', '')
+    l4 = soat(goc=pha(bw['goc'], 'pha4.docx', xoa_chu))
+    check('mất chữ → báo S11', any(x.startswith('S11') and 'biên' in x for x in l4), l4)
+    kq0.doc.sections[0].questions[0].text = kw.chi_chu(kq0.doc.sections[0].questions[0].text)
+    check('bộ quét làm rơi công thức → báo S9 kèm dòng nguồn', any(x.startswith('S9') and 'Chu kì của con lắc' in x for x in soat()))
+
+    # vài kiểu đề khác
+    z = TaoDe()
+    st = z.d.styles['List Number']
+    for i in range(1, 4):
+        z.d.add_paragraph(f'Nội dung câu hỏi số {i} là gì?', style=st)
+        z.doan(f'A. mot{i}.   *B. hai{i}.   C. ba{i}.   D. bon{i}.')
+    _f, b5 = chay_word(z, 'so_tu_dong')
+    check('đề đánh số tự động của Word: nhận 3 câu + đáp án đánh dấu *', [(c['nhan'], c['dap_an']) for c in b5['cau']] ==
+          [('Câu 1', 'B'), ('Câu 2', 'B'), ('Câu 3', 'B')] and b5['loi'] == [], (b5['cau'], b5['loi']))
+    z = TaoDe()
+    z.doan('Bài 1.2. Tính ', z.mt('X'), '.')
+    z.doan('Hướng dẫn giải:')
+    z.doan('Kết quả ', z.mt('X'), ' giống đề.')
+    z.doan('Bài 1.3. Tính tiếp.')
+    _f, b6 = chay_word(z, 'bai_hai_tang')
+    check('số hai tầng "Bài 1.2" in nguyên văn; công thức trùng nhau ở đề và lời giải vẫn đếm riêng',
+          'Bài 1.2.' in '\n'.join(x['chu'] for x in doc_doan(b6['hs'])['doan']) and b6['loi'] == [] and b6['cong_thuc'] == 2, b6['loi'])
+    for ten_ca, tao in (('không phải .docx', lambda: os.path.join(APP, 'app.py')), ('file đã theo mẫu', lambda: bw['hs']),
+                        ('không có file', lambda: os.path.join(TMP, 'khong_co.docx'))):
+        try:
+            dung_tu_word(tao(), TMP, pdf=False)
+            check(f'{ten_ca}: phải báo lỗi rõ', False)
+        except ValueError as e:
+            check(f'{ten_ca}: báo lỗi rõ, không ném lỗi lạ', len(str(e)) > 15)
+
+    z = TaoDe()
+    for i, nhan in enumerate(('(ID: 434940) ', '[0:123] ', ''), 1):
+        z.doan(f'Câu {i}. {nhan}Nội dung câu hỏi {i} là')
+        z.doan('A. 1.   B. 2.   C. 3.   D. 4.')
+    _f, b7 = chay_word(z, 'nhan_nguon', bo_nhan_nguon=True)
+    check('--bo-nhan: bỏ nhãn nguồn, ghi vào danh sách đã bỏ, bộ soát vẫn sạch', b7['loi'] == [] and
+          sum(r_ == 'nhãn nguồn ở đầu câu' for r_, _c in b7['bo']) == 2 and
+          '434940' not in '\n'.join(x['chu'] for x in doc_doan(b7['hs'])['doan']), (b7['loi'], b7['bo']))
+
+    z = TaoDe()
+    z.doan('Câu 1. Vật đi được quãng đường bao nhiêu?')
+    z.doan(z.hinh('green', 4))
+    z.doan('Vật nặng treo vào sợi dây')
+    z.doan('Câu 2. Vật treo vào sợi dây (Hình vẽ). Tính lực căng.')
+    z.doan('Câu 3. Xét đồ thị bên. Tính gia tốc.', z.hinh('black', 4))
+    _f, b8 = chay_word(z, 'hinh_tren_cau')
+    check('hình đứng ngay TRÊN câu nhắc tới nó: về đúng câu đó, có báo', [c['hinh'] for c in b8['cau']] == [0, 1, 1] and
+          b8['loi'] == [] and any('đưa về Câu 2' in x for x in b8['ghi_chu']), (b8['cau'], b8['loi'], b8['ghi_chu']))
+
+    # máy không có Word: báo, không lỗi
+    from tai_lieu import xuat_pdf as _x                                  # noqa: F401
+    import tai_lieu.xuat_pdf  # noqa: F401
+    XP = sys.modules['tai_lieu.xuat_pdf']
+    con = XP._CON
+    XP._CON = "print('{\"ok\": false, \"loi\": \"khong_word\", \"so_trang\": null}')"
+    r = XP.xuat_pdf(bw['hs'], os.path.join(TMP, 'x.pdf'))
+    XP._CON = 'import time; time.sleep(30)'
+    r2 = XP.xuat_pdf(bw['hs'], os.path.join(TMP, 'x.pdf'), thoi_han=1)
+    XP._CON = con
+    check('không có Word → ok = False kèm hướng dẫn; Word treo → dừng theo thời hạn', not r['ok'] and 'Lưu thành PDF' in r['loi']
+          and not r2['ok'] and 'không trả lời' in r2['loi'], (r, r2))
+
+    # bản đóng gói + lệnh
+    ma, ra_ = chay('tl_tu_word.py', f0, '-o', os.path.join(xa, 'ra_word'), '--khong-pdf')
+    check('tl_tu_word.py bản đóng gói (không có app): SẠCH', ma == 0 and 'BỘ SOÁT: SẠCH' in ra_ and 'bản đóng gói' in ra_, ra_[-600:])
+    ma, ra_ = chay('tl_tu_word.py', f0, '--xem')
+    check('tl_tu_word.py --xem: in bảng câu, không ghi file', ma == 0 and '7 câu' in ra_, ra_[-600:])
+
+    # đề Word thật có MathType / Equation trong kho của app (máy nào không có kho thì bỏ qua)
+    KHO = os.path.join(APP, 'data', 'uploads', 'originals')
+    for dau, so_cau_, ct, hinh_ in (('01b4f1e1', 20, 14, 4), ('d61a2f63', 50, 8, 0), ('1ae4c2cf', 20, 65, 8), ('f40db942', 38, 137, 12),
+                                    ('18f95ec4', 22, 60, 4), ('13d5a8e5', 20, 29, 8)):
+        ds = glob.glob(os.path.join(KHO, dau + '*.docx'))
+        if not ds:
+            continue
+        r_ = dung_tu_word(ds[0], os.path.join(TMP, 'that_' + dau), pdf=False)
+        check(f'đề thật {dau}: {so_cau_} câu, {ct} công thức, {hinh_} hình, bộ soát sạch',
+              (r_['so_cau'], r_['cong_thuc'], r_['hinh'], r_['loi']) == (so_cau_, ct, hinh_, []),
+              (r_['so_cau'], r_['cong_thuc'], r_['hinh'], r_['loi']))
 finally:
     for n in pngs:
         try:

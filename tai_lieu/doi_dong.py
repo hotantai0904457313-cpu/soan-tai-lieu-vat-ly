@@ -19,12 +19,12 @@ from docx.oxml.ns import qn
 from . import mau
 from .tach import _chuan, chu_doan, kieu_cua, ten_kieu
 
-_W_P = qn('w:p')
+_W_P, _W_TBL = qn('w:p'), qn('w:tbl')
 _K = {k: _chuan(getattr(mau, k)) for k in ('K_CAU', 'K_DE', 'K_HINH', 'K_PHUONG_AN', 'K_Y', 'K_O_DAP_AN',
                                            'K_DONG_CHAM', 'K_LOI_GIAI', 'K_TIEU_MUC', 'K_MUC_LON')}
 _TRONG_DE = {_K['K_CAU'], _K['K_DE'], _K['K_HINH'], _K['K_PHUONG_AN'], _K['K_Y'], _K['K_O_DAP_AN']}
 _CUOI_DE = {_K['K_PHUONG_AN'], _K['K_Y'], _K['K_O_DAP_AN']}
-_NHAN = re.compile(r'^\s*((?:Câu|Ví dụ)\s+\d+)')
+_NHAN = re.compile(r'^\s*((?:Câu|Ví dụ|Bài)\s+\d+(?:\.\d+)?)')
 LOAI = ('mcq', 'tf', 'short', 'essay', 'vi_du')
 
 
@@ -32,7 +32,11 @@ def _cac_cau(body, tk) -> list:
     """Mỗi câu: đoạn cuối của ĐỀ (chỗ chèn dòng kẻ) + các đoạn dòng kẻ đang có."""
     ra, cau, phan = [], None, ''
     truoc = ''
-    for p in body.iterchildren(_W_P):
+    for p in body.iterchildren(_W_P, _W_TBL):
+        if p.tag == _W_TBL:                     # bảng số liệu giữ nguyên từ file Word có sẵn: thuộc đề đang mở
+            if cau is not None and cau['mo'] and truoc not in _CUOI_DE:
+                cau['cuoi'] = p
+            continue
         k = kieu_cua(p, tk)
         if k == _K['K_CAU']:
             m = _NHAN.match(chu_doan(p))

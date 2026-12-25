@@ -3,6 +3,12 @@
 > Lập 24/12/2026. Thầy đã duyệt kế hoạch cùng ngày. **Mỗi sản phẩm đưa ra phải dừng chờ Thầy duyệt và chốt rồi mới làm tiếp.**
 > Mỗi giai đoạn làm ở một phiên riêng (quy ước tiết kiệm token).
 >
+> **✅ CẢ 5 GIAI ĐOẠN ĐÃ XONG VÀ ĐÃ DUYỆT (25/12/2026).** Việc còn treo: chạy VPT thật trên bộ đề ôn, in giấy, thử skill trên claude.ai; tuỳ chọn thêm nút trong app cho GĐ 4 và GĐ 5.
+>
+> **✅ GĐ 5 (SKILL `tong-hop-de-on`: NHIỀU PDF → BỘ ĐỀ ÔN) — THẦY DUYỆT 25/12/2026** (theo báo cáo, giữ các lựa chọn đề nghị). Đã làm gì, đã kiểm / CHƯA kiểm, các điểm đã chốt: `docs/GD5-TONG-HOP-DE-ON.md`. Bộ đề thử `docs/mau-tai-lieu/mau-de-on/` chỉ có trên máy Thầy, không lên kho (đề của người khác, kho công khai).
+>
+> **✅ GĐ 4 (WORD CÓ SẴN, GIỮ NGUYÊN MATHTYPE) — THẦY DUYỆT 25/12/2026** (theo báo cáo, giữ cả 6 lựa chọn ở mục 14.5). Đưa đề Word có sẵn → Bản gốc + Bản HS + Bản GV + PDF Bản HS, không cần VPT. File mẫu ở `docs/mau-tai-lieu/mau-word-mathtype/` (chỉ có trên máy Thầy, không lên kho). Đã làm gì, đã kiểm / CHƯA kiểm: **mục 14**.
+>
 > **✅ GĐ 3 (BỘ SKILL) — THẦY DUYỆT 25/12/2026, theo cả 5 lựa chọn đề nghị ở mục 13.4** (duyệt theo báo cáo; các mục ở 13.3 vẫn CHƯA kiểm). Hai skill mới `tai-lieu-bai-tap` + `tai-lieu-bai-tap-cong-cu` nằm ở `vatly-app/skill/`, zip để tải lên ở `skill/_xuat/`. Thầy tự tải zip lên claude.ai; đã commit `f886e71` (chưa push). Đã làm gì, đã kiểm / CHƯA kiểm: **mục 13**. GĐ 4 và GĐ 5 chỉ bắt đầu khi Thầy giao, mỗi giai đoạn một phiên mới.
 >
 > **✅ GĐ 2 (APP) — THẦY DUYỆT 24/12/2026 (khuya)** (duyệt theo báo cáo; các mục ở 12.5 Thầy CHƯA tự thử — vẫn treo). Việc kế: GĐ 3 (skill), phiên mới; việc giao diện app chạy ở phiên riêng "giao-dien-app". Đã làm gì, cách dùng, đã kiểm / CHƯA kiểm: **mục 12**. Thầy trả lời 4 điểm treo đầu phiên: giữ kiểu `Câu 1 (NB).`; chỉ 4 mức nhận thức; **trắc nghiệm 0 dòng kẻ**; **số câu căn cứ tài liệu gốc** (giữ số đang có). Chưa commit. Việc kế chỉ bắt đầu khi Thầy duyệt GĐ 2: GĐ 3 (skill) — phiên mới.
@@ -340,3 +346,62 @@ Hệ quả trong bộ dàn trang: số câu lặp lại giữa các phần (đ�
 | 3 | Thầy chỉ đưa tên chủ đề | Claude hỏi số câu từng loại và tỉ lệ mức độ, trình dàn bài | Thầy cho một khung mặc định, Claude dựng luôn |
 | 4 | Máy có app | Dùng thẳng bộ máy của app, zip chỉ dùng ở nơi không có app | Luôn dùng bản trong zip |
 | 5 | Tên trường trong `lam-slide-va-tai-lieu` | Để nguyên: skill này ghi "THPT chuyên Hùng Vương", design system ghi "THPT Hà Huy Tập" | Sửa cho thống nhất. Tài liệu bài tập không in tên trường nên không bị ảnh hưởng |
+
+## 14. GĐ 4 (✅ THẦY DUYỆT 25/12/2026) — FILE WORD CÓ SẴN, GIỮ NGUYÊN MATHTYPE / EQUATION
+
+**Nói gọn:** đưa một đề Word có sẵn → ra Bản gốc, Bản HS, Bản GV theo mẫu của Thầy và PDF Bản HS. Công thức và hình chép nguyên khối, vẫn nhấp đúp sửa được bằng MathType, không qua LaTeX, không cần VPT. File của Thầy chỉ đọc.
+
+### 14.1 Đã làm
+
+| File | Việc |
+|---|---|
+| `tai_lieu/doc_word.py` | Đọc file Word thành từng dòng theo đúng thứ tự: đánh số tự động, chữ đậm / nghiêng / gạch chân, bảng phương án, bảng Đúng–Sai (kể cả gộp chung với bảng số liệu), khung chữ, trường |
+| `tai_lieu/kho_word.py` | Cất từng công thức / hình / bảng thành một ký tự đại diện; khi ghi thì chép lại cả khối XML kèm ảnh xem trước và đối tượng nhúng, mã quan hệ mới. "Dấu vân tay" từng khối để đối chiếu |
+| `tai_lieu/quet_word.py` | Nhận phần, câu, phương án, ý, lời giải, đáp án, mức độ, ví dụ, lý thuyết, câu ghép, phần đáp án cuối file, hình trôi (quy tắc W1–W8 ở đầu file). Luật nhận "Câu n", tên phần, ví dụ, câu ghép, đáp án trong lời giải gọi qua `_app.py`, không viết bản thứ hai |
+| `tai_lieu/tu_word.py` | `dung_tu_word()`: quét → dựng bằng chính `lap_khoi` + `dung_tai_lieu` với cây bút `ButWord` → tách bản → soát → PDF |
+| `tai_lieu/xuat_pdf.py` | Word thật chạy ẩn trong tiến trình con có thời hạn 180 s. Không có Word / pywin32: báo rồi bỏ qua, không lỗi |
+| `tai_lieu/soat.py` | Thêm `soat_giu_nguyen` S9–S11: từng công thức, từng hình của file nguồn đối chiếu với cả ba bản (đủ, đúng câu, đúng thứ tự), chữ không mất, ruột file Bản HS không còn công thức của lời giải |
+| `dung.py`, `noi_dung.py`, `tach.py`, `doi_dong.py` | Mở vài chỗ nối cho cây bút khác. Đường `$…$` của app và skill giữ nguyên kết quả |
+| `skill/…-cong-cu/scripts/tl_tu_word.py` + hai `SKILL.md` + `dong_goi_skill.py` | Lệnh cho skill: `--xem` (in bảng câu trước) rồi dựng; phần bổ sung `bo-sung.json`. Zip mới ở `skill/_xuat/` |
+| `test_tai_lieu.py` phần H | +48 ca: đề giả lập đủ kiểu, 5 ca cố tình phá để chắc bộ soát bắt được lỗi, 6 đề thật |
+
+### 14.2 Cách dùng
+
+```powershell
+& "$HOME\AppData\Local\Python\pythoncore-3.14-64\python.exe" -m tai_lieu tu-word "<đề>.docx" "<thư mục ra>"
+```
+
+Nhiều tuỳ chọn hơn (tiêu đề, khối, số dòng kẻ, thêm đáp án, mức độ Thầy duyệt) dùng `tl_tu_word.py`, hướng dẫn ở đầu file. Trong app chưa có nút cho đường này.
+
+### 14.3 Đã kiểm
+
+- **25 đề Word thật** (từ `uploads/originals` và Downloads của Thầy; làm trên bản sao): 0–820 công thức mỗi đề, tổng hơn 3.500. Bộ soát SẠCH cả 25.
+- **Hỏi Word thật** (chạy ẩn): đề `01b4f1e1` 14/14 và đề số 7 127/127 công thức vẫn là đối tượng `Equation.DSMT4`; Bản HS đề số 7 còn 67 (60 công thức của lời giải đã ra khỏi file). Dữ liệu MathType giống file nguồn từng byte.
+- Xem ảnh trang của 15 đề, mỗi đề 1–4 trang. Nhờ vậy sửa được: bảng Đúng–Sai gộp trong bảng số liệu, phương án tràn dòng, ô Đ/S tràn lề, hình neo ở câu bên cạnh (đề số 7 Câu 5, `34f9` Câu 18, `f40d` Câu 2, `13d5` Câu 9).
+- `test_tai_lieu.py` 194/194; `chay_kiem_tra.py` 24/24 đạt (463 s). Sau khi ghép GĐ 5: 196/196 và 25/25.
+- Kiểm lại độc lập ở phiên giao việc: dựng lại 6 đề thật, so băm từng đối tượng công thức với file nguồn ở cả ba bản: không mất, không dư. Hình thiếu duy nhất là ảnh phiếu tô đáp án, bỏ có chủ đích (điểm 5 mục 14.5). Bản đã đóng gói cũng chạy sạch ở thư mục không có app.
+- Mẫu để Thầy xem: `docs/mau-tai-lieu/mau-word-mathtype/` — ba đề: "Ôn tập Momen lực…" (MathType), "ÔN TẬP HK1… ĐỀ SỐ 7" (MathType, có lời giải), "KIỂM TRA THƯỜNG XUYÊN" (Equation, có bảng số liệu).
+
+### 14.4 CHƯA kiểm
+
+1. Chưa in giấy; chưa tự tay nhấp đúp mở một công thức bằng MathType trong file mới.
+2. Chưa thử skill trên claude.ai (đã tải lên hay chưa: xem `CLAUDE.md` mục 16).
+3. Hình chỉ được gắn câu theo vị trí và chữ của đề ("như hình vẽ", "đồ thị bên"). Đề đặt hình lạ vẫn có thể lệch: câu nào nhắc hình mà không có hình thì script báo `!`, nhưng hình gắn dư vào một câu không nhắc hình thì không báo.
+4. File `.doc` cũ: script từ chối, nhờ Thầy lưu thành `.docx`.
+
+### 14.5 Điểm tôi tự chọn — Thầy duyệt giữ cột "Đang làm" (25/12/2026)
+
+| # | Điểm | Đang làm | Cách khác |
+|---|---|---|---|
+| 1 | Hình trôi bên phải của đề gốc | Đưa xuống dưới đề, căn giữa, giữ đúng cỡ | Giữ nổi bên phải: đỡ tốn chỗ nhưng dễ chạy lệch khi Thầy sửa file |
+| 2 | Nhãn nguồn ở đầu câu, vd `(ID: 434940)`, `[0:123]` | Giữ như file gốc; `--bo-nhan` để bỏ | Luôn bỏ |
+| 3 | Mức độ in sẵn trong file, vd `Câu 5 (TH)` | Không in, vì mức độ phải do Thầy duyệt; `--muc-do-goc` khi Thầy xác nhận | Coi mức in sẵn là đã duyệt |
+| 4 | Lời giải ở cuối file không khớp câu nào | In riêng ở cuối Bản GV, có báo | Bỏ, chỉ báo |
+| 5 | Phiếu tô đáp án, khung "Sở GD… Họ tên…" của đề gốc | Bỏ, có liệt kê | Giữ |
+| 6 | Dùng ở đâu | Skill và lệnh; app chưa có nút | Thêm nút "Dựng từ Word có sẵn" trong app (phiên riêng) |
+
+### 14.6 Thấy trong lúc làm, không sửa (ngoài phạm vi)
+
+- Đường `$…$` hiện có: ý a)–d) dài vừa kín một dòng thì ô □ Đ □ S bị đẩy ra ngoài lề phải. Đường Word có sẵn đã chừa chỗ; đường cũ chưa đổi vì đó là mẫu Thầy đã duyệt.
+- `prepare_word_math` (đường `$…$`): `$\Delta t = 1,5$ s $= 1,5T$` ra thừa một cặp `$$` ở cuối; `$2A\left(…\right)$` thành 2 ampe. Đã tái hiện lại, CHƯA sửa.
+- Phần chung của GĐ 5 đã ghép, lỗi hình đứng của `tl_dung.py` đã sửa: `docs/GD5-TONG-HOP-DE-ON.md` mục 6.

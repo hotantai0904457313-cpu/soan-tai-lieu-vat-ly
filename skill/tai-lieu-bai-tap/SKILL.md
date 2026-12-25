@@ -1,17 +1,17 @@
 ---
 name: "tai-lieu-bai-tap"
-description: "Soạn tài liệu bài tập / đề cương / phiếu bài tập Vật lí kiểu trung tâm theo mẫu 'Lớp lý Thầy Tài' (đầu trang theo khối, logo in chìm, dòng kẻ cho học sinh theo từng câu, mức độ NB–TH–VD–VDC trên từng câu), ra 3 file Word: bản gốc để chạy VPT, Bản HS, Bản GV. Dùng khi Thầy nói 'soạn tài liệu / đề cương / phiếu bài tập chương X', 'dựng lại đề này theo mẫu tài liệu', 'tách bản học sinh – giáo viên', 'đổi số dòng kẻ'. Đề đưa lên Azota thì dùng de-azota; slide, đề kiểm tra có tên trường, báo cáo thì dùng lam-slide-va-tai-lieu."
+description: "Soạn tài liệu bài tập / đề cương / phiếu bài tập Vật lí kiểu trung tâm theo mẫu 'Lớp lý Thầy Tài' (đầu trang theo khối, logo in chìm, dòng kẻ cho học sinh theo từng câu, mức độ NB–TH–VD–VDC trên từng câu), ra 3 file Word: bản gốc, Bản HS, Bản GV. Nhận cả file Word có sẵn: giữ nguyên công thức MathType / Equation và hình, không cần VPT. Dùng khi Thầy nói 'soạn tài liệu / đề cương / phiếu bài tập chương X', 'dựng lại đề này theo mẫu tài liệu', 'tách bản học sinh – giáo viên', 'đổi số dòng kẻ'. Đề đưa lên Azota thì dùng de-azota; slide, đề kiểm tra có tên trường, báo cáo thì dùng lam-slide-va-tai-lieu."
 ---
 
 # Tài liệu bài tập – đề cương kiểu trung tâm
 
-Claude lo **nội dung**: chọn câu, viết lời giải, đề xuất mức độ. **Bộ máy dàn trang** lo trình bày. Claude ghi nội dung vào `tai-lieu.json`, script dựng Word. Không tự dựng Word bằng cách khác và không chỉnh lề, màu, phông trong file ra: mẫu đã được Thầy duyệt và nằm trong bộ máy.
+Claude lo **nội dung**: chọn câu, viết lời giải, đề xuất mức độ. **Bộ máy dàn trang** lo trình bày. Claude ghi nội dung vào `tai-lieu.json`, script dựng Word. Thầy đưa **file Word có sẵn** thì không qua JSON: đi "Đường Word có sẵn" ở dưới. Không tự dựng Word bằng cách khác và không chỉnh lề, màu, phông trong file ra: mẫu đã được Thầy duyệt và nằm trong bộ máy.
 
 ## Sản phẩm
 
 | File | Dùng để |
 |---|---|
-| `… - Bản gốc.docx` | Có cả lời giải lẫn dòng kẻ. Thầy chạy VPT / AIOMT **một lần** trên file này |
+| `… - Bản gốc.docx` | Có cả lời giải lẫn dòng kẻ. Thầy chạy VPT / AIOMT **một lần** trên file này (đường Word có sẵn: không cần) |
 | `… - Bản HS.docx` | Không lời giải, không đáp án; có dòng kẻ |
 | `… - Bản GV.docx` | Có lời giải, đáp án được tô, bảng đáp án cuối; không dòng kẻ |
 
@@ -40,7 +40,8 @@ PY="$HOME/AppData/Local/Python/pythoncore-3.14-64/python.exe"; [ -x "$PY" ] || P
 | Chủ đề, chương | Soạn mới, sang bước 2. Chuyên môn theo `physics-edu-vn`. Nguồn nằm trong NotebookLM thì lấy câu bằng `soan-de-tu-notebooklm` rồi quay lại bước 3 |
 | Đề đã nhập trong app | Lấy JSON tài liệu (`GET http://localhost:5000/api/documents/<id>`), lưu ra file rồi chạy thẳng bước 5: `tl_dung.py` nhận được định dạng của app |
 | PDF, ảnh | Ít trang: đọc **ảnh từng trang**, chép vào JSON (lớp chữ PDF hay mất số mũ, phân số). Nhiều trang và có app: nhắc Thầy dùng Nhập đề trong app, vì app có sẵn quy tắc cắt hình và nhận câu ghép |
-| Word có MathType / Equation | **Chưa làm được** mà giữ nguyên công thức (giai đoạn 4 của kế hoạch). Nói rõ với Thầy, không lẳng lặng gõ lại công thức |
+| Từ hai PDF đề trở lên, cần một bộ đề ôn không trùng câu | Chuyển sang skill `tong-hop-de-on` |
+| File `.docx` có sẵn (MathType, Equation hoặc gõ thường) | **Đường Word có sẵn** ở dưới. Không gõ lại đề vào JSON. File `.doc`: nhờ Thầy mở bằng Word, lưu thành `.docx` |
 | Bản gốc đã chạy VPT | Sang thẳng bước 6 |
 
 ### 2. Dàn bài (soạn mới) → DỪNG
@@ -87,6 +88,44 @@ Kết luận `[kieu]` hoặc `[dau_trang]` là tách đủ. `[thieu]`: báo Th�
 ### 7. Giao
 
 Đưa 3 file, rồi tóm tắt ngắn: số câu từng loại, số ý từng mức, đáp án nhanh, điểm Thầy cần xem. Nhắc Thầy: chạy VPT trên **Bản gốc**, lưu, rồi tách lại (nút ✂ Tách bản trong app, hoặc gửi file cho Claude). Bản HS và Bản GV dựng lúc đầu còn công thức dạng `$…$`, chỉ để xem trước, chưa in.
+
+## Đường Word có sẵn (giữ nguyên MathType / Equation và hình)
+
+Script đọc file, nhận từng câu rồi dựng theo mẫu. Công thức và hình được chép nguyên khối: vẫn nhấp đúp sửa được bằng MathType, không qua LaTeX, **không cần VPT**. File của Thầy chỉ đọc. Kết quả tách bản và đổi số dòng kẻ được bằng `tl_tach_ban.py` như bước 6.
+
+**a. Xem trước**
+
+```bash
+"$PY" "$CC/tl_tu_word.py" "<đề>.docx" --xem
+```
+
+In bảng câu (cột `stt` dùng cho các lệnh sau), đáp án đọc được, mức độ in sẵn, những dòng đã bỏ kèm lí do, và các dòng `!` cần xem. Đối chiếu số câu với file gốc. Script không đoán đáp án: chỗ không thấy thì để `—`.
+
+**b. Hỏi Thầy → DỪNG**, gom vào một lần, chỉ hỏi điều cần:
+
+- Câu nào còn thiếu đáp án hoặc lời giải: Thầy đưa, hay để Claude giải rồi trình? Claude giải thì kiểm đáp số bằng Python như bước 3.
+- Mức độ: trình bảng đề xuất để Thầy duyệt. File ghi sẵn `(NB)`, `(TH)` thì hỏi Thầy có dùng luôn không; Thầy đồng ý mới thêm `--muc-do-goc`.
+- Các dòng `!` còn vướng (hình thiếu trong file gốc, lời giải không khớp câu nào).
+
+**c. Phần bổ sung** ghi vào `bo-sung.json`, chỉ gồm những câu cần thêm. `"muc_do_da_duyet": true` chỉ đặt khi Thầy đã duyệt.
+
+```json
+{"muc_do_da_duyet": true,
+ "cau": [{"stt": 5, "dap_an": "B", "muc_do": "TH"},
+         {"stt": 13, "dap_an": "ĐSĐS", "muc_do": {"a": "NB", "b": "TH", "c": "TH", "d": "VD"}, "so_dong": 4}]}
+```
+
+Lời giải thêm bằng `"loi_giai"` có công thức `$…$` thì riêng các công thức đó vẫn phải chạy VPT trên Bản gốc rồi tách lại; script nhắc khi gặp.
+
+**d. Dựng**
+
+```bash
+"$PY" "$CC/tl_tu_word.py" "<đề>.docx" -o "<thư mục giao>" --tieu-de "Chủ đề 2. …" --khoi 11 --bo-sung bo-sung.json
+```
+
+Ra Bản gốc, Bản HS, Bản GV và PDF Bản HS (xuất bằng Word trên máy; không có Word thì báo rồi bỏ qua bước này). Phải thấy `BỘ SOÁT: SẠCH`: từng công thức và từng hình của file gốc đã được đối chiếu với cả ba bản, đúng câu, đúng thứ tự; chữ không mất; Bản HS không còn lời giải. Có chỗ sai thì báo Thầy đúng câu đó, không sửa tay file Word. Xem ảnh từng trang của PDF trước khi giao.
+
+Tuỳ chọn khác: `--so-dong essay=6` · `--dong 12=8` · `--danh-so theo_phan|lien_tuc|giu` · `--bo-nhan` (bỏ nhãn nguồn kiểu `(ID: 434940)`) · `--khong-pdf` · `--chi-tiet`.
 
 ## Định dạng `tai-lieu.json`
 

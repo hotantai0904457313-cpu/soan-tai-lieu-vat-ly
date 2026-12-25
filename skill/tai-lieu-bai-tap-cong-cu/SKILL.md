@@ -1,6 +1,6 @@
 ---
 name: "tai-lieu-bai-tap-cong-cu"
-description: "Kho script Python (dựng Word từ JSON, tách Bản HS / Bản GV, đổi số dòng kẻ, soát) của skill tai-lieu-bai-tap; dùng khi tai-lieu-bai-tap cần script, hoặc khi Thầy chỉ muốn tách bản, đổi số dòng kẻ hay soát nhanh một tài liệu bài tập đã có."
+description: "Kho script Python (dựng Word từ JSON, dựng lại file Word có sẵn giữ nguyên MathType, tách Bản HS / Bản GV, đổi số dòng kẻ, soát) của skill tai-lieu-bai-tap; dùng khi tai-lieu-bai-tap cần script, hoặc khi Thầy chỉ muốn tách bản, đổi số dòng kẻ hay soát nhanh một tài liệu bài tập đã có."
 ---
 
 # Công cụ của skill tài liệu bài tập
@@ -10,14 +10,15 @@ Quy trình soạn và định dạng JSON nằm ở skill `tai-lieu-bai-tap`. �
 | Script | Việc |
 |---|---|
 | `scripts/tl_dung.py` | `tai-lieu.json` → Bản gốc + Bản HS + Bản GV, tự soát. `--kiem`: chỉ kiểm JSON |
+| `scripts/tl_tu_word.py` | File Word có sẵn (MathType / Equation) → Bản gốc + Bản HS + Bản GV + PDF Bản HS, giữ nguyên công thức và hình, tự soát với file nguồn. `--xem`: chỉ đọc, in bảng câu |
 | `scripts/tl_tach_ban.py` | Bản gốc (trước hoặc sau VPT) → Bản HS + Bản GV. `--kiem` soi file · `--ds` liệt kê câu · `--dong 12=8,essay=6` đổi số dòng kẻ |
-| `scripts/tl_soat.py` | Soát lại bộ ba đã có. File đã qua VPT thì thêm `--sau-vpt` |
+| `scripts/tl_soat.py` | Soát lại bộ ba đã có. File đã qua VPT, hoặc dựng từ Word có sẵn, thì thêm `--sau-vpt` |
 | `scripts/tl_nap.py` | Tìm và nạp bộ máy; các script trên tự gọi |
 
 ## Bộ máy lấy ở đâu
 
 - **Máy Thầy có app:** dùng thẳng `vatly-app` (bản đang chạy trong app). Chạy bằng Python 3.14 của app: `~/AppData/Local/Python/pythoncore-3.14-64/python.exe`.
-- **Nơi không có app (claude.ai):** dùng thư mục `goi/` cạnh `scripts/`, là bản chép nguyên từng byte của app. Cần `python-docx`, `lxml`, `pillow`; tài liệu có bảng số liệu cần thêm `matplotlib`.
+- **Nơi không có app (claude.ai):** dùng thư mục `goi/` cạnh `scripts/`, là bản chép nguyên từng byte của app. Cần `python-docx`, `lxml`, `pillow`; tài liệu có bảng số liệu cần thêm `matplotlib`. Xuất PDF chỉ làm được trên Windows có Microsoft Word và `pywin32`; nơi khác script báo rồi bỏ qua.
 
 Dòng đầu báo cáo ghi rõ đang dùng bản nào. Ép một bản: `--bo-may app` hoặc `--bo-may goi`.
 

@@ -10,6 +10,11 @@ S5  Thứ tự và số câu của 3 bản giống hệt nhau; số hình ở c�
 S6  Công thức: dấu $ đủ cặp; cổng chất lượng công thức của app (page_gate) sạch.
 S7  Lề: trái / phải 1 cm, trên / dưới 0,5 cm, khổ A4.
 S8  Mức độ in trên câu giống nhau ở Bản HS và Bản GV.
+Riêng đường Word có sẵn (soat_giu_nguyen — so với FILE NGUỒN bằng "dấu vân tay" từng công thức, từng hình):
+S9  Mọi công thức và hình của file nguồn đều có chỗ: đã vào một câu / tiêu đề / lời dẫn, hoặc nằm trong danh sách bỏ có lí do.
+S10 Bản gốc, Bản HS, Bản GV có đúng những công thức và hình phải có, đúng câu, đúng thứ tự; Bản HS không có cái nào của
+    lời giải (kể cả trong ruột gói file).
+S11 Không mất chữ: mọi từ của file nguồn đều có trong bản gốc hoặc trong danh sách bỏ.
 """
 import re
 import unicodedata
@@ -21,7 +26,7 @@ from . import mau
 from .tach import ten_kieu, kieu_cua, loai_doan, chu_doan, _chuan
 
 _HINH = qn('w:drawing')
-_NHAN = re.compile(r'^(Câu|Ví dụ)\s+(\d+)((?:\s*\((?:NB|TH|VD|VDC)\))?)')
+_NHAN = re.compile(r'^(Câu|Ví dụ|Bài)\s+(\d+(?:\.\d+)?)((?:\s*\((?:NB|TH|VD|VDC)\))?)')
 _MUC_Y = re.compile(r'^([a-d])\)\s*\((NB|TH|VD|VDC)\)')
 _DAP_AN_LO = re.compile(r'Đáp án:\s*(?:[A-D]\s*\.|[a-d]\)\s*(?:Đúng|Sai|Đ|S)(?![\wÀ-ỹ])|[-−]?\d)')
 
@@ -78,7 +83,9 @@ def soat_bo_ba(goc: str, hs: str, gv: str, chi_tiet: list = None, cong_thuc: boo
         loi.append(f'S1: Bản HS còn {n} đoạn chỉ dành cho giáo viên')
     chu_hs = '\n'.join(x['chu'] for x in H['doan'])
     lg = [x['chu'].strip() for x in G['doan'] if x['loai'] == 'gv' and len(x['chu'].strip()) >= 15]
-    lo = [t for t in lg if t in chu_hs]
+    # lời giải nhắc lại nguyên văn một dòng của đề ("a) …", tên công thức) không phải là lộ
+    chung = '\n'.join(x['chu'] for x in G['doan'] if x['loai'] is None)
+    lo = [t for t in lg if t in chu_hs and t not in chung]
     if lo:
         loi.append(f'S1: Bản HS còn chữ của {len(lo)} đoạn lời giải, vd: {lo[0][:60]!r}')
     for x in H['doan']:
@@ -146,4 +153,141 @@ def soat_bo_ba(goc: str, hs: str, gv: str, chi_tiet: list = None, cong_thuc: boo
                 loi.append(f'S6: cổng chất lượng công thức báo {len(pr)} chỗ, vd [{w}] {why}: {snip[:70]}')
         except Exception as e:                      # không có app (chạy trong skill) → bỏ qua
             loi.append(f'S6: không chạy được cổng chất lượng công thức ({e!r})')
+    return loi
+
+
+# ── đường Word có sẵn: so với file nguồn ─────────────────────────────────────
+
+_TU = re.compile(r'[^\W\d_]+|\d+', re.U)
+# Chữ nhãn do bộ dàn trang tự ghi lại hoặc thay cách ghi ("Câu 5:" → "Câu 5.", "Lời giải:" → "Lời giải.")
+_TU_NHAN = {'câu', 'hỏi', 'bài', 'tập', 'toán', 'ví', 'dụ', 'vd', 'lời', 'giải', 'hướng', 'dẫn', 'hd', 'hdg', 'chi', 'tiết', 'tham',
+            'khảo', 'gợi', 'ý', 'đáp', 'án', 'số', 'chọn', 'phần', 'nb', 'th', 'vdc', 'a', 'b', 'c', 'd', 'đ', 's', 'đúng', 'sai', 'phát',
+            'biểu', 'nội', 'dung', 'x', 'nhận', 'biết', 'thông', 'hiểu', 'vận', 'dụng', 'cao', 'dạng', 'i', 'ii', 'iii', 'iv', 'v'}
+
+
+def _tu(s: str) -> list:
+    return [w.lower() for w in _TU.findall(unicodedata.normalize('NFC', s or ''))]
+
+
+def _chu_tach(p) -> str:
+    """Chữ của một đoạn, công thức / hình / tab là chỗ ngắt từ (chữ hai bên một công thức không dính nhau)."""
+    ra = []
+    for e in p.iter():
+        if e.tag == qn('w:t'):
+            ra.append(e.text or '')
+        elif e.tag in (qn('w:tab'), qn('w:br'), qn('w:object'), qn('w:drawing'), qn('w:pict')) or \
+                (isinstance(e.tag, str) and e.tag.endswith('}oMath')):
+            ra.append(' ')
+    return ''.join(ra)
+
+
+def _van_file(duong: str) -> tuple:
+    """[(dấu)] mọi công thức + hình trong thân bài theo thứ tự, và các dấu của mọi phần liên kết trong gói."""
+    from .kho_word import dau_van, _bam
+    d = DocxDoc(duong)
+    goi = set()
+    for r in d.part.rels.values():
+        if not r.is_external and 'image' in r.reltype or 'oleObject' in r.reltype or 'package' in r.reltype:
+            goi.add(_bam(r.target_part.blob))
+    return [v for _l, v in dau_van(d.element.body, d.part)], goi, d
+
+
+def _mong_doi(kq, danh_so=None) -> tuple:
+    """(chuỗi [(chỗ, dấu, chỉ GV?)] theo đúng thứ tự in, tập ký tự khối đã dùng)."""
+    from .kho_word import KHOI_RE
+    from .noi_dung import lap_khoi
+    ra, dung = [], []
+
+    def them(cho, s, gv=False):
+        for ma in KHOI_RE.findall(s or ''):
+            dung.append(ma)
+            for _l, v in kq.kho[ma].van:
+                ra.append((cho, v, gv))
+    for kb in lap_khoi(kq.doc, danh_so=danh_so)['khoi']:
+        if kb['loai'] == 'tieu_muc':
+            them(f'tiêu đề "{kq.kho.doc(kb["ten"])[:40]}"', (kb['dau'] or '') + (kb['ten'] or ''))
+        elif kb['loai'] in ('phuong_phap', 'van_ban'):
+            them(f'đoạn chữ "{kq.kho.doc(kb["text"])[:40]}"', kb['text'])
+        elif kb['loai'] == 'cau':
+            c = kb['cau']
+            ten = f'{c.phan}, {c.nhan}' if c.phan else c.nhan
+            them(f'{ten} (dữ liệu chung)', c.du_lieu_chung)
+            them(ten, c.de)
+            for i, (t, _h) in enumerate(c.muc):
+                them(f'{ten} ({"phương án " + "ABCD"[i] if c.kind == "mcq" else "ý " + "abcd"[i] + ")"})', t)
+            them(f'{ten} (lời giải)', c.loi_giai, True)
+    them('phần đáp án chưa ghép được', '\n'.join(kq.lg_roi), True)
+    return ra, dung
+
+
+def _lech(ten: str, mong: list, co: list) -> list:
+    """So hai dãy dấu; khác nhau thì chỉ rõ từng chỗ."""
+    from collections import Counter
+    from difflib import SequenceMatcher
+    if [v for _c, v in mong] == co:
+        return []
+    loi = []
+    cm, cc = Counter(v for _c, v in mong), Counter(co)
+    if cm == cc:
+        for op, i1, i2, _j1, _j2 in SequenceMatcher(None, [v for _c, v in mong], co, autojunk=False).get_opcodes():
+            if op != 'equal' and i1 < i2:
+                loi.append(f'S10: {ten} — công thức / hình đủ số nhưng sai chỗ ở {mong[i1][0]}')
+        return loi[:6] or [f'S10: {ten} — công thức / hình sai thứ tự']
+    thieu = cm - cc
+    cho = {}
+    for c, v in mong:
+        if thieu.get(v):
+            thieu[v] -= 1
+            cho[c] = cho.get(c, 0) + 1
+    loi += [f'S10: {ten} THIẾU {n} công thức / hình ở {c}' for c, n in list(cho.items())[:12]]
+    thua = sum((cc - cm).values())
+    if thua:
+        loi.append(f'S10: {ten} THỪA {thua} công thức / hình so với nội dung đã nhận')
+    return loi
+
+
+def soat_giu_nguyen(kq, d_nguon, goc: str, hs: str, gv: str, danh_so=None) -> list:
+    """S9–S11: so FILE NGUỒN với ba bản. kq = quet_word.KetQua. → danh sách chuỗi vi phạm (rỗng = giữ đủ)."""
+    from collections import Counter
+    from .kho_word import dau_van
+    loi = []
+    kho = kq.kho
+    nguon = Counter(v for _l, v in dau_van(d_nguon.element.body, d_nguon.part))
+    trong = Counter(v for k in kho.khoi.values() if not k.loai_bo for _l, v in k.van)
+    bo = Counter(v for _l, v, _r in kho.bo)
+    mat = nguon - trong - bo
+    if mat:
+        loi.append(f'S9: {sum(mat.values())} công thức / hình của file nguồn không đọc được vào đâu')
+    mong, dung = _mong_doi(kq, danh_so)
+    dem = Counter(dung)
+    for ma, k in kho.khoi.items():
+        if k.loai_bo or not k.van:
+            continue
+        if dem[ma] != 1:
+            noi = ''
+            for t in kq.dong_nguon:
+                if ma in t:
+                    noi = kho.doc(t)[:60]
+                    break
+            loi.append(f'S9: {"mất" if dem[ma] == 0 else "lặp"} {"công thức" if k.loai == "cong_thuc" else "hình / bảng"} ở dòng nguồn "{noi}"')
+    loi = loi[:12]
+
+    vg, _gg, dg = _van_file(goc)
+    vh, gh, _dh = _van_file(hs)
+    vv, _gv, _dv = _van_file(gv)
+    loi += _lech('bản gốc', [(c, v) for c, v, _x in mong], vg)
+    loi += _lech('Bản HS', [(c, v) for c, v, x in mong if not x], vh)
+    loi += _lech('Bản GV', [(c, v) for c, v, _x in mong], vv)
+    rieng = {m for c, v, x in mong if x for m in re.findall(r'[0-9a-f]{16}', v)} - \
+        {m for c, v, x in mong if not x for m in re.findall(r'[0-9a-f]{16}', v)}
+    if rieng & gh:
+        loi.append(f'S10: ruột file Bản HS còn {len(rieng & gh)} công thức / hình của lời giải')
+
+    # S11
+    co = Counter(w for p in dg.element.body.iter(qn('w:p')) for w in _tu(_chu_tach(p)))
+    can = Counter(w for t in kq.dong_nguon for w in _tu(kho.doc_chu(t)))
+    bo_chu = Counter(w for _r, c in kq.bo for w in _tu(c))
+    thieu = Counter({w: n for w, n in (can - co - bo_chu).items() if w not in _TU_NHAN and not w.isdigit()})
+    if thieu:
+        loi.append(f'S11: bản gốc thiếu {sum(thieu.values())} chữ so với file nguồn, vd: ' + ', '.join(w for w, _n in thieu.most_common(12)))
     return loi

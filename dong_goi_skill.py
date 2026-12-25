@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """ĐÓNG GÓI bộ skill tài liệu bài tập: chép bộ máy của app vào skill công cụ rồi nén zip.
 
-    python dong_goi_skill.py                 → skill/_xuat/tai-lieu-bai-tap.zip, tai-lieu-bai-tap-cong-cu.zip
+    python dong_goi_skill.py                 → skill/_xuat/: mỗi skill trong SKILL một file zip
     python dong_goi_skill.py --ra <thư mục>
     python dong_goi_skill.py --cap-nhat      thêm zip cập nhật design-system-thay-tai, lam-slide-va-tai-lieu
                                              (vá trên BẢN SAO của skill đang cài; không đụng bản đang cài)
@@ -22,12 +22,12 @@ from datetime import date
 
 APP = os.path.dirname(os.path.abspath(__file__))
 NGUON = os.path.join(APP, 'skill')
-SKILL = ('tai-lieu-bai-tap', 'tai-lieu-bai-tap-cong-cu')
+SKILL = ('tai-lieu-bai-tap', 'tai-lieu-bai-tap-cong-cu', 'tong-hop-de-on')
 CONG_CU = 'tai-lieu-bai-tap-cong-cu'
 # Phần của app mà gói tai_lieu chạm tới (đo bằng danh sách mô-đun nạp khi dựng bộ ba). Thiếu một file là
 # phần F của test_tai_lieu.py đỏ ngay.
 CORE = ['config.py', 'core/__init__.py'] + [f'core/{m}.py' for m in (
-    'ai_solver', 'azota_export', 'chu_viet', 'chuong_trinh', 'document_model', 'exporter', 'importer',
+    'ai_solver', 'azota_export', 'chu_viet', 'chuong_trinh', 'document_model', 'docx_walk', 'exporter', 'importer',
     'latex_normalize', 'model_chain', 'muc_do', 'page_gate', 'question_kind', 'shared_stem')]
 
 

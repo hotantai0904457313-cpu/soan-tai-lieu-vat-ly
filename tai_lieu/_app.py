@@ -83,3 +83,76 @@ def doc_problems(paras):
     """Cổng chất lượng công thức của app (core/page_gate.py) — dùng trong bộ soát."""
     from core.page_gate import doc_problems as f
     return f(paras)
+
+
+# ── đường Word có sẵn (GĐ 4): dùng lại luật đọc Word và luật nhận dạng của bộ nhập đề ──────────────────
+
+def iter_block_items_tc(phan_tu):
+    """('p' | 'tbl', phần tử XML) theo đúng thứ tự trong thân bài hoặc một ô bảng (chui vào content control)."""
+    from core.docx_walk import iter_block_items
+    for kieu, x in iter_block_items(phan_tu):
+        yield kieu, (x._p if kieu == 'p' else x._tbl)
+
+
+def classify_table(cells, n_rows, n_cols):
+    from core.docx_walk import classify_table as f
+    return f(cells, n_rows, n_cols)
+
+
+def la_bang_dap_an(rows) -> bool:
+    from core.importer import _is_answer_key_rows as f
+    return f(rows)
+
+
+def match_question(line):
+    from core.importer import match_question as f
+    return f(line)
+
+
+def detect_section_type(text):
+    from core.importer import detect_section_type as f
+    return f(text)
+
+
+def la_vi_du(text):
+    """(là ví dụ?, số | None, phần còn lại) — core/question_kind.py."""
+    from core.question_kind import detect as f
+    return f(text)
+
+
+def la_phan_vi_du(label) -> bool:
+    from core.question_kind import is_example_section as f
+    return f(label)
+
+
+def cau_dan_chung(text):
+    """Câu dẫn của câu ghép → (match, [số câu], còn dở?) | None — core/shared_stem.py."""
+    from core.shared_stem import find_intro as f
+    return f(text)
+
+
+def noi_cau_ghep(doc):
+    from core.shared_stem import link_shared_stems as f
+    return f(doc)
+
+
+def nhac_hinh(text) -> bool:
+    """Đề có nhắc tới hình / đồ thị / bảng / sơ đồ… của chính nó."""
+    from core.shared_stem import _OWN_PIC_RE
+    return bool(_OWN_PIC_RE.search(text or ''))
+
+
+def ai_mcq(s):
+    from core.azota_export import ai_mcq as f
+    return f(s)
+
+
+def ai_short(s):
+    from core.azota_export import ai_short as f
+    return f(s)
+
+
+def tai_lieu_moi():
+    """(Document, Section, Question) — mô hình tài liệu của app."""
+    from core.document_model import Document, Section, Question
+    return Document, Section, Question

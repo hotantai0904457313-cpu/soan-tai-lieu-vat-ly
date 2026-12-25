@@ -228,6 +228,9 @@ def tach_mot(duong_goc: str, duong_ra: str, ban: str, to_dap_an: bool = True) ->
     dem = _xoa_doan(d.element.body, 'gv' if ban == 'hs' else 'hs', tk)
     to = _to_dap_an(d, tk) if ban == 'gv' and to_dap_an else {}
     giu_lien(d.element.body, tk)
+    if 'nguon=word' in (d.core_properties.keywords or ''):
+        from .kho_word import don_quan_he       # công thức + hình của phần đã xoá không được nằm lại trong gói file
+        don_quan_he(d)
     try:
         kw = d.core_properties.keywords or ''
         d.core_properties.keywords = (re.sub(r'\s*ban=\w+', '', kw) + f' ban={ban}').strip()

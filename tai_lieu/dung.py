@@ -56,6 +56,18 @@ class _But:
         self.d, self.tmp = d, tmp
         self.hinh_can = self.hinh_co = 0
         self.vd = False                     # đang ở trong khung ví dụ (thanh vàng bên trái)
+        self.khung_hinh = None              # (rộng, cao) cm tối đa của hình nằm trong dòng (đường Word có sẵn)
+
+    # ── hai chỗ đường Word có sẵn (tu_word.py) thay bằng cách của nó ─────────
+    def chuan(self, text) -> str:
+        """Chuẩn hoá chữ trước khi ghi: công thức LaTeX $…$ đi qua luật chung của app."""
+        return _app.prepare_word_math(_app.clean_ctrl(text or ''))
+
+    def rong(self, text) -> float:
+        return _rong_mm(text)
+
+    def truoc_bang_dap_an(self):
+        """Chỗ ghi thêm khối chỉ-Bản-GV ở cuối tài liệu."""
 
     # ── đoạn + chữ ───────────────────────────────────────────────────────────
     def doan(self, kieu, dau_khung: bool = False):
@@ -99,7 +111,7 @@ class _But:
     def van_ban(self, text, kieu, lead=None, kieu_bang=None, dau_khung=False):
         """Chữ nhiều dòng → các đoạn kiểu `kieu`. Dòng đầu ghi tiếp vào `lead` nếu có. Bảng Markdown →
         ảnh (đoạn kiểu `kieu_bang`, mặc định TL-Hinh). Trả danh sách đoạn đã viết."""
-        text = _app.prepare_word_math(_app.clean_ctrl(text or ''))
+        text = self.chuan(text)
         ra = []
         for loai, nd in _app.split_md_tables(text):
             if loai == 'table':
@@ -171,7 +183,7 @@ class _But:
     # ── phần đầu tài liệu ────────────────────────────────────────────────────
     def tieu_de(self, tieu_de):
         p = self.doan(mau.K_TIEU_DE)
-        self.chu_thuong(p, _app.prepare_word_math(_app.clean_ctrl(tieu_de)))
+        self.chu_thuong(p, self.chuan(tieu_de))
         p = self.doan(mau.K_HO_TEN)
         p.add_run('Họ và tên:')
         chu(p.add_run('\t'), mau_chu=mau.MUTED)
@@ -190,7 +202,7 @@ class _But:
         if dau:
             chu(p.add_run(dau + (' ' if ten else '')), mau_chu=mau.AZT)
         if ten:
-            self.chu_thuong(p, _app.prepare_word_math(_app.clean_ctrl(ten)))
+            self.chu_thuong(p, self.chuan(ten))
 
     def phuong_phap(self, text):
         p = self.doan(mau.K_PHUONG_PHAP)
@@ -199,7 +211,7 @@ class _But:
 
     def ly_thuyet(self, text):
         """Mỗi dòng một đoạn; "1. Tên mục:" in đậm xanh, các công thức đứng ngay sau tên mục có nền nhạt."""
-        text = _app.prepare_word_math(_app.clean_ctrl(text or ''))
+        text = self.chuan(text)
         for loai, nd in _app.split_md_tables(text):
             if loai == 'table':
                 self.van_ban('\n'.join('| ' + ' | '.join(r) + ' |' for r in nd), mau.K_VAN_BAN)
@@ -230,14 +242,15 @@ class _But:
     # ── một câu ──────────────────────────────────────────────────────────────
     def phuong_an(self, c, nhan_list):
         """Phương án xếp 4 / 2 / 1 mỗi dòng bằng tab, theo bề rộng thật của phương án dài nhất."""
-        texts = [_app.prepare_word_math(_app.clean_ctrl(t)).replace('\n', ' ') for t, _ in c.muc]
+        texts = [self.chuan(t).replace('\n', ' ') for t, _ in c.muc]
         thut = mau.THUT_PA_PT / 72 * 25.4 + (thut_thanh() / 72 * 25.4 if self.vd else 0)
         rong = mau.RONG_CHU_MM - thut
-        can = [6 + _rong_mm(t) + sum(_hinh_rong_cm(im, 6, 4.5) * 10 + 2 for im in imgs)
+        can = [6 + self.rong(t) + sum(_hinh_rong_cm(im, 6, 4.5) * 10 + 2 for im in imgs)
                for t, (_, imgs) in zip(texts, c.muc)]
         mx = max(can) if can else 0
         n = 4 if mx <= rong / 4 - 2 else 2 if mx <= rong / 2 - 2 else 1
         cw = rong / n
+        self.khung_hinh = (cw / 10 - 1.2, 4.5)
         ra = []
         for s in range(0, len(texts), n):
             p = self.doan(mau.K_PHUONG_AN)
@@ -262,7 +275,7 @@ class _But:
             chu(p.add_run('abcd'[k] + ')'), dam=True)
             self.nhan_muc_do(p, c.muc_do.get('abcd'[k]))
             p.add_run(' ')
-            self.chu_thuong(p, _app.prepare_word_math(_app.clean_ctrl(t)).replace('\n', ' '))
+            self.chu_thuong(p, self.chuan(t).replace('\n', ' '))
             for im in imgs:
                 self.hinh_trong_dong(p, im, 6)
             p.add_run('\t')                              # ô Đ / S: từng mảnh một, đứng sau dấu tab
@@ -367,7 +380,7 @@ class _But:
                 for k, c in enumerate(g[s:s + 8]):
                     if k:
                         p.add_run('\t')
-                    chu(p.add_run(f'{c.so}.'), dam=True, mau_chu=mau.NAVY)
+                    chu(p.add_run(f'{c.so_in or c.so}.'), dam=True, mau_chu=mau.NAVY)
                     p.add_run(' ' + c.ma_dap_an())
                 n += 1
         if dem_muc_do:
@@ -409,13 +422,15 @@ def _danh_dau(d):
 def dung_tai_lieu(doc, duong_ra: str, *, tieu_de: str = None, khoi=None, so_dong: dict = None,
                   so_dong_cau: dict = None, danh_so: str = None, muc_do: str = 'duyet',
                   muc_lon=None, logo_chim: bool = True, do_dam_logo: float = mau.LOGO_CHIM_DAM,
-                  bang_dap_an: bool = True, ban: str = 'goc') -> dict:
+                  bang_dap_an: bool = True, ban: str = 'goc', tao_but=None, tu_khoa: str = '') -> dict:
     """Dựng tài liệu từ `doc` (core.document_model.Document) ra `duong_ra`.
 
     ban = 'goc' (2-trong-1, để chạy VPT) | 'hs' | 'gv' (dựng bản gốc rồi tách ngay — một đường mã).
     so_dong = {'mcq': 0, 'tf': 3, 'short': 2, 'essay': 5, 'vi_du': 3} · so_dong_cau = {id câu: N}.
     danh_so = 'theo_phan' | 'lien_tuc' | 'giu' (None → mau.DANH_SO_MAC_DINH).
     muc_do = 'duyet' (chỉ mức Thầy đã duyệt) | 'ca_ai' | 'khong'.  Trả báo cáo (dict).
+    tao_but(d, tmp) → cây bút khác (tu_word.ButWord: chép nguyên công thức của file Word có sẵn);
+    tu_khoa: chữ ghi thêm vào thuộc tính file.
     """
     kh = lap_khoi(doc, so_dong=so_dong, so_dong_cau=so_dong_cau, danh_so=danh_so, muc_do=muc_do,
                   muc_lon=muc_lon)
@@ -431,7 +446,7 @@ def dung_tai_lieu(doc, duong_ra: str, *, tieu_de: str = None, khoi=None, so_dong
         # python-docx tạo sẵn 1 đoạn trống trong thân — không có ở file mới, nhưng dọn cho chắc
         for p in list(d.paragraphs):
             p._p.getparent().remove(p._p)
-        b = _But(d, tmp)
+        b = (tao_but or _But)(d, tmp)
         td = tieu_de_cua(doc, tieu_de)
         b.tieu_de(td)
         for kb in kh['khoi']:
@@ -456,6 +471,7 @@ def dung_tai_lieu(doc, duong_ra: str, *, tieu_de: str = None, khoi=None, so_dong
                 dem[m] += 1
         chua = sum(c.chua_duyet for c in caus if not c.vi_du) if muc_do != 'khong' else 0
         co_muc = any(dem.values())
+        b.truoc_bang_dap_an()
         if bang_dap_an:
             b.bang_dap_an(caus, dem if co_muc else None, chua if co_muc else 0)
         n_hs, n_gv = _danh_dau(d)
@@ -463,7 +479,7 @@ def dung_tai_lieu(doc, duong_ra: str, *, tieu_de: str = None, khoi=None, so_dong
         giu_lien(d.element.body, ten_kieu(d))
         cp = d.core_properties
         cp.title, cp.author = td, mau.TEN_LOP
-        cp.keywords = f'{mau.PHIEN_BAN} hs={n_hs} gv={n_gv} cau={len(caus)}'
+        cp.keywords = f'{mau.PHIEN_BAN} hs={n_hs} gv={n_gv} cau={len(caus)}' + (f' {tu_khoa}' if tu_khoa else '')
         os.makedirs(os.path.dirname(os.path.abspath(duong_ra)), exist_ok=True)
         d.save(duong_ra)
     finally:
