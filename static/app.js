@@ -1866,18 +1866,9 @@ async function doExportWith(fmt, showSol) {
       return;
     }
     const modeLabel = showSol ? '(bản đáp án)' : '(bản học sinh)';
-    const blob = await r.blob();
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href = url;
-    const ext  = fmt === 'pdf' ? '.pdf' : '.docx';
-    a.download = (state.currentDoc.title || 'TaiLieu') + (showSol ? '_DapAn' : '_HocSinh') + ext;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
-    showToast(`Xuất ${fmt.toUpperCase()} thành công ${modeLabel}!` + savedDirsText(r), 'success', 4000);
+    const luu = await nhanFileXuat(r, (state.currentDoc.title || 'TaiLieu') + (showSol ? '_DapAn' : '_HocSinh') +
+                                      (fmt === 'pdf' ? '.pdf' : '.docx'));
+    showToast(`Xuất ${fmt.toUpperCase()} thành công ${modeLabel}!` + luu, 'success', 7000);
   } catch (e) {
     showToast('Lỗi: ' + e.message, 'error');
   } finally {
@@ -1885,9 +1876,28 @@ async function doExportWith(fmt, showSol) {
   }
 }
 
+// Nhận file vừa xuất: máy chủ đã chép vào thư mục lưu (header X-Saved-Name) thì KHÔNG tải nữa — tải thêm là
+// thành hai bản trong Downloads. Máy chủ chép không được mới để trình duyệt tải. → dòng "đã lưu ở đâu" cho thông báo.
+async function nhanFileXuat(r, tenTai) {
+  const ten = decodeURIComponent(r.headers.get('X-Saved-Name') || '');
+  if (ten) {
+    r.body?.cancel().catch(() => {});
+    return `\nFile: ${ten}` + savedDirsText(r);
+  }
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = tenTai;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return savedDirsText(r) + '\nApp không chép được vào thư mục lưu nên trình duyệt đã tải file về.';
+}
+
 // "\nĐã lưu vào: Downloads, OneDrive" — từ custom header X-Saved-Dirs của server
 function savedDirsText(r) {
-  const dirs = (r.headers.get('X-Saved-Dirs') || '').split('|').filter(Boolean);
+  const dirs = decodeURIComponent(r.headers.get('X-Saved-Dirs') || '').split('|').filter(Boolean);
   const labels = dirs.map(d => {
     if (d.toLowerCase().includes('google')) return 'Google Drive';
     if (d.toLowerCase().includes('onedrive')) return 'OneDrive';
@@ -2041,14 +2051,8 @@ async function exportAnswerTable() {
       body: JSON.stringify({ document: state.currentDoc }),
     });
     if (!r.ok) { showToast('Lỗi xuất bảng đáp án', 'error'); return; }
-    const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'BangDapAn_' + (state.currentDoc.title || 'TaiLieu') + '.xlsx';
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Đã xuất bảng đáp án!', 'success');
+    const luu = await nhanFileXuat(r, 'BangDapAn_' + (state.currentDoc.title || 'TaiLieu') + '.xlsx');
+    showToast('Đã xuất bảng đáp án!' + luu, 'success', 7000);
   } catch (e) {
     showToast('Lỗi: ' + e.message, 'error');
   } finally {
@@ -2498,19 +2502,10 @@ async function doExportAzota() {
       showToast(err.error || 'Lỗi xuất đề Azota', 'error');
       return;
     }
-    const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = (title || state.currentDoc.title || 'De').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) + '_Azota.docx';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
+    const luu = await nhanFileXuat(r, (title || state.currentDoc.title || 'De').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) + '_Azota.docx');
     const [put, want] = (r.headers.get('X-Azota-Pics') || '0/0').split('/').map(Number);
     const notes = Number(r.headers.get('X-Azota-Notes') || 0);
-    let msg = `Đã xuất đề Azota (${azotaData.n_questions} câu)!` + savedDirsText(r) +
+    let msg = `Đã xuất đề Azota (${azotaData.n_questions} câu)!` + luu +
               '\nMở bằng Word, chạy AIOMT rồi mới tải lên Azota.';
     if (put < want) msg += `\nLưu ý: ${want - put} hình không đọc được — xem lại trong Word.`;
     const [lvPut, lvWant] = (r.headers.get('X-Azota-Levels') || '0/0').split('/').map(Number);

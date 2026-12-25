@@ -264,7 +264,7 @@ File đổi: `static/app.js` (+66), `static/style.css` (+24), `templates/index.h
 1. **9Router: hai tài khoản Antigravity đều 403** (xem đầu mục). Cần Thầy vào dashboard 9Router đăng nhập lại / kiểm tài khoản; cho tới lúc đó app chạy bằng khóa Gemini trực tiếp (chậm hơn, hạn mức ngày có hạn) và Nhận xét đề không dùng được.
 2. **PDF sang Markdown qua khóa Gemini trực tiếp trả file bọc JSON** (`{"page_content": "## 3.2 …"}`) thay vì Markdown thuần — bộ đọc `convert_pdf_to_markdown` trong `core/pdf_to_word.py` không gỡ lớp bọc này. Mẫu thật đã lưu ở thư mục ghi chú chung của nhóm phiên (`mau-p2md-bi-boc-json-25-12.md`).
 3. **Nhận xét đề không có đường dự phòng** khi 9Router lỗi (`review_document` trong `core/ai_solver.py` trả thẳng "Lỗi: …") — khác các luồng khác đã tự chuyển khóa.
-4. Xuất PDF / Word / Azota: máy chủ chép một bản vào Downloads VÀ trình duyệt cũng tải về một bản (trên Chrome thật của Thầy sẽ thành hai file, bản sau có đuôi "(1)") — hành vi có từ trước, đổi thì đổi cách dùng nên chưa đụng.
+4. **(ĐÃ SỬA 25/12/2026: mỗi lần xuất đúng một file — `send_export` trong `app.py`, `nhanFileXuat` trong `app.js`, `test_file_xuat.py`)** Xuất PDF / Word / Azota: máy chủ chép một bản vào Downloads VÀ trình duyệt cũng tải về một bản (trên Chrome thật của Thầy sẽ thành hai file, bản sau có đuôi "(1)") — hành vi có từ trước, đổi thì đổi cách dùng nên chưa đụng.
 
 ### 13.5 Ảnh và dọn dẹp
 

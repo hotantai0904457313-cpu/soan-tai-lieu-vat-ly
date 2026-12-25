@@ -5,6 +5,7 @@ Flask backend — http://localhost:5000
 import os, sys, json, shutil, uuid, socket, time
 if sys.stdout: sys.stdout.reconfigure(encoding='utf-8')
 if sys.stderr: sys.stderr.reconfigure(encoding='utf-8')
+from urllib.parse import quote
 from flask import Flask, request, jsonify, render_template, send_file, Response, stream_with_context
 from flask_cors import CORS
 
@@ -17,7 +18,7 @@ from core.db import get_settings, update_settings, save_ai_history, get_ai_histo
 from core.document_model import Document
 
 app = Flask(__name__)
-CORS(app, expose_headers=['X-Saved-Dirs', 'X-Azota-Notes', 'X-Azota-Pics'])
+CORS(app, expose_headers=['X-Saved-Dirs', 'X-Saved-Name', 'X-Azota-Notes', 'X-Azota-Pics'])
 app.config['MAX_CONTENT_LENGTH'] = config.MAX_CONTENT_LENGTH
 
 
@@ -126,20 +127,67 @@ def copy_to_destinations(filepath: str, settings: dict) -> list:
     Trả về list thư mục đã copy thành công."""
     filename = os.path.basename(filepath)
     saved_to = []
+    for _key, d in _save_dirs(settings):
+        try:
+            shutil.copy2(filepath, os.path.join(d, filename))
+            saved_to.append(d)
+        except Exception:
+            pass
+    return saved_to
+
+
+def _save_dirs(settings: dict) -> list:
+    """[(khoá cài đặt, thư mục)] đang dùng được: thư mục lưu (trống → Downloads), OneDrive, Google Drive."""
+    out = []
     for key in ('save_dir', 'onedrive_dir', 'gdrive_dir'):
         d = settings.get(key, '')
-        if not d:
+        if not d and key == 'save_dir':
+            d = os.path.join(os.path.expanduser('~'), 'Downloads')
+        if d and os.path.isdir(d):
+            out.append((key, d))
+    return out
+
+
+def _copy_new(filepath: str, folder: str) -> str:
+    """Chép vào thư mục, KHÔNG đè file có sẵn: trùng tên → "Tên (1).docx". → tên đã lưu ('' = không được)."""
+    base, ext = os.path.splitext(os.path.basename(filepath))
+    for n in range(1000):
+        name = f'{base} ({n}){ext}' if n else base + ext
+        dst = os.path.join(folder, name)
+        try:
+            with open(filepath, 'rb') as src, open(dst, 'xb') as f:   # 'x': đã có file thì báo lỗi
+                try:
+                    shutil.copyfileobj(src, f)
+                except OSError:
+                    f.close()
+                    os.remove(dst)              # đĩa đầy giữa chừng → không để lại file cụt
+                    return ''
+            return name
+        except FileExistsError:
+            continue
+        except OSError:
+            return ''
+    return ''
+
+
+def send_export(out_path: str, settings: dict, mimetype: str):
+    """Trả file cho nút Xuất PDF / Word / Azota / Bảng đáp án — mỗi lần xuất ra ĐÚNG MỘT file.
+
+    App tự chép vào thư mục lưu và báo tên qua X-Saved-Name; giao diện thấy header này thì KHÔNG để
+    trình duyệt tải nữa (trước 25/12/2026 cả hai cùng chạy → hai bản trong Downloads). Chép không được
+    → không có header, trình duyệt tải như thường. Header chỉ nhận latin-1 nên tên có dấu phải mã hoá."""
+    dirs, name = [], ''
+    for key, d in _save_dirs(settings):
+        got = _copy_new(out_path, d)
+        if got:
+            dirs.append(d)
             if key == 'save_dir':
-                d = os.path.join(os.path.expanduser('~'), 'Downloads')
-            else:
-                continue
-        if os.path.isdir(d):
-            try:
-                shutil.copy2(filepath, os.path.join(d, filename))
-                saved_to.append(d)
-            except Exception:
-                pass
-    return saved_to
+                name = got
+    resp = send_file(out_path, as_attachment=True, download_name=os.path.basename(out_path), mimetype=mimetype)
+    resp.headers['X-Saved-Dirs'] = quote('|'.join(dirs))
+    if name:
+        resp.headers['X-Saved-Name'] = quote(name)
+    return resp
 
 
 # ── Trang chính ───────────────────────────────────────────────────
@@ -813,13 +861,7 @@ def api_export_pdf():
     try:
         from core.exporter import export_pdf
         export_pdf(doc, out_path, show_sol, settings)
-        saved_to = copy_to_destinations(out_path, settings)
-        resp = send_file(out_path, as_attachment=True,
-                         download_name=out_name,
-                         mimetype='application/pdf')
-        # Thông báo thư mục đã lưu qua custom header (CORS expose bên dưới)
-        resp.headers['X-Saved-Dirs'] = '|'.join(saved_to)
-        return resp
+        return send_export(out_path, settings, 'application/pdf')
     except Exception as e:
         import traceback; traceback.print_exc()
         return jsonify({'error': f'Lỗi xuất PDF: {str(e)}'}), 500
@@ -856,12 +898,8 @@ def api_export_word():
     try:
         from core.exporter import export_word
         export_word(doc, out_path, show_sol, settings)
-        saved_to = copy_to_destinations(out_path, settings)
-        resp = send_file(out_path, as_attachment=True,
-                         download_name=os.path.basename(out_path),
-                         mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-        resp.headers['X-Saved-Dirs'] = '|'.join(saved_to)
-        return resp
+        return send_export(out_path, settings,
+                           'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     except Exception as e:
         return jsonify({'error': f'Lỗi xuất Word: {str(e)}'}), 500
 
@@ -938,10 +976,8 @@ def api_export_azota():
         rep = export_azota(doc, out_path, title=title or None, header=header,
                            with_solutions=with_sol, level_tags=level_tags,
                            tf_item_tags=tf_item_tags)
-        saved_to = copy_to_destinations(out_path, settings)
-        resp = send_file(out_path, as_attachment=True, download_name=out_name,
-                         mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-        resp.headers['X-Saved-Dirs'] = '|'.join(saved_to)
+        resp = send_export(out_path, settings,
+                           'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
         resp.headers['X-Azota-Notes'] = str(len(rep['notes']))
         resp.headers['X-Azota-Pics'] = f"{rep['pics_put']}/{rep['pics_want']}"
         resp.headers['X-Azota-Levels'] = f"{rep['lv_put']}/{rep['lv_want']}"
@@ -1235,10 +1271,7 @@ def api_export_answer_table():
     safe_title = ''.join(c for c in doc.title if c.isalnum() or c in ' _-').strip()[:50] or 'TaiLieu'
     out_path = os.path.join(EXPORT_DIR, f'BangDapAn_{safe_title}.xlsx')
     wb.save(out_path)
-    copy_to_destinations(out_path, settings)
-    return send_file(out_path, as_attachment=True,
-                     download_name=os.path.basename(out_path),
-                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return send_export(out_path, settings, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
 # ── PDF → Word (Marker + Pandoc) ─────────────────────────────────

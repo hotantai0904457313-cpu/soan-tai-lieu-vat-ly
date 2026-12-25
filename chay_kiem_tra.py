@@ -39,6 +39,7 @@ TESTS = [
     ('test_question_kind.py','Ví dụ ≠ Câu hỏi, gộp trang không mất ví dụ, bù câu AI làm rơi, câu dẫn không đổi thứ tự'),
     ('test_toc_do_p2w.py', 'tăng tốc PDF→Word không đổi kết quả: dò bảng / vị trí ảnh 1 lần, ảnh trang trí lưu đĩa, nhật ký thời gian'),
     ('test_tai_lieu.py', 'tài liệu bài tập: dàn trang mẫu trung tâm, dòng chấm, mức độ, tách Bản HS / Bản GV (kể cả sau VPT)'),
+    ('test_file_xuat.py', 'mỗi lần xuất PDF / Word / Azota / bảng đáp án ra đúng một file, không đè file có sẵn'),
     ('test_tai_lieu_app.py', 'tài liệu bài tập trong app: số dòng từng câu, giữ số câu gốc, xem trước, xuất bộ ba, tách bản'),
 ]
 # Test dùng tempfile.mkdtemp mà không dọn → trước 16/10/2026 để lại hàng chục thư mục tmp*
@@ -46,7 +47,7 @@ TESTS = [
 # test: máy chủ ODL (cổng 5002) do test bật còn sống sau đó và Flask dùng lại, nó phải giữ
 # TMP thật. Bỏ qua tiền tố vatly_ (thư mục tạm của Flask khi xuất file, có thể đang chạy song song).
 TEMP = tempfile.gettempdir()
-_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+)$')
+_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+|test_file_xuat_\w+)$')
 
 
 def _tmp_dirs():
