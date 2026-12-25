@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 if sys.stdout:
     sys.stdout.reconfigure(encoding='utf-8')
 
-from core.importer import (_merge_vision_sections, _fill_missing_from_regex,
+from core.importer import (_order_like_source, split_mixed_sections,
+                           _merge_vision_sections, _fill_missing_from_regex,
                            _fill_missing_cau, ds_table_to_subitems, plain_ds_tables)
 from core.document_model import Document, Section, Question
 
@@ -151,6 +152,87 @@ d.sections = [Section(type='dung_sai', label='Đúng sai', questions=[Question(
     number=1, text='Đề\n| a) Một nhận định đủ dài | Đ | S |\n| b) Hai nhận định đủ dài | | |')])]
 check('plain_ds_tables chạy trên cả tài liệu', plain_ds_tables(d) == 1
       and len(d.sections[0].questions[0].sub_items) == 2)
+
+print('— File Word: câu AI đọc ra xếp lại đúng thứ tự file gốc, báo câu bị bỏ sót —')
+CAU = ['Nhiệt kế nào sau đây có thể dùng để đo nhiệt độ của nước đang sôi',
+       'Một vật dao động điều hòa theo phương trình $x = 5\\cos(4\\pi t)$ cm, biên độ của vật bằng bao nhiêu',
+       'Xét tính đúng sai của các phát biểu về thang nhiệt độ Celsius và Kelvin',
+       'Một vật dao động điều hòa theo phương trình $x = 8\\cos(2\\pi t)$ cm, chu kì của vật bằng bao nhiêu',
+       'Cung cấp nhiệt lượng $3.10^5$ J cho nước đá để nó tan hoàn toàn, khối lượng nước đá là',
+       'Nêu cách chia độ của nhiệt kế thủy ngân khi chưa có vạch chia']
+KIEU = 'AABAAC'                                                # dạng từng câu trong file gốc
+
+
+def goc_md(nhan='**Câu {}.** ', sau=''):
+    return '**DẠNG 1: Nhiệt kế**\n\n' + '\n\n'.join(nhan.format(i) + c for i, c in enumerate(CAU, 1)) + sau
+
+
+def doc_ai(nhom, bo=()):
+    """Bản AI đọc: nhom = [(dạng, nhãn, các câu)]."""
+    return [{'type': t, 'label': lb, 'intro': '', 'questions': [
+        {'number': i, 'text': CAU[i - 1].replace('$3.10^5$', '$3\\cdot10^{5}$')} for i in so if i not in bo]}
+        for t, lb, so in nhom]
+
+
+GOM = [('trac_nghiem_lua_chon', 'DẠNG 1: Nhiệt kế', (1, 2, 4, 5)), ('dung_sai', 'DẠNG 1 (Đúng/Sai)', (3,)),
+       ('tra_loi_ngan', 'DẠNG 1 (Trả lời ngắn)', (6,))]
+so = lambda secs: [q['number'] for s in secs for q in s['questions']]        # noqa: E731
+r, th = _order_like_source(doc_ai(GOM), goc_md())
+check('AI gom câu theo dạng → xếp lại đúng thứ tự file gốc', so(r) == [1, 2, 3, 4, 5, 6] and not th, (so(r), th))
+check('… phần bị tách đôi giữ đúng dạng câu, tên phần chỉ ghi một lần, bỏ tên AI tự đặt',
+      [(s['type'], s['label']) for s in r] == [('trac_nghiem_lua_chon', 'DẠNG 1: Nhiệt kế'), ('dung_sai', ''),
+                                               ('trac_nghiem_lua_chon', ''), ('tra_loi_ngan', '')],
+      [(s['type'], s['label']) for s in r])
+DUNG = [('khac', 'DẠNG 1', (1, 2, 3)), ('khac', 'AI tự đặt', (4, 5, 6))]
+r, th = _order_like_source(doc_ai(DUNG), goc_md())
+check('thứ tự đã đúng → giữ nguyên bản AI đọc, kể cả tên phần', r == doc_ai(DUNG) and not th, (r, th))
+for i in range(1, 7):
+    r, th = _order_like_source(doc_ai(DUNG, bo=(i,)), goc_md())
+    check(f'AI bỏ sót Câu {i} → báo đúng câu đó', th == [f'Câu {i}'], th)
+r, th = _order_like_source(doc_ai(GOM, bo=(4,)), goc_md(nhan='{}.  '))
+check('file đánh số tự động "1." cũng soát được', so(r) == [1, 2, 3, 5, 6] and th == ['Câu 4'], (so(r), th))
+GIAI = '\n\nLỜI GIẢI CHI TIẾT\n\n' + '\n\n'.join(
+    f'**Câu {i}.** Áp dụng công thức đã học trong bài, thay số vào ta tính được kết quả của câu này => Chọn B' for i in range(1, 7))
+r, th = _order_like_source(doc_ai(DUNG), goc_md(sau=GIAI))
+check('phần lời giải cuối file không bị báo là câu sót', so(r) == [1, 2, 3, 4, 5, 6] and not th, (so(r), th))
+r, th = _order_like_source(doc_ai(DUNG, bo=(5,)), goc_md(sau=GIAI))
+check('… mà câu sót thật vẫn báo', th == ['Câu 5'], th)
+DAP = goc_md().replace('**Câu 5.**', 'Đáp án: ......\n\n**Câu 5.**')
+r, th = _order_like_source(doc_ai(DUNG, bo=(5,)), DAP)
+check('dòng "Đáp án: ..." để điền ở giữa đề không phải phần lời giải', th == ['Câu 5'], th)
+check('file không có câu nào đánh số → để yên', _order_like_source(doc_ai(GOM), 'Đề bài') == (doc_ai(GOM), []))
+
+print('— Phần lẫn nhiều dạng câu → tách ở chỗ đổi dạng —')
+
+
+def tai_lieu(typ, label, kieu, nhom=None):
+    qs = [Question(number=i, text=f'Câu số {i}', options=['A. 1', 'B. 2', 'C. 3', 'D. 4'] if k == 'A' else [],
+                   sub_items=['a) x', 'b) y', 'c) z', 'd) t'] if k == 'B' else [],
+                   group_id='g1' if nhom and i in nhom else '') for i, k in enumerate(kieu, 1)]
+    d = Document()
+    d.sections = [Section(type=typ, label=label, intro='Lời dẫn', questions=qs)]
+    return d
+
+
+TN, DS, TLN = 'trac_nghiem_lua_chon', 'dung_sai', 'tra_loi_ngan'
+xem = lambda d: [(s.type, s.label, [q.number for q in s.questions]) for s in d.sections]      # noqa: E731
+d = tai_lieu(TLN, 'DẠNG 4: Giản đồ pha', 'AAABBCC')
+check('AI dồn cả phần thành "trả lời ngắn" → tách thành ba dạng, giữ thứ tự', split_mixed_sections(d) == 2 and xem(d) == [
+    (TN, 'DẠNG 4: Giản đồ pha', [1, 2, 3]), (DS, '', [4, 5]), (TLN, '', [6, 7])] and d.sections[0].intro == 'Lời dẫn', xem(d))
+check('… chạy lại không tách thêm', split_mixed_sections(d) == 0 and len(d.sections) == 3)
+d = tai_lieu(DS, 'PHẦN II. Câu trắc nghiệm đúng sai', 'BBAB')
+check('tiêu đề ghi rõ dạng câu → tin tiêu đề, không tách', split_mixed_sections(d) == 0 and len(d.sections) == 1, xem(d))
+d = tai_lieu(TN, '', 'AAACA')
+check('một câu mất phương án không làm vỡ phần trắc nghiệm', split_mixed_sections(d) == 0, xem(d))
+d = tai_lieu('tu_luan', '', 'BCB')
+check('tự luận có ý a) b) c) d) không bị hiểu là Đúng–Sai', split_mixed_sections(d) == 0, xem(d))
+d = tai_lieu('tu_luan', 'DẠNG 4: Giản đồ pha', 'AAA')
+check('cả phần đều có A–D mà AI ghi "tự luận" → trắc nghiệm', split_mixed_sections(d) == 0 and xem(d) == [
+    (TN, 'DẠNG 4: Giản đồ pha', [1, 2, 3])], xem(d))
+d = tai_lieu('ly_thuyet', '', 'A')
+check('phần lý thuyết không đụng', split_mixed_sections(d) == 0 and d.sections[0].type == 'ly_thuyet', xem(d))
+d = tai_lieu(TLN, '', 'CCAC', nhom=(2, 3))
+check('hai câu dùng chung dữ liệu không bị cắt đôi', split_mixed_sections(d) == 0 and len(d.sections) == 1, xem(d))
 
 print('— Mẩu bảng Đ/S vắt trang không cắt thành hình —')
 try:

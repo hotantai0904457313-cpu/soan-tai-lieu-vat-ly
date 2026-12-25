@@ -1793,6 +1793,7 @@ async function solveOne(q, card, btn) {
     });
     const data = await r.json();
     if (data.error) { showToast(data.error, 'error'); return; }
+    (data.notices || []).forEach(t => showToast(t, 'warning', 12000));
 
     const sol = data.solutions?.[q.id];
     if (sol) {
@@ -3200,12 +3201,24 @@ function buildPreviewHTML(doc, showSol) {
 }
 
 // ── Cài đặt ───────────────────────────────────────────────────────
+const KHOA_GEMINI = [   // [ô trong Cài đặt, trường ở máy chủ] — khớp core/gemini_keys.KEY_FIELDS
+  ['set-gemini', 'gemini_api_key'], ['set-gemini-2', 'gemini_api_key_2'], ['set-gemini-3', 'gemini_api_key_3'],
+];
+// '***' = khóa đã lưu (máy chủ che) — không so độ dài
+const coKhoaDocDe = s => KHOA_GEMINI.some(([, f]) => s[f]) || !!s.niner_router_key || !!s.claude_api_key;
+
 async function openSettings() {
   const r = await fetch('/api/settings');
   const s = await r.json();
   $('set-teacher').value   = s.teacher_name  || '';
   $('set-school').value    = s.school_name   || '';
-  $('set-gemini').value    = s.gemini_api_key    ? '***' : '';
+  KHOA_GEMINI.forEach(([id, f]) => {
+    const o = $(id);
+    o.value = s[f] ? '***' : '';
+    o.placeholder = 'Dán khóa vào đây';
+    delete o.dataset.bo;
+    o.onfocus = () => { if (o.value === '***') o.select(); };   // dán là thay hẳn khóa cũ
+  });
   $('set-claude').value    = s.claude_api_key    ? '***' : '';
   $('set-niner-key').value = s.niner_router_key  ? '***' : '';
   $('set-niner-url').value = s.niner_router_url || 'http://localhost:20128/v1';
@@ -3243,11 +3256,20 @@ async function checkPandocStatus() {
   }
 }
 
+// Bỏ một khóa: chỉ đánh dấu, bấm Lưu mới bỏ thật
+function boKhoaGemini(so) {
+  const o = $(KHOA_GEMINI[so - 1][0]);
+  o.value = '';
+  o.dataset.bo = '1';
+  o.placeholder = `Bấm Lưu để bỏ khóa ${so}`;
+}
+
 async function saveSettings() {
   const data = {
     teacher_name:     $('set-teacher').value,
     school_name:      $('set-school').value,
-    gemini_api_key:   $('set-gemini').value,
+    ...Object.fromEntries(KHOA_GEMINI.map(([id, f]) => [f, $(id).value])),
+    bo_khoa:          KHOA_GEMINI.filter(([id]) => $(id).dataset.bo && !$(id).value).map(([, f]) => f),
     claude_api_key:   $('set-claude').value,
     niner_router_key: $('set-niner-key').value,
     niner_router_url: $('set-niner-url').value || 'http://localhost:20128/v1',
@@ -3265,14 +3287,17 @@ async function saveSettings() {
   showToast('Đã lưu cài đặt!', 'success');
 }
 
-async function testAPIKey(type) {
-  let key, payload;
+async function testAPIKey(type, so = 1) {
+  let key, payload, o;
   if (type === 'gemini') {
-    key = $('set-gemini').value;
-    payload = { type, key };
+    const [id, field] = KHOA_GEMINI[so - 1];
+    o = $(id);
+    key = o.value;
+    payload = { type, key, field, luu: true };
   } else if (type === 'claude') {
-    key = $('set-claude').value;
-    payload = { type, key };
+    o = $('set-claude');
+    key = o.value;
+    payload = { type, key, luu: true };
   } else if (type === 'niner') {
     key = $('set-niner-key').value;
     const url   = $('set-niner-url').value || 'http://localhost:20128/v1';
@@ -3288,6 +3313,7 @@ async function testAPIKey(type) {
     });
     const data = await r.json();
     showToast(data.message, data.ok ? 'success' : 'error');
+    if (data.da_luu) { o.value = '***'; delete o.dataset.bo; }   // khóa đúng thì máy chủ lưu luôn
   } catch (e) {
     showToast('Lỗi: ' + e.message, 'error');
   } finally {
@@ -3637,7 +3663,7 @@ async function openP2W() {
     ]);
     const d = await r.json();
     const sd = await sr.json();
-    const hasGeminiKey = !!(sd.gemini_api_key || sd.niner_router_key);   // '***' = khóa đã lưu (máy chủ che); 9Router cũng đủ
+    const hasGeminiKey = coKhoaDocDe(sd);
 
     // Che do lai dung Gemini Vision (Gemini API key) cho trang phuc tap
     const noteEl = $('p2w-no-key-note');
@@ -3843,6 +3869,15 @@ async function p2wPoll() {
   } catch (e) { /* tiếp tục poll */ }
 }
 
+/** Lần chuyển này có dùng tới khóa trả tiền thì nói rõ ngay dưới tên file. */
+function p2wTinhTien(list, f) {
+  if (!f.tinh_tien) return;
+  const o = el('div', 'p2w-warn');
+  o.textContent = f.tinh_tien;
+  o.insertAdjacentHTML('afterbegin', ic('canh-bao') + ' ');
+  list.appendChild(o);
+}
+
 function p2wRenderStatus(files) {
   const list = $('p2w-list');
   list.innerHTML = '';
@@ -3863,6 +3898,7 @@ function p2wRenderStatus(files) {
     }
     row.innerHTML = `<span class="p2w-name ${cls}">${icon} ${f.name}</span>${right}`;
     list.appendChild(row);
+    p2wTinhTien(list, f);
     // Trang không đọc được: nói rõ trang nào, Word đã chèn ảnh trang gốc ở đó
     const fp = f.failed_pages || [];
     if (f.status === 'done' && fp.length) {
@@ -4007,7 +4043,7 @@ async function openP2MD() {
   try {
     const sr = await fetch('/api/settings');
     const sd = await sr.json();
-    const hasKey = !!(sd.gemini_api_key || sd.niner_router_key);   // máy chủ che khóa đã lưu thành '***' (3 ký tự) — không so độ dài
+    const hasKey = coKhoaDocDe(sd);
     if (!hasKey && $('p2md-no-key-note')) $('p2md-no-key-note').style.display = 'block';
   } catch (e) { /* bo qua */ }
 }
@@ -4133,6 +4169,7 @@ function p2mdRenderStatus(files) {
     }
     row.innerHTML = `<span class="p2w-name ${cls}">${icon} ${f.name}</span>${right}`;
     list.appendChild(row);
+    p2wTinhTien(list, f);
   });
 }
 

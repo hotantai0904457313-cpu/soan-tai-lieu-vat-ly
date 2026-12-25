@@ -19,7 +19,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from core.ai_solver import _SolveRoute, SOLVE_WORKERS, SOLVE_WORKERS_DIRECT
+from core.ai_solver import _SolveRoute, _workers
 
 RULESET_VERSION = '1.1'
 LEVELS = ('B', 'H', 'VD', 'VDC')
@@ -502,8 +502,7 @@ def classify_document(doc, gemini_key: str = '', claude_key: str = '', niner_key
     if not todo:
         return out
     route = _LevelRoute(model, gemini_key, claude_key, niner_key, niner_url)
-    cur = route.current()
-    workers = SOLVE_WORKERS if cur and cur[1] == 'router' else SOLVE_WORKERS_DIRECT
+    workers = _workers(route)
     header = context_block(doc)
     partial, last_errs, fatal = {}, {}, []
 

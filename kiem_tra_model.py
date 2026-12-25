@@ -46,9 +46,10 @@ def _is_router(m: str) -> bool:
 
 def _settings():
     from core.db import get_settings
+    from core.gemini_keys import joined
     st = get_settings()
     return (st.get('niner_router_key', ''), st.get('niner_router_url', 'http://localhost:20128/v1'),
-            st.get('gemini_api_key', ''), st.get('claude_api_key', ''))
+            joined(st), st.get('claude_api_key', ''))
 
 
 # ── Nhập đề ──────────────────────────────────────────────────────────────

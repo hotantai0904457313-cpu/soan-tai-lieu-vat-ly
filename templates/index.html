@@ -781,13 +781,29 @@
       </div>
 
       <div class="form-section"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ai"></use></svg> Cài đặt AI</div>
-      <div class="form-group">
+      <div class="form-group o-khoa">
         <label>API Key Gemini</label>
         <div class="hang mot-dong">
-          <input type="password" id="set-gemini" placeholder="Nhập key mới để thay đổi, bỏ trống để giữ key cũ">
-          <button class="btn btn-secondary" onclick="testAPIKey('gemini')">Kiểm tra</button>
+          <span class="so-khoa">Khóa 1</span>
+          <input type="password" id="set-gemini" aria-label="API key Gemini, khóa 1" autocomplete="off">
+          <button class="btn btn-secondary" onclick="testAPIKey('gemini', 1)">Kiểm tra</button>
+          <button class="btn btn-secondary" onclick="boKhoaGemini(1)" title="Bỏ khóa 1" aria-label="Bỏ khóa 1"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xoa"></use></svg></button>
+        </div>
+        <div class="hang mot-dong">
+          <span class="so-khoa">Khóa 2</span>
+          <input type="password" id="set-gemini-2" aria-label="API key Gemini, khóa 2" autocomplete="off">
+          <button class="btn btn-secondary" onclick="testAPIKey('gemini', 2)">Kiểm tra</button>
+          <button class="btn btn-secondary" onclick="boKhoaGemini(2)" title="Bỏ khóa 2" aria-label="Bỏ khóa 2"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xoa"></use></svg></button>
+        </div>
+        <div class="hang mot-dong">
+          <span class="so-khoa">Khóa 3</span>
+          <input type="password" id="set-gemini-3" aria-label="API key Gemini, khóa 3" autocomplete="off">
+          <button class="btn btn-secondary" onclick="testAPIKey('gemini', 3)">Kiểm tra</button>
+          <button class="btn btn-secondary" onclick="boKhoaGemini(3)" title="Bỏ khóa 3" aria-label="Bỏ khóa 3"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xoa"></use></svg></button>
         </div>
         <div class="goi-y">
+          Dán khóa rồi bấm Kiểm tra, khóa đúng thì app lưu luôn. Nhiều khóa thì app dùng luân phiên.
+          Tất cả đều hết lượt, hoặc Google quá tải, thì chuyển sang khóa Claude (có tính tiền).
           Lấy key tại: <a href="https://aistudio.google.com/app/apikey" target="_blank">aistudio.google.com</a>
         </div>
       </div>
@@ -854,14 +870,15 @@
             <option value="kr/claude-haiku-4.5">Kiro · Claude Haiku 4.5 (nhanh)</option>
           </optgroup>
           <optgroup label="── Gemini API trực tiếp (cần Gemini key) ──">
-            <option value="gemini-3.5-flash">Gemini 3.5 Flash (đang dùng — khóa Gemini trực tiếp)</option>
+            <option value="gemini-3.8-flash">Gemini 3.8 Flash (khóa Gemini trực tiếp)</option>
+            <option value="gemini-3.5-flash">Gemini 3.5 Flash (khóa Gemini trực tiếp)</option>
             <option value="gemini-3.7-flash">Gemini 3.7 Flash (khóa Gemini trực tiếp)</option>
             <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
             <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
           </optgroup>
           <optgroup label="── Claude API trực tiếp (cần Claude key) ──">
-            <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
-            <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5 (rẻ nhất)</option>
+            <option value="claude-sonnet-5-6">Claude Sonnet 5.6</option>
           </optgroup>
         </select>
       </div>
@@ -892,14 +909,15 @@
             <option value="kr/claude-haiku-4.5">Kiro · Claude Haiku 4.5 (nhanh)</option>
           </optgroup>
           <optgroup label="── Gemini API trực tiếp (cần Gemini key) ──">
-            <option value="gemini-3.5-flash">Gemini 3.5 Flash (đang dùng — khóa Gemini trực tiếp)</option>
+            <option value="gemini-3.8-flash">Gemini 3.8 Flash (khóa Gemini trực tiếp)</option>
+            <option value="gemini-3.5-flash">Gemini 3.5 Flash (khóa Gemini trực tiếp)</option>
             <option value="gemini-3.7-flash">Gemini 3.7 Flash (khóa Gemini trực tiếp)</option>
             <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
             <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
           </optgroup>
           <optgroup label="── Claude API trực tiếp (cần Claude key) ──">
-            <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-            <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
+            <option value="claude-sonnet-5-6">Claude Sonnet 5.6</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5 (rẻ nhất)</option>
           </optgroup>
         </select>
         <div class="goi-y">

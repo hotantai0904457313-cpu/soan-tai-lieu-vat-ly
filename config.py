@@ -26,15 +26,20 @@ MML2OMML_XSL = r'C:\Program Files\Microsoft Office\root\Office16\MML2OMML.XSL'
 # Nhập đề 3/6 (3-flash cùng lúc 2/6) nhưng JSON hỏng 3/6 → chỉ làm dự phòng; Giải 6/6; PDF→Word đạt.
 VISION_MODELS = ['ag/gemini-3-flash', 'ag/gemini-3.8-flash-tiered']
 
-# Khóa Gemini TRỰC TIẾP (AIza…) — DỰ PHÒNG khi 9Router chết/bị chặn ở mọi luồng (Nhập đề,
-# PDF→Word, đọc hình khi giải, nhập file Word qua Pandoc) và danh sách thử thay khi model
-# giải bài thầy chọn (gemini-*) hết hạn mức. Thử lần lượt. Đo 15/10/2026 bằng khóa của
-# thầy: 3.5 / 2.5 / 3.6-flash sống; gemini-2.0-flash và 2.5-flash-lite đã bị gỡ (404).
-GEMINI_DIRECT_MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-3.6-flash']
+# Khóa Gemini TRỰC TIẾP (tối đa 3 khóa, dùng luân phiên — core/gemini_keys.py) — khi 9Router
+# chết/bị chặn ở mọi luồng (Nhập đề, PDF→Word, đọc hình khi giải, nhập file Word qua Pandoc) và
+# danh sách thử thay khi model giải bài thầy chọn (gemini-*) hết lượt trên MỌI khóa. Thử lần lượt.
+# 25/12/2026 Thầy chốt CHỈ dùng 3.8, mọi khóa hết lượt thì sang Claude (không tự xuống model Gemini
+# khác). Gói miễn phí: 20 lượt/ngày/khóa cho mỗi model.
+GEMINI_DIRECT_MODELS = ['gemini-3.8-flash']
 
 # Claude (CHỈ dùng khi ô "API key Claude" là khóa Anthropic thật)
-CLAUDE_MODEL_FAST = 'claude-haiku-4-5-20251001'    # nhận xét đề, câu lý thuyết, kiểm tra khóa
-CLAUDE_MODEL_STRONG = 'claude-sonnet-4-6'          # đề có tự luận / trả lời ngắn
+# 25/12/2026 Thầy duyệt đổi 4.6 / 4.5 → 5.6 / 5.5 (rẻ hơn). Đo bằng khóa của Thầy: Giải 6/6
+# (8 s), câu có đồ thị đúng, nhận xét đề + mức độ đúng. Hai model này luôn suy nghĩ trước khi
+# trả lời → đọc kết quả bằng ai_solver.claude_text(), không đặt max_tokens thấp.
+CLAUDE_MODEL_FAST = 'claude-haiku-5-5'       # nhận xét đề, kiểm tra khóa
+CLAUDE_MODEL_STRONG = 'claude-sonnet-5-6'    # giải bài, đọc hình, mức độ
+CLAUDE_MODEL_READ = 'claude-haiku-5-5'       # đọc đề: Nhập đề, PDF→Word, PDF→Markdown (claude_read.py)
 
 # KHÔNG ghi tên model ở bất kỳ file nào khác — đổi model chỉ sửa 3 mục trên + model giải
 # bài trong trang Cài đặt (DB settings: model_theory / model_exercise). Quy trình đổi
@@ -51,6 +56,8 @@ DEFAULT_SETTINGS = {
     'onedrive_dir':  '',
     'gdrive_dir':    '',
     'gemini_api_key': '',
+    'gemini_api_key_2': '',
+    'gemini_api_key_3': '',
     'claude_api_key': '',
     'niner_router_key': '',
     'niner_router_url': 'http://localhost:20128/v1',

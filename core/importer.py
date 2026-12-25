@@ -1421,49 +1421,64 @@ def _render_pdf_pages(pdf_path: str, max_pages: int = 16, dpi: int = 200) -> Lis
     return images
 
 
+def _gemini_json(parts, keys: str, timeout: int, page_images: list = ()) -> str:
+    """Xin JSON bằng khóa trực tiếp. keys: một hay nhiều khóa Gemini (core/gemini_keys), có thể
+    kèm khóa Claude. Thử lần lượt config.GEMINI_DIRECT_MODELS (không ghi cứng model ở đây);
+    mọi khóa Gemini đều không gọi được → khóa Claude đọc bằng đúng lời dặn đó.
+    Google chặn nội dung → VisionBlocked ngay (model khác cũng chặn y hệt, và không phải
+    hết lượt nên không chuyển sang Claude)."""
+    from core import claude_read, gemini_keys
+
+    def _tron(text, cut):
+        # Cả đề trong một lượt mà bị cắt giữa chừng → nơi gọi đọc lại từng trang (file Word: đọc theo
+        # cách thường). Đề scan, đề Word không có gì để đối chiếu số câu: giữ bản cụt là mất câu mà
+        # không ai biết
+        if cut and len(page_images) != 1:
+            raise VisionMalformed('bị cắt giữa chừng')
+        return text
+
+    def _one(model_name):
+        for use_mime in (True, False):
+            cfg = {'max_output_tokens': 32768, 'temperature': 0.1}
+            if use_mime:
+                cfg['response_mime_type'] = 'application/json'
+            try:
+                resp = gemini_keys.generate(keys, model_name, parts, config=cfg, timeout=timeout)
+            except Exception as e:
+                if use_mime and ('mime' in str(e).lower() or 'unsupported' in str(e).lower()):
+                    continue  # thử lại không có mime_type
+                raise
+            cand = resp.candidates[0] if getattr(resp, 'candidates', None) else None
+            fr = getattr(cand, 'finish_reason', None)
+            fr_name = str(getattr(fr, 'name', fr) or '').upper()
+            if fr_name in ('RECITATION', 'SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT') or fr == 4:
+                raise VisionBlocked(fr_name or str(fr))
+            text = resp.text
+            if text and len(text.strip()) > 10:
+                return _tron(text, fr_name == 'MAX_TOKENS')
+        raise RuntimeError('Gemini trả rỗng')
+
+    try:
+        return gemini_keys.first_model(_gemini_direct_models(), _one,
+                                       stop=(VisionBlocked,), any_error=True)
+    except VisionBlocked:
+        raise
+    except Exception as e:
+        ck = gemini_keys.claude_key(keys)
+        if not ck:
+            raise RuntimeError(f'Gemini thất bại: {e}')
+        print(f'[Nhập đề] khóa Gemini không gọi được ({str(e)[:160]}) → khóa Claude', flush=True)
+        prompt = parts if isinstance(parts, str) else parts[0]
+        return _tron(*claude_read.read(prompt, [('image/jpeg', _pil_to_jpeg_b64(im)) for im in page_images],
+                                       ck, 'nhap'))
+
+
 def _call_gemini_vision_json(page_images: List[PILImage.Image], gemini_key: str,
                              prompt: str = None) -> str:
-    """Gọi Gemini Vision, request JSON output. Thử mime_type trước, fallback text.
+    """Đọc ảnh trang → JSON bằng khóa trực tiếp.
     prompt: mặc định VISION_JSON_PROMPT (đọc từng trang truyền prompt có _STRIP_HINT)."""
-    import google.generativeai as genai
-    genai.configure(api_key=gemini_key)
-
-    parts = [prompt or VISION_JSON_PROMPT] + page_images
-    last_err = None
-    # Danh sách model khai báo ở config.GEMINI_DIRECT_MODELS (không ghi cứng ở đây)
-    for model_name in _gemini_direct_models():
-        for use_mime in (True, False):
-            try:
-                model = genai.GenerativeModel(model_name)
-                cfg = {'max_output_tokens': 32768, 'temperature': 0.1}
-                if use_mime:
-                    cfg['response_mime_type'] = 'application/json'
-                resp = model.generate_content(parts, generation_config=cfg,
-                                              request_options={'timeout': 180})
-                cand = resp.candidates[0] if getattr(resp, 'candidates', None) else None
-                fr = getattr(cand, 'finish_reason', None)
-                fr_name = str(getattr(fr, 'name', fr) or '').upper()
-                if fr_name in ('RECITATION', 'SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT') \
-                        or fr == 4:
-                    # Bộ lọc Google chặn — model khác cũng chặn y hệt, đừng thử tiếp
-                    raise VisionBlocked(fr_name or str(fr))
-                text = resp.text
-                if text and len(text.strip()) > 10:
-                    return text
-            except VisionBlocked:
-                raise
-            except Exception as e:
-                last_err = e
-                err_s = str(e)
-                if '429' in err_s or 'quota' in err_s.lower():
-                    import time; time.sleep(5)
-                    break   # thử model tiếp theo
-                if use_mime and ('mime' in err_s.lower() or 'unsupported' in err_s.lower()
-                                 or 'response_mime_type' in err_s.lower()):
-                    continue  # thử lại không có mime_type
-                # Lỗi khác: thử model tiếp theo
-                break
-    raise RuntimeError(f'Gemini Vision thất bại: {last_err}')
+    return _gemini_json([prompt or VISION_JSON_PROMPT] + page_images, gemini_key,
+                        150 if len(page_images) > 1 else 90, page_images)
 
 
 _HEX4_RE = re.compile(r'[0-9a-fA-F]{4}')
@@ -1989,6 +2004,7 @@ class VisionMalformed(VisionBlocked):
 
 
 _BLOCK_REASONS = ('recitation', 'content_filter', 'safety', 'blocklist', 'prohibited_content')
+_KHONG_CAU = 'AI nói trang này không có câu nào'
 
 _TEXT_Q_LINE_RE = re.compile(r'(?m)^[ \t]*C[âa]u\s+(\d+)\s*[.:]')
 
@@ -2529,6 +2545,38 @@ def plain_ds_tables(doc) -> int:
     return n
 
 
+_ABCD_RE = re.compile(r'[\s(*]*[A-D][\s*]*[.):]')
+
+
+def split_mixed_sections(doc) -> int:
+    """Chốt chung sau MỌI đường nhập: một phần lẫn nhiều dạng câu thì tách ở chỗ đổi dạng, giữ nguyên
+    thứ tự câu. Đề không có tiêu đề PHẦN (chuyên đề, phiếu bài tập) hay bị AI dồn trắc nghiệm, Đúng–Sai,
+    trả lời ngắn vào một phần rồi ghi một dạng cho cả phần → xuất Azota mất phương án (25/12/2026).
+    Cả phần đều có A–D mà AI ghi "tự luận" cũng sửa lại. Tiêu đề đã ghi rõ dạng câu thì tin tiêu đề.
+    → số phần tách thêm."""
+    out, before = [], len(doc.sections)
+    for sec in doc.sections:
+        if (sec.type not in ('trac_nghiem_lua_chon', 'dung_sai', 'tra_loi_ngan', 'tu_luan')
+                or detect_section_type(sec.label or '') or not sec.questions):
+            out.append(sec)
+            continue
+        runs = []
+        for q in sec.questions:
+            typ = sec.type
+            if len(q.options) >= 3 and not q.sub_items and all(_ABCD_RE.match(str(o)) for o in q.options):
+                typ = 'trac_nghiem_lua_chon'
+            elif len(q.sub_items) == 4 and not q.options and typ != 'tu_luan':
+                typ = 'dung_sai'                # tự luận có ý a) b) c) d) là bình thường
+            if runs and (typ == runs[-1][0] or (q.group_id and q.group_id == runs[-1][1][-1].group_id)):
+                runs[-1][1].append(q)           # câu ghép dùng chung dữ liệu thì không cắt đôi
+            else:
+                runs.append((typ, [q]))
+        sec.type, sec.questions = runs[0]
+        out += [sec] + [Section(type=t, questions=qs) for t, qs in runs[1:]]
+    doc.sections = out
+    return len(out) - before
+
+
 def _locate_q(page_secs: list, ref: dict):
     """(phần, chỉ số) của câu ref trong page_secs: cùng loại + số; nhiều bản trùng số →
     bản giống nội dung. Không chắc → None."""
@@ -2628,6 +2676,98 @@ def _fill_missing_from_regex(page_secs: list, regex_secs: list,
     return added
 
 
+def _add_from_pages(sections: list, page_lists: List[list]) -> List[str]:
+    """Đối chiếu bản AI đọc CẢ ĐỀ một lượt với các bản đọc TỪNG TRANG, sửa tại chỗ: bù câu thiếu và ý /
+    phương án thiếu, bỏ câu bị chép nhầm sang phần khác. → số các câu đã bù.
+    Hai cách đọc sai ở hai chỗ khác nhau (đo 25/12/2026 với Haiku, đề scan): đọc cả đề hay dừng ở chữ
+    "HẾT" (27/37 câu), hoặc thấy "trả lời từ câu 1 đến câu 4" mà phần đó chỉ có 2 câu thì lấy câu của phần
+    sau điền cho đủ; đọc từng trang hay rơi câu vắt trang (36/37)."""
+    from difflib import SequenceMatcher
+
+    def parts(q):
+        return (q.get('options') or []) + (q.get('sub_items') or [])
+
+    def num(q):
+        return q_number(q.get('number'), 0)
+
+    def key(q):
+        return _src_key(' '.join(str(x) for x in [q.get('text')] + parts(q)))
+
+    def long_parts(q):
+        return {p for p in _parts_key(q) if len(p) >= 12}
+
+    def every():
+        return [(s, x) for s in sections for x in (s.get('questions') or [])]
+
+    def overlap(x, q):
+        """Phần chữ trùng nhau so với bản ngắn hơn. Đo trên hai lần đọc của hai đề thật: cùng câu từ 0,87;
+        khác câu mà cùng số tối đa 0,52; khác số thì có khi giống hệt, chỉ khác hình."""
+        a, b = key(x), key(q)
+        short = max(1, min(len(a), len(b)))
+        return sum(m.size for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
+                   if m.size >= min(8, short)) / short
+
+    def find(q, top):
+        for s, x in every():
+            if num(q) and num(x) == num(q) and (overlap(x, q) >= 0.7 or (
+                    long_parts(x) & long_parts(q) and _q_key(x)[:25] == _q_key(q)[:25])):
+                return s, x
+        if top:                         # đuôi câu ở đầu trang: chỉ còn các ý, số câu là AI đoán
+            n, s, x = max(((len(long_parts(x) & long_parts(q)), s, x) for s, x in every()),
+                          key=lambda t: t[0], default=(0, None, None))
+            if n >= 2:
+                return s, x
+        return next(((s, x) for s, x in every() if not num(q) and overlap(x, q) >= 0.9), None)
+
+    def twin(q, typ, among=None):
+        """Câu này có nguyên văn ở một phần dạng khác."""
+        return len(key(q)) >= 40 and any(
+            x is not q and (s.get('type') or 'khac') != typ and (among is None or id(x) in among)
+            and overlap(x, q) >= 0.85 for s, x in every())
+
+    added, seen, last = [], set(), None     # last: câu gần nhất phía trước đã có, dạng (phần, câu)
+    for i, secs in enumerate(page_lists):
+        page = [(s.get('type') or 'khac', s.get('label') or '', q) for s in (secs or []) if isinstance(s, dict)
+                for q in (s.get('questions') or []) if isinstance(q, dict)]
+        for j, (typ, label, q) in enumerate(page):
+            same = find(q, i > 0 and j == 0)
+            if same:
+                last, x = same, same[1]
+                seen.add(id(x))
+                if len(parts(x)) < len(parts(q)) <= 4:      # ý a)–d) sang trang sau, bản cả đề đọc thiếu
+                    x['options'], x['sub_items'] = q.get('options') or [], q.get('sub_items') or []
+                    added.append(str(x.get('number')))
+                continue
+            if (len(parts(q)) < 2 and len(_q_key(q)) < 40) or twin(q, typ):
+                continue                # mẩu câu cụt ở mép trang; câu chép nhầm từ phần khác
+            sec, prev = last or (None, None)
+            if sec and (sec.get('type') or 'khac') == typ and not 0 < num(q) <= num(prev):
+                qs = sec['questions']
+                k = next(n for n, x in enumerate(qs) if x is prev) + 1
+                while num(prev) and k < len(qs) and num(prev) < num(qs[k]) < num(q):
+                    k += 1              # câu ở giữa mà trang này cũng đọc sót: đứng trước câu đang bù
+                qs.insert(k, q)
+            else:                       # khác dạng, hoặc đánh số lại từ đầu → phần mới
+                new = {'type': typ, 'label': label, 'intro': '', 'questions': [q]}
+                sections.insert(next((n for n, s in enumerate(sections) if s is sec), -1) + 1, new)
+                sec = new
+            last = (sec, q)
+            seen.add(id(q))
+            added.append(str(q.get('number')))
+    for s in sections:                  # nguyên văn là câu của phần khác, mà chỉ bản cả đề có hoặc Đúng–Sai không có ý nào
+        typ = s.get('type') or 'khac'
+        s['questions'] = [x for x in (s.get('questions') or [])
+                          if (id(x) in seen and (parts(x) or typ != 'dung_sai')) or not twin(x, typ, seen)]
+    return added
+
+
+def _skipped_numbers(sections: list) -> List[str]:
+    """Số câu bị nhảy cóc (… 6, 8 → '7'), đi liền qua các phần; về lại số nhỏ = phần mới."""
+    nums = [n for s in (sections or []) for q in (s.get('questions') or [])
+            if q.get('kind') != 'vi_du' and (n := q_number(q.get('number'), 0))]
+    return [str(x) for a, b in zip(nums, nums[1:]) if 1 < b - a <= 5 for x in range(a + 1, b)]
+
+
 def import_with_vision_9router(filepath: str, niner_key: str,
                                niner_url: str = 'http://localhost:20128/v1',
                                model: str = None,
@@ -2642,7 +2782,8 @@ def import_with_vision_9router(filepath: str, niner_key: str,
     lớp chữ → chèn bản đọc thường. Ghi doc.import_warning để UI báo thầy kiểm tra.
     Fallback lỗi khác: Gemini API trực tiếp (nếu có key) → import_file."""
     from concurrent.futures import ThreadPoolExecutor
-    from core.model_chain import ModelDead, vision_models
+    from core import claude_read
+    from core.model_chain import ModelDead, router_off, vision_models
     title = os.path.splitext(os.path.basename(filepath))[0]
 
     # Bước 1: import thường để lấy ảnh (gắn lại sau)
@@ -2695,23 +2836,39 @@ def import_with_vision_9router(filepath: str, niner_key: str,
                      f'Hãy chia file (mỗi lần ≤ {MAX_IMPORT_PAGES} trang) rồi nhập tiếp phần sau.')
 
     def _call(imgs, prompt=None, mdl=None):
-        try:
-            raw = _call_9router_vision_json(imgs, niner_key, niner_url, mdl or model, prompt=prompt)
-        except ModelDead:
-            # 9Router hết lượt / mọi model chết → khóa Gemini trực tiếp của thầy cho
-            # trang này (trước đây trang rơi về lớp chữ PDF, mất công thức). mdl cụ thể
-            # = lượt thử từng model của cả đề → để vòng ngoài tự chuyển như cũ.
-            if mdl or not gemini_key:
+        """mdl: đúng một model 9Router; None = 9Router rồi tới khóa trực tiếp; '' = khóa trực tiếp."""
+        raw = None
+        if mdl != '':
+            try:
+                raw = _call_9router_vision_json(imgs, niner_key, niner_url, mdl or model, prompt=prompt)
+            except VisionBlocked:
                 raise
+            except Exception as e:
+                # 9Router hết lượt / model chết / không chạy, hay lỗi khác (khóa 9Router sai, quá
+                # giờ…) → khóa trực tiếp của thầy cho trang này, đừng rơi về lớp chữ PDF (mất công
+                # thức). mdl cụ thể = lượt thử từng model của cả đề → để vòng ngoài tự chuyển.
+                if mdl or not gemini_key:
+                    raise
+                print(f'[9Router Vision] {str(e)[:120]} → khóa trực tiếp', flush=True)
+        if raw is None:
             raw = _call_gemini_vision_json(imgs, gemini_key, prompt=prompt)
         data = _extract_and_parse_json(raw)
         secs = (data or {}).get('sections') or []
         if not secs:
-            raise VisionMalformed('hỏng định dạng')
+            raise VisionMalformed(_KHONG_CAU if data and data.get('sections') == [] else 'hỏng định dạng')
         return secs
 
     # Số câu từng phần theo lớp chữ của PDF — để phát hiện AI đọc thừa/thiếu câu
     text_runs = _text_layer_question_runs(work_path) if pdf_is_text else None
+    scan_ids: set = set()               # trang scan: không có lớp chữ để đối chiếu, để bù câu
+    try:
+        import fitz
+        from core.pdf_scan import boilerplate_lines, page_is_scan
+        with fitz.open(work_path) as _d:
+            boiler = boilerplate_lines(_d)
+            scan_ids = {i for i in range(min(len(_d), len(page_images))) if page_is_scan(_d[i], boiler)}
+    except Exception as e:
+        print(f'[Nhập đề] không xét được trang scan: {e!r}', flush=True)
     # Đề DÀI (bộ nhiều đề): gửi cả đề 1 lần thì bản trả lời bị CẮT giữa chừng (đo
     # 15/10/2026: bộ 19 trang / 167 câu → AI chỉ đọc được 38 câu, cả 2 model, mất
     # 114 s) → đọc TỪNG TRANG song song ngay từ đầu
@@ -2755,7 +2912,13 @@ def import_with_vision_9router(filepath: str, niner_key: str,
     # Thử tối đa 2 model: kết quả hỏng định dạng / lệch số câu / model chết → model kế.
     # Bị Google chặn (recitation) thì KHÔNG đổi model — chặn theo nội dung, model Gemini
     # nào cũng bị y hệt (đã đo 10/09/2026) → đi thẳng lượt 2.
-    for mdl in ([] if long_doc else vision_models(model)[:2]):
+    # '' = 9Router không gọi được → khóa trực tiếp của Thầy đọc cả đề, rồi vẫn qua đủ các bước
+    # bên dưới. Trước 25/12/2026 đường này không đối chiếu gì: đọc thiếu 10/37 câu mà không báo,
+    # bị Google chặn thì cả đề rơi về lớp chữ PDF
+    for mdl in ([] if long_doc else vision_models(model)[:2] + ([''] if gemini_key else [])):
+        if mdl == '' and responded:
+            break
+        n_claude = claude_read.count('nhap')
         try:
             secs = _call(page_images, mdl=mdl)
         except ModelDead as e:
@@ -2773,12 +2936,27 @@ def import_with_vision_9router(filepath: str, niner_key: str,
         except Exception as e:
             if not responded:
                 all_dead = e
-            break
+            continue
         responded, all_dead = True, None
+        if text_runs is None and len(page_images) > 1 and claude_read.count('nhap') > n_claude:
+            # Không có lớp chữ để đối chiếu số câu mà Claude vừa đọc cả đề một lượt → đọc thêm từng
+            # trang rồi bù câu thiếu (Haiku: khoảng 0,007 USD cho đề 4 trang)
+            def _one_page(i):
+                try:
+                    return _call([_page_with_next(page_images, i)], prompt=_STRIP_HINT + VISION_JSON_PROMPT, mdl='')
+                except Exception as e:  # noqa: BLE001
+                    print(f'[Nhập đề] đối chiếu trang {i + 1}: {e}', flush=True)
+                    return []
+            with ThreadPoolExecutor(max_workers=P2W_VISION_WORKERS) as ex:
+                added = _add_from_pages(secs, list(ex.map(_one_page, range(len(page_images)))))
+            if added:
+                notes.append(f"AI đọc cả đề một lượt bị sót {len(added)} câu (Câu {', '.join(added)}), app đã đọc "
+                             "lại từng trang để bù: THẦY KIỂM TRA LẠI các câu này.")
         if _counts_match(_merge_vision_sections([secs]), text_runs):
             section_lists, mismatched = [secs], None
             break
-        print(f'[9Router Vision] {mdl}: {_section_counts(_merge_vision_sections([secs]))} câu, '
+        print(f'[9Router Vision] {mdl or "khóa trực tiếp"}: '
+              f'{_section_counts(_merge_vision_sections([secs]))} câu, '
               f'lớp chữ có {text_runs} → thử model kế', flush=True)
         if mismatched is None:
             mismatched = secs
@@ -2793,15 +2971,13 @@ def import_with_vision_9router(filepath: str, niner_key: str,
             section_lists = [mismatched]
             notes.append(_count_warning(_merge_vision_sections([mismatched]), text_runs))
     if section_lists is None and all_dead is not None:
-        # Mọi model đều chết / 9Router lỗi → Gemini trực tiếp → bản đọc thường
+        # 9Router lẫn khóa trực tiếp đều không gọi được → bản đọc thường
         print(f'[9Router Vision fallback] {all_dead}', flush=True)
         _cleanup()
-        if gemini_key:
-            try:
-                return import_with_vision(filepath, gemini_key)
-            except Exception:
-                pass
         if fallback_doc:
+            fallback_doc.import_warning = (
+                'Không gọi được AI (khóa hết lượt hoặc Google quá tải) nên đề này đọc bằng lớp chữ '
+                'của PDF: công thức và hình dễ sai, THẦY KIỂM TRA LẠI.')
             return fallback_doc
         raise all_dead
 
@@ -2840,7 +3016,10 @@ def import_with_vision_9router(filepath: str, niner_key: str,
                     except Exception as e:
                         print(f'[bù câu] trang {i + 1}: {e!r}', flush=True)
                 return secs, 'ok'
-            except VisionMalformed:
+            except VisionMalformed as e:
+                if str(e) == _KHONG_CAU and i not in scan_ids and not any(
+                        s.get('questions') for s in _regex_page(i)):
+                    return [], 'ok'     # bìa, bảng đáp án, "HẾT": đừng tốn thêm 3 lượt đọc từng dải
                 reason = 'malformed'
             except VisionBlocked:
                 pass
@@ -2880,8 +3059,8 @@ def import_with_vision_9router(filepath: str, niner_key: str,
         doc_dedupe = 'last'
         # Tách 2 nguyên nhân: Google chặn (đổi model vô ích) ≠ AI trả kết quả hỏng/lỗi gọi
         blocked = [i + 1 for i, (_, st) in enumerate(results) if st.startswith('blocked')]
-        garbled = [i + 1 for i, (_, st) in enumerate(results)
-                   if st.startswith('malformed') or st == 'error']
+        garbled = [i + 1 for i, (_, st) in enumerate(results) if st.startswith('malformed')]
+        no_ai = [i + 1 for i, (_, st) in enumerate(results) if st == 'error']
         empty = [i + 1 for i, (secs, st) in enumerate(results) if st != 'ok' and not secs]
         if blocked:
             notes.append(
@@ -2893,6 +3072,10 @@ def import_with_vision_9router(filepath: str, niner_key: str,
                 f"AI trả kết quả hỏng ở trang {', '.join(map(str, garbled))} (lỗi của model, "
                 "không phải do Google chặn). Đã đọc lại theo từng dải và bù bằng lớp chữ của PDF: "
                 "THẦY KIỂM TRA LẠI các trang này.")
+        if no_ai:
+            notes.append(
+                f"Không gọi được AI ở trang {', '.join(map(str, no_ai))} (khóa hết lượt hoặc Google "
+                "quá tải) nên đọc bằng lớp chữ của PDF: THẦY KIỂM TRA LẠI các trang này.")
         filled = [(i + 1, st.split('+', 1)[1]) for i, (_, st) in enumerate(results)
                   if st.startswith('ok:fill+')]
         if filled:
@@ -2921,13 +3104,16 @@ def import_with_vision_9router(filepath: str, niner_key: str,
             print(f'[bù ví dụ] {e!r}', flush=True)
     if doc_dedupe == 'last' and merged_sections and not _counts_match(merged_sections, text_runs):
         notes.append(_count_warning(merged_sections, text_runs))
+    if scan_ids and (skipped := _skipped_numbers(merged_sections)):
+        notes.append(f"Đề scan: số câu nhảy cóc, không thấy Câu {', '.join(skipped[:12])}: THẦY KIỂM TRA LẠI.")
     if not merged_sections:
-        if gemini_key:
+        if gemini_key and not router_off():    # đang chạy bằng khóa trực tiếp thì vừa thử hết rồi
             try:
                 return import_with_vision(filepath, gemini_key)
             except Exception:
                 pass
         if fallback_doc:
+            fallback_doc.import_warning = ' '.join(notes) or 'AI không đọc được câu nào, THẦY KIỂM TRA LẠI.'
             return fallback_doc
         raise RuntimeError('9Router Vision không trả nội dung hợp lệ.')
 
@@ -3265,41 +3451,96 @@ def _call_gemini_text_json(md_content: str, gemini_key: str) -> str:
     """Gọi Gemini TEXT API (không phải Vision) để parse markdown → JSON.
     Nhanh hơn, rẻ hơn, không bị giới hạn ảnh.
     """
-    import google.generativeai as genai
-    genai.configure(api_key=gemini_key)
-
     # Giới hạn độ dài markdown (Gemini flash hỗ trợ 1M tokens nhưng để an toàn)
     max_chars = 80000
     if len(md_content) > max_chars:
         md_content = md_content[:max_chars] + '\n\n[... nội dung còn lại bị cắt bớt ...]'
 
-    prompt = MARKDOWN_JSON_PROMPT + md_content + '\n\nTrả về JSON:'
-    last_err = None
+    return _gemini_json(MARKDOWN_JSON_PROMPT + md_content + '\n\nTrả về JSON:', gemini_key, 200)
 
-    for model_name in _gemini_direct_models():
-        for use_mime in (True, False):
-            try:
-                model = genai.GenerativeModel(model_name)
-                cfg = {'max_output_tokens': 32768, 'temperature': 0.1}
-                if use_mime:
-                    cfg['response_mime_type'] = 'application/json'
-                resp = model.generate_content(prompt, generation_config=cfg,
-                                              request_options={'timeout': 300})
-                text = resp.text
-                if text and len(text.strip()) > 10:
-                    return text
-            except Exception as e:
-                last_err = e
-                err_s = str(e)
-                if '429' in err_s or 'quota' in err_s.lower():
-                    import time; time.sleep(5)
-                    break
-                if use_mime and ('mime' in err_s.lower() or 'unsupported' in err_s.lower()
-                                 or 'response_mime_type' in err_s.lower()):
-                    continue
-                break
 
-    raise RuntimeError(f'Gemini text API thất bại: {last_err}')
+_SRC_Q_RE = re.compile(r'(?m)^[ \t>]*\**[ \t]*(?:(C[âa]u|B[àa]i|V[íi][ \t]*d[ụu])[ \t]+(\d+)|(\d{1,3})[.)](?=[ \t]))')
+_SRC_ANSWERS_RE = re.compile(r'(?im)^\W*(?:hướng dẫn (?:giải|chấm|chi tiết)|lời giải|giải chi tiết|(?:bảng )?đáp án)'
+                             r'\b.{0,40}$')
+
+
+def _src_key(s) -> str:
+    """Chữ để dò một câu trong file gốc: chỉ còn chữ cái và chữ số, bỏ lệnh LaTeX, thẻ hình."""
+    s = re.sub(r'\{\{IMG_\d+\}\}|\\[A-Za-z]+', ' ', nfc(str(s or '')))
+    return re.sub(r'[\W_]+', '', s).lower()
+
+
+def _order_like_source(sections: list, src: str) -> Tuple[list, List[str]]:
+    """File Word: xếp các câu AI đọc ra về ĐÚNG THỨ TỰ của file gốc, kèm danh sách câu AI bỏ sót.
+    Thầy yêu cầu 14/11/2026: giữ nguyên thứ tự câu. AI hay gom câu theo dạng (25/12/2026, Haiku:
+    Câu 15–22 ở cuối file bị kéo lên ngay sau Câu 14 ở đầu file). Mỗi câu AI đọc ra được dò theo
+    nội dung xem nằm ở khúc "Câu n" nào của file; không dò được thì coi như đi liền câu trước nó."""
+    marks = list(_SRC_Q_RE.finditer(src))
+    if not marks or not sections:
+        return sections, []
+    cuts = [0] + [m.start() for m in marks] + [len(src)]
+    blocks = [_src_key(src[a:b]) for a, b in zip(cuts, cuts[1:])]      # khúc 0 = phần trước câu đầu
+
+    def pieces(s, step=12, size=24):
+        k = _src_key(s)[:400]
+        return [k[i:i + size] for i in range(0, max(1, len(k) - size + 1), step)] if len(k) >= 10 else []
+
+    items, prev = [], 0
+    for si, sec in enumerate(sections):
+        for q in (sec.get('questions') or [None]):
+            whole = (' '.join([str(q.get('text') or '')] + [str(x) for x in (q.get('options') or [])
+                                                            + (q.get('sub_items') or [])])
+                     if q else str(sec.get('intro') or ''))
+            ps = pieces(whole)
+            hit = [sum(p in b for p in ps) for b in blocks]
+            best = max(hit)
+            if best:
+                same = [k for k, n in enumerate(hit) if n == best]
+                prev = next((k for k in same if k >= prev), same[0])    # hai câu giống hệt nhau: lấy câu kế
+            items.append((prev, si, q))
+
+    # ── câu có trong file mà không thấy ở bản AI đọc ─────────────
+    read = _src_key(' '.join(str(x) for sec in sections for x in [sec.get('intro'), sec.get('label')] + [
+        y for q in (sec.get('questions') or []) for y in [q.get('text'), q.get('shared_context')]
+        + (q.get('options') or []) + (q.get('sub_items') or [])]))
+    used, lost = {k for k, _, q in items if q}, []
+    for k, m in enumerate(marks, 1):
+        ps = pieces(src[m.end():cuts[k + 1]])
+        # nhiều câu cùng mở đầu "Một vật dao động điều hòa…" → xét phần lớn nội dung, không xét một mẩu
+        if k not in used and len(ps) >= 2 and sum(p in read for p in ps) < 0.6 * len(ps):
+            lost.append(k)
+    num = [int(m.group(2) or m.group(3)) for m in marks]
+    for h in _SRC_ANSWERS_RE.finditer(src):         # phần lời giải cuối file (đánh số lại từ đầu): AI bỏ là đúng
+        after = [k for k, m in enumerate(marks, 1) if m.start() > h.start()]
+        if after and (after[0] == 1 or num[after[0] - 1] <= num[after[0] - 2]) and (
+                sum(k in lost for k in after) * 2 > len(after)):
+            lost = [k for k in lost if k < after[0]]
+            break
+    missing = [f"{marks[k - 1].group(1) or 'Câu'} {num[k - 1]}" for k in lost]
+
+    order = [k for k, _, _ in items]
+    if order == sorted(order):
+        return sections, missing
+    out, seen, whole_src = [], set(), ''.join(blocks)
+    for _, si, q in sorted(items, key=lambda x: x[0]):
+        sec = sections[si]
+        if _src_key(sec.get('label')) not in whole_src:
+            sec = {**sec, 'label': ''}             # tên phần AI tự đặt, nay phần đã dời chỗ → bỏ
+        if q is None:
+            out.append({**sec, 'questions': []})
+            continue
+        again = si in seen
+        if out and out[-1]['questions'] and (out[-1]['_si'] == si or (
+                again and out[-1].get('type') == sec.get('type'))):
+            out[-1]['questions'].append(q)
+            out[-1]['_si'] = si
+            continue
+        out.append({**sec, 'questions': [q], '_si': si, **({'label': '', 'intro': ''} if again else {})})
+        seen.add(si)
+    for sec in out:
+        sec.pop('_si', None)
+    print('[Nhập đề Word] AI đổi thứ tự câu → xếp lại theo file gốc', flush=True)
+    return out, missing
 
 
 def import_docx_pandoc(filepath: str, gemini_key: str = '') -> Tuple[Document, Optional[str]]:
@@ -3336,18 +3577,28 @@ def import_docx_pandoc(filepath: str, gemini_key: str = '') -> Tuple[Document, O
     html_name = pandoc_docx_to_html(filepath, pandoc_cmd, orig_dir)
 
     # Bước 3: Gemini text → JSON → Document
+    vi_sao = ''
     if gemini_key:
+        vi_sao = 'AI trả kết quả hỏng'
         try:
             raw_json = _call_gemini_text_json(md_content, gemini_key)
             data = _extract_and_parse_json(raw_json)
             if data:
+                data['sections'], thieu = _order_like_source(data.get('sections') or [], md_content)
                 doc = _json_to_document(data, title, {}, [], ph_map=ph_map, img_by_ord=img_map)
+                if thieu:
+                    doc.import_warning = (f"AI bỏ sót {len(thieu)} câu của file Word ({', '.join(thieu[:12])}"
+                                          f"{'…' if len(thieu) > 12 else ''}): THẦY KIỂM TRA LẠI và bổ sung.")
                 return doc, html_name
         except Exception as e:
             print(f'[Gemini text fallback] {e}', flush=True)
+            vi_sao = ('Đề dài, AI trả lời bị cắt giữa chừng' if isinstance(e, VisionMalformed) else
+                      'Không gọi được AI (khóa hết lượt hoặc Google quá tải)')
 
     # Fallback: parse markdown trực tiếp bằng regex
     doc = _parse_markdown_as_document(md_content, title, img_map, ph_map)
+    if vi_sao:
+        doc.import_warning = f'{vi_sao} nên app tự tách câu từ file Word: THẦY KIỂM TRA LẠI số câu và phương án.'
     return doc, html_name
 
 

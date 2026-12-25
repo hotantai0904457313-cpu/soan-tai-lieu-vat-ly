@@ -25,6 +25,7 @@ TESTS = [
     ('test_vision_json.py', 'đọc JSON của AI (hỏng/LaTeX/\\u), lọc trùng, đổi model khi chết'),
     ('test_shared_stem.py', 'câu ghép: dữ liệu + hình chung, prompt giải, xuất Word/PDF'),
     ('test_solve_fast.py', 'giải song song, tự chuyển khóa Gemini khi 9Router hết lượt'),
+    ('test_gemini_keys.py', 'nhiều khóa Gemini luân phiên, hết lượt thì đổi khóa, hết cả thì sang Claude — mọi luồng'),
     ('test_scan_detect.py', 'nhận diện trang scan (chống watermark)'),
     ('test_scan_pages_safety.py', 'PDF scan → Word không mất trang'),
     ('test_scan_figures.py', 'hình trang scan, toạ độ Gemini lẫn %/‰'),
@@ -48,7 +49,7 @@ TESTS = [
 # test: máy chủ ODL (cổng 5002) do test bật còn sống sau đó và Flask dùng lại, nó phải giữ
 # TMP thật. Bỏ qua tiền tố vatly_ (thư mục tạm của Flask khi xuất file, có thể đang chạy song song).
 TEMP = tempfile.gettempdir()
-_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+|test_file_xuat_\w+)$')
+_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+|test_file_xuat_\w+|test_gemini_keys_\w+)$')
 
 
 def _tmp_dirs():

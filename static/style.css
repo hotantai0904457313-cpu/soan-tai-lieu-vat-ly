@@ -1587,6 +1587,8 @@ button .ic + .ic { margin-left: -2px; }
 .hang.mot-dong { flex-wrap: nowrap; }
 .hang.mot-dong > input { flex: 1; min-width: 0; }
 .hang.mot-dong > .btn { flex-shrink: 0; }
+.o-khoa > .hang { margin-bottom: 6px; }
+.o-khoa .so-khoa { flex: 0 0 48px; font-size: 13px; color: var(--text-muted); }
 .o-tick { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .o-tick > input { width: 16px; height: 16px; flex-shrink: 0; }
 .nhan-o { font-size: 13px; }

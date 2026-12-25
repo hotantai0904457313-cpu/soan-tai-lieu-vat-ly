@@ -89,7 +89,7 @@ def patch(router=None, gemini=None, vision=None):
         CALLS.append(('gemini', model, prompt))
         return (gemini or fake_answer)(prompt)
 
-    def v(q, model, nk, nu, gk, scope, ctx, imgs, skip_router=False):
+    def v(q, model, nk, nu, gk, scope, ctx, imgs, skip_router=False, claude_key='', notices=None):
         CALLS.append(('vision', model, q.text, skip_router))
         return vision(q) if vision else f'Vision giải {q.text}'
 
@@ -312,6 +312,11 @@ def _slow():
 t = time.time()
 check('_hedged: lần 1 chậm → lấy lần 2', P._hedged(_slow, 0.3) == 'nhanh' and time.time() - t < 2)
 t = time.time()
+_dem = []
+MC.mark_router_down('thử')
+check('_hedged: đang chạy bằng khóa Gemini trực tiếp → chậm cũng không gửi trùng',
+      P._hedged(lambda: (_dem.append(1), time.sleep(0.5), 'xong')[2], 0.1) == 'xong' and len(_dem) == 1, _dem)
+MC.reset()
 check('_hedged: nhanh thì không gửi thêm', P._hedged(lambda: 'x', 5) == 'x' and time.time() - t < 1)
 try:
     P._hedged(lambda: (_ for _ in ()).throw(ValueError('lỗi ngay')), 5)
@@ -365,7 +370,7 @@ try:
     except Exception as e:  # noqa: BLE001
         check('hết hạn mức ngày → báo lỗi NGAY, không ngủ chờ', time.time() - t < 2, time.time() - t)
     check('chỉ gọi 1 lần, có đặt thời hạn', len(calls) == 1
-          and calls[0][1] == {'timeout': P.GEMINI_DIRECT_TIMEOUT}, calls)
+          and calls[0][1] == {'timeout': P.GEMINI_DIRECT_TIMEOUT, 'retry': None}, calls)
     check('model hết hạn mức được nhớ lại', MC.is_dead('gemini-thu'))
     _gdm = P._GEMINI_DIRECT_MODELS
     P._GEMINI_DIRECT_MODELS = ('gemini-thu', 'gemini-con-luot')
@@ -451,7 +456,7 @@ try:
 
         def generate_content(self, *a, **k):
             used.append(self.name)
-            if len(used) == 1:
+            if self.name == 'gemini-ban':
                 raise RuntimeError('503 This model is currently experiencing high demand.')
             return types.SimpleNamespace(text=' xong ')
     _fake.GenerativeModel = _M503
@@ -459,20 +464,108 @@ try:
     sys.modules['google.generativeai'] = _fake
     google.generativeai = _fake
     A.time.sleep = lambda s: None
+    _gms, A.GEMINI_MODELS = A.GEMINI_MODELS, ['gemini-ban', 'gemini-ranh']
     try:
-        r = A._call_gemini('p', A.GEMINI_MODELS[0], 'AIza')
+        r = A._call_gemini('p', 'gemini-ban', 'AIza')
     finally:
-        A.time.sleep = _osleep
+        A.time.sleep, A.GEMINI_MODELS = _osleep, _gms
         if _rm is not None:
             sys.modules['google.generativeai'] = _rm
         else:
             sys.modules.pop('google.generativeai', None)
         if _ra is not None:
             google.generativeai = _ra
-    check('Gemini 503 → model kế cùng khóa', r == 'xong' and used == A.GEMINI_MODELS[:2], used)
+    check('Gemini 503 → thử lại một lần rồi sang model kế', r == 'xong'
+          and used == ['gemini-ban'] * 2 + ['gemini-ranh'], used)
 finally:
     A._call_9router, A._call_gemini, A._call_claude = _o9, _og, _oc
     MC.reset()
+
+# ── Khóa Claude trực tiếp: câu có hình + model mới có khối suy nghĩ (25/12/2026) ──
+print('== Khóa Claude trực tiếp')
+import tempfile
+import anthropic
+import config as C
+from PIL import Image as PI
+
+_NS = types.SimpleNamespace
+_oa, _ud = anthropic.Anthropic, C.UPLOAD_DIR
+sent = []
+
+
+class _FakeClaude:
+    def __init__(self, api_key=None, **k):
+        self.messages = self
+
+    def create(self, **k):
+        sent.append(k)
+        return _NS(content=[_NS(type='thinking', thinking=''), _NS(type='text', text='[CÂU 1]\nChọn B')])
+
+
+_tmp = tempfile.mkdtemp(prefix='test_solve_fast_')
+try:
+    os.makedirs(os.path.join(_tmp, 'images'))
+    PI.new('RGB', (40, 30), 'white').save(os.path.join(_tmp, 'images', 'x.png'))
+    C.UPLOAD_DIR = _tmp
+    anthropic.Anthropic = _FakeClaude
+    check('_call_claude bỏ qua khối suy nghĩ, lấy đúng phần chữ',
+          A._call_claude('p', 'claude-x', 'sk-ant-x') == '[CÂU 1]\nChọn B')
+    check('chừa đủ chỗ cho phần suy nghĩ', sent[-1]['max_tokens'] >= 16000, sent[-1]['max_tokens'])
+    try:
+        A.claude_text(_NS(stop_reason='refusal', content=[]))
+        check('Claude từ chối → báo lỗi rõ', False)
+    except RuntimeError as e:
+        check('Claude từ chối → báo lỗi rõ', 'từ chối' in str(e))
+    q = make_doc(1, 0, 0, img_q={(0, 1)}).sections[0].questions[0]
+
+    def _n_img(k):
+        c = k['messages'][0]['content']
+        return sum(1 for b in c if b['type'] == 'image') if isinstance(c, list) else 0
+
+    sent.clear()
+    out = A._vision_solve_one(q, 'claude-sonnet-thu', claude_key='sk-ant-x')
+    check('chọn model Claude → câu có hình gửi KÈM HÌNH cho đúng model đó',
+          out and 'Chọn B' in out and sent[0]['model'] == 'claude-sonnet-thu' and _n_img(sent[0]) == 1)
+
+    # 9Router chết + không có khóa Gemini → Claude là đường cuối; khóa lạ thì không gọi
+    for m in MC.configured():
+        MC.mark_dead(m, 'thử')
+    import openai
+    _oo = openai.OpenAI
+    openai.OpenAI = lambda **k: (_ for _ in ()).throw(RuntimeError('Connection error'))
+    try:
+        sent.clear()
+        out = A._vision_solve_one(q, 'ag/a', niner_key='k', claude_key='sk-ant-x', skip_router=True)
+        check('mọi đường khác hỏng → Claude đọc hình', out and len(sent) == 1
+              and sent[0]['model'] == A.CLAUDE_MODEL_STRONG and _n_img(sent[0]) == 1, sent[:1])
+        sent.clear()
+        out = A._vision_solve_one(q, 'ag/a', niner_key='k', claude_key='sk-bxxx', skip_router=True)
+        check('khóa không phải Anthropic → không gọi Claude', out is None and not sent)
+    finally:
+        openai.OpenAI = _oo
+    MC.reset()
+
+    # Còn khóa Gemini chạy được thì KHÔNG đụng khóa Claude trả tiền
+    sent.clear()
+    _fake.GenerativeModel = lambda *a, **k: _NS(generate_content=lambda *x, **y: _NS(text='[CÂU 1] Chọn C'))
+    _rm, _ra = sys.modules.get('google.generativeai'), getattr(google, 'generativeai', None)
+    sys.modules['google.generativeai'] = _fake
+    google.generativeai = _fake
+    try:
+        out = A._vision_solve_one(q, 'ag/a', gemini_key='AIza', claude_key='sk-ant-x', skip_router=True)
+    finally:
+        if _rm is not None:
+            sys.modules['google.generativeai'] = _rm
+        else:
+            sys.modules.pop('google.generativeai', None)
+        if _ra is not None:
+            google.generativeai = _ra
+    check('Gemini còn chạy → không tốn tiền Claude', out and 'Chọn C' in out and not sent)
+finally:
+    anthropic.Anthropic, C.UPLOAD_DIR = _oa, _ud
+    MC.reset()
+    import shutil
+    shutil.rmtree(_tmp, ignore_errors=True)
 
 print(f'{ok} PASS, {fail} FAIL')
 sys.exit(1 if fail else 0)

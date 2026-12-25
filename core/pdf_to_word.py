@@ -623,14 +623,9 @@ def _call_ai_fix(prompt_text: str, gemini_api_key: str,
     # 2) Fallback: Gemini API truc tiep (bo qua neu da ngat mach)
     if gemini_api_key and not _ai_skip_gemini:
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=gemini_api_key)
-            gm = genai.GenerativeModel(_GEMINI_DIRECT_MODELS[0])
-            resp = gm.generate_content(
-                prompt_text,
-                request_options={"timeout": 30},
-            )
-            return resp.text.strip()
+            from core import gemini_keys
+            return gemini_keys.generate(gemini_api_key, _GEMINI_DIRECT_MODELS[0], prompt_text,
+                                        timeout=30).text.strip()
         except Exception as e:
             msg = str(e)
             if '429' in msg or 'RESOURCE_EXHAUSTED' in msg or 'quota' in msg.lower() \
@@ -1644,19 +1639,13 @@ _VISION_MAX_TOKENS = 16000              # nhánh 9Router (bằng core/importer.p
 _VISION_MAX_OUTPUT_GEMINI = 32768       # nhánh Gemini API trực tiếp
 # Thời hạn 1 lời gọi khóa Gemini trực tiếp. Không đặt thì SDK chờ tới 600 s MỖI lời gọi:
 # 20/12/2026 một trang bị chặn (recitation) đi hết 3 model trực tiếp → 18 trang mất 26 phút.
-GEMINI_DIRECT_TIMEOUT = 120             # s (bằng thời hạn nhánh 9Router)
+GEMINI_DIRECT_TIMEOUT = 90              # s
 
 
 def _retry_seconds(msg: str) -> float:
-    """Số giây Google bảo chờ trong lỗi 429 ("Please retry in 55m27.8s" / "retry in 23s")."""
-    import re as _re
-    m = _re.search(r'retry in\s+(?:(\d+)h)?(?:(\d+)m)?([\d.]+)s', msg or '', _re.I)
-    if not m:
-        return 0.0
-    try:
-        return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3))
-    except ValueError:
-        return 0.0
+    """Số giây Google bảo chờ trong lỗi 429."""
+    from core.gemini_keys import retry_seconds
+    return retry_seconds(msg)
 
 
 def _direct_quota_cooldown(msg: str) -> int:
@@ -1711,6 +1700,7 @@ def _hedged(fn, after: float):
     TRƯỚC (lần kia bỏ). Đo 16/10/2026: 1 trang AI trả chậm bất thường 72 s (bình
     thường ~10 s) kéo cả đề 23 trang từ 57 s lên 98 s. Lỗi trước `after` → ném ngay."""
     import concurrent.futures as cf
+    from core.model_chain import router_off
     ex = cf.ThreadPoolExecutor(max_workers=2)
     try:
         f1 = ex.submit(fn)
@@ -1718,6 +1708,9 @@ def _hedged(fn, after: float):
             return f1.result(timeout=after)
         except cf.TimeoutError:
             pass
+        if router_off():
+            # Đang chạy bằng khóa Gemini trực tiếp, mỗi khóa chỉ 20 lượt/ngày: không gửi trùng
+            return f1.result()
         nhat_ky.dem("gui_lai")
         pending = {f1, ex.submit(fn)}
         last = None
@@ -1740,12 +1733,30 @@ from core.page_gate import (MalformedReply, coverage, number_gaps, page_defects,
 def _vision_call(model: str, img_bytes: bytes, prompt: str,
                  niner_url: str = "", niner_key: str = "",
                  gemini_api_key: str = "", max_retries: int = 2) -> str:
-    """Như _vision_call_chain, kèm chống trang trả chậm bất thường (_hedged)."""
+    """Như _vision_call_chain, kèm chống trang trả chậm bất thường (_hedged). Không đường nào
+    gọi được (9Router + mọi khóa Gemini) → khóa Claude, nếu gemini_api_key có kèm. Claude nằm
+    NGOÀI _hedged để trang chậm không bị gửi — và tính tiền — hai lần; model chỉ định đích
+    danh (lượt đọc lại của trang chưa đạt) không chuyển sang Claude."""
+    from core import claude_read, gemini_keys
+    from core.model_chain import is_auto
     call = lambda: _vision_call_chain(model, img_bytes, prompt, niner_url, niner_key,  # noqa: E731
                                       gemini_api_key, max_retries)
-    if VISION_HEDGE_AFTER:
-        return _hedged(call, VISION_HEDGE_AFTER)
-    return call()
+    try:
+        return _hedged(call, VISION_HEDGE_AFTER) if VISION_HEDGE_AFTER else call()
+    except (VisionBlocked, VisionTruncated):
+        raise
+    except Exception as e:
+        ck = gemini_keys.claude_key(gemini_api_key)
+        if not ck or not is_auto(model):
+            raise
+        print(f"[PDF] khóa Gemini không gọi được ({str(e)[:160]}) → khóa Claude", flush=True)
+    text, cut = claude_read.read_page(img_bytes, prompt, ck)
+    text = strip_echo(text.strip(), prompt)
+    if not text:
+        raise RuntimeError("Claude trả rỗng")
+    if cut:
+        raise VisionTruncated(text)
+    return text
 
 
 def _vision_call_chain(model: str, img_bytes: bytes, prompt: str,
@@ -1773,19 +1784,15 @@ def _vision_call_chain(model: str, img_bytes: bytes, prompt: str,
             lambda m: _vision_call_one(m, img_bytes, prompt, niner_url, niner_key,
                                        gemini_api_key, max_retries),
             preferred=model, passthrough=(VisionBlocked, VisionTruncated))
-    except ModelDead as dead:
-        if not gemini_api_key:
+    except ModelDead:
+        models = _direct_models()
+        if not gemini_api_key or not models:
             raise
-        last = dead
-        for fb_model in _direct_models():
-            try:
-                return _vision_call_one(fb_model, img_bytes, prompt,
-                                        gemini_api_key=gemini_api_key, max_retries=1)
-            except VisionTruncated:
-                raise
-            except Exception as e:
-                last = e
-        raise last
+        # max_retries=0: chờ giới hạn theo phút là việc của first_model
+        from core.gemini_keys import first_model
+        return first_model(models, lambda m: _vision_call_one(
+            m, img_bytes, prompt, gemini_api_key=gemini_api_key, max_retries=0),
+            stop=(VisionTruncated,), any_error=True)
 
 
 def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
@@ -1803,7 +1810,7 @@ def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
     import time as _t
     import re as _re
     import base64 as _b64
-    from core.model_chain import ModelDead, looks_dead, looks_exhausted
+    from core.model_chain import ModelDead, looks_dead, looks_down, looks_exhausted
 
     is_router = "/" in model
     last = None
@@ -1839,15 +1846,16 @@ def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
                     raise VisionTruncated(text)
                 return text
             else:
-                import google.generativeai as genai
-                genai.configure(api_key=gemini_api_key)
-                gm = genai.GenerativeModel(model)
-                resp = gm.generate_content(
+                from core import gemini_keys
+                cfg = {"max_output_tokens": _VISION_MAX_OUTPUT_GEMINI, "temperature": 0.1}
+                if "JSON" in prompt:
+                    # Chỉ ép khi lời dặn xin JSON: PDF→Markdown xin Markdown thuần, ép thì
+                    # Google bọc cả trang trong {"page_content": "…"}
+                    cfg["response_mime_type"] = "application/json"
+                resp = gemini_keys.generate(
+                    gemini_api_key, model,
                     [{"mime_type": "image/png", "data": img_bytes}, prompt],
-                    generation_config={"response_mime_type": "application/json",
-                                       "max_output_tokens": _VISION_MAX_OUTPUT_GEMINI,
-                                       "temperature": 0.1},
-                    request_options={"timeout": GEMINI_DIRECT_TIMEOUT})
+                    config=cfg, timeout=GEMINI_DIRECT_TIMEOUT)
                 cand = resp.candidates[0] if getattr(resp, "candidates", None) else None
                 fr = getattr(cand, "finish_reason", None)
                 fr_name = str(getattr(fr, "name", fr) or "").upper()
@@ -1867,9 +1875,9 @@ def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
             msg = str(e)
             if is_router and not isinstance(e, VisionTruncated) and looks_dead(e):
                 raise ModelDead(msg[:200])
-            if is_router and not isinstance(e, VisionTruncated) and looks_exhausted(e):
-                # HẾT LƯỢT ("reset after 2h…") → chờ thử lại vô ích; run_chain đánh dấu
-                # model, thử model kế, hết cả thì _vision_call chuyển khóa Gemini
+            if is_router and not isinstance(e, VisionTruncated) and (looks_exhausted(e) or looks_down(e)):
+                # HẾT LƯỢT ("reset after 2h…") / 9Router không chạy → chờ thử lại vô ích;
+                # run_chain ghi nhớ, thử model kế, hết cả thì chuyển khóa Gemini
                 raise
             rate = ('429' in msg or 'RESOURCE_EXHAUSTED' in msg
                     or 'quota' in msg.lower() or 'exhausted' in msg.lower())
@@ -2496,7 +2504,7 @@ def _read_page_checked_impl(idx: int, img: tuple, fig_dir: Path, pdf_path: Path,
     Trả {'md', 'cache': được lưu bộ nhớ đệm, 'failed': trang hỏng, 'note': lý do ngờ}.
     Trước 17/12/2026: AI trả lệch dạng → rơi thẳng xuống ODL, bản bẹp công thức được coi
     là thành công và còn bị LƯU vào bộ nhớ đệm (chuyển lại vẫn ra bản hỏng)."""
-    from core.model_chain import is_auto, vision_models
+    from core.model_chain import is_auto, is_dead, router_off, vision_models
     b, w, h = img
     say = emit or (lambda *_: None)
     dpi = 216 if is_scan else 144
@@ -2513,7 +2521,7 @@ def _read_page_checked_impl(idx: int, img: tuple, fig_dir: Path, pdf_path: Path,
 
     tries = [model]
     if is_auto(model):
-        tries += vision_models(model)[1:]
+        tries += [m for m in vision_models(model)[1:] if not is_dead(m)]
     if gemini_api_key:
         tries += _direct_models(skip=model)
 
@@ -2526,8 +2534,10 @@ def _read_page_checked_impl(idx: int, img: tuple, fig_dir: Path, pdf_path: Path,
             md = _gemini_one_page(b, w, h, idx, fig_dir, model=mdl, scan=is_scan, dpi=dpi,
                                   max_retries=(4 if is_scan else 2) if k == 0 else 1,
                                   page_text=text, **kw)
-            # API không báo nhưng trông như bị cắt → đọc lại theo nửa trang
-            if _looks_truncated(md):
+            # API không báo nhưng trông như bị cắt → đọc lại theo nửa trang. Khóa trực tiếp thì
+            # API có báo (VisionTruncated), chỉ còn xét dấu $ lẻ: trang kết thúc bằng công thức
+            # từng bị đọc 3 lần dù không thiếu chữ nào
+            if _looks_truncated(md) and (md.count("$") % 2 or not router_off()):
                 say("gemini", f"Trang {idx+1} trông như bị cắt — đọc lại theo nửa trang…")
                 better = _halves()
                 if _meaningful_text_len(better) > _meaningful_text_len(md):

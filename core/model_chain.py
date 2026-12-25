@@ -26,6 +26,8 @@ _FALLBACK = ['ag/gemini-3-flash', 'ag/gemini-3.8-flash-low']
 VISION_AUTO = 'auto'
 
 DEAD_TTL = 600          # nhớ model chết 10 phút: không tốn ~3 s thử lại ở mỗi lượt gọi
+DOWN_TTL = 300          # 9Router KHÔNG CHẠY: nhớ 5 phút (mỗi lần nối hỏng mất 4–13 s, đo 25/12/2026)
+_down_until = 0.0
 _dead: dict = {}        # model -> (thời điểm đánh dấu, số giây nhớ)
 _lock = threading.Lock()
 
@@ -55,12 +57,41 @@ def primary() -> str:
     return vision_models()[0]
 
 
+def router_off() -> bool:
+    """Mọi model 9Router đang tắt / hết lượt / chết → các luồng đọc đề đang chạy bằng khóa trực
+    tiếp: API luôn báo bản trả lời có bị cắt hay không, và mỗi lượt đều đáng tiền."""
+    return all(is_dead(m) for m in vision_models())
+
+
 def is_auto(model) -> bool:
     return not model or model == VISION_AUTO
 
 
+def looks_down(err) -> bool:
+    """Không nối được tới 9Router (chưa bật / đã tắt) — khác với model chết hay hết lượt."""
+    low = str(err or '')[:400].lower()
+    return any(k in low for k in ('connection error', 'không kết nối được', 'connection refused'))
+
+
+def router_down() -> bool:
+    return time.time() < _down_until
+
+
+def mark_router_down(err='') -> None:
+    """Mọi model 9Router (tên có '/') nghỉ 5 phút → các trang / lượt sau đi thẳng khóa trực tiếp.
+    Lưu Cài đặt hoặc bấm "Kiểm tra 9Router" thấy đang chạy thì quên ngay (reset)."""
+    global _down_until
+    if router_down():
+        return              # tính từ lần nối hỏng đầu, không gia hạn → 5 phút sau tự thử nối lại
+    print(f'[Model] 9Router không chạy ({str(err)[:100]}) → dùng khóa trực tiếp', flush=True)
+    _down_until = time.time() + DOWN_TTL
+
+
 def is_dead(model: str) -> bool:
-    """Model đang bị đánh dấu chết HOẶC hết lượt (còn trong thời gian nhớ)."""
+    """Model đang bị đánh dấu chết HOẶC hết lượt (còn trong thời gian nhớ), hoặc là model
+    9Router trong lúc 9Router không chạy."""
+    if '/' in (model or '') and router_down():
+        return True
     with _lock:
         rec = _dead.get(model)
         if rec is None:
@@ -109,6 +140,8 @@ def cooldown_for(err) -> int:
 
 
 def reset() -> None:
+    global _down_until
+    _down_until = 0.0
     with _lock:
         _dead.clear()
 
@@ -141,16 +174,22 @@ def looks_dead(err=None, text=None) -> bool:
 def run_chain(call, preferred=None, passthrough: tuple = ()):
     """Gọi call(model) lần lượt theo vision_models(preferred).
     Model chết (ModelDead hoặc lỗi khớp looks_dead) → đánh dấu rồi thử model kế.
+    9Router không chạy → ModelDead ngay (nơi gọi chuyển khóa Gemini trực tiếp).
     Lỗi khác (mạng, 429, bị Google chặn…) → ném ra ngay cho nơi gọi xử lý như cũ.
     passthrough: các lớp lỗi mang NỘI DUNG trang (vd. VisionTruncated) — không soi
     nội dung của chúng để khỏi nhận nhầm chữ trong đề là dấu hiệu model chết."""
     last = None
     for m in vision_models(preferred):
+        if router_down():
+            raise ModelDead('9Router không chạy')
         try:
             return call(m)
         except Exception as e:  # noqa: BLE001
             if passthrough and isinstance(e, passthrough):
                 raise
+            if looks_down(e):
+                mark_router_down(e)
+                raise ModelDead('9Router không chạy') from e
             # Thứ tự xét quan trọng: 9Router bọc 404 (chết) thành 503 "... reset after 2m"
             # → xét "chết" trước, rồi mới tới "hết lượt" (cũng có "reset after")
             if looks_dead(e):

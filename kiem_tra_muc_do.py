@@ -23,6 +23,7 @@ if sys.stdout:
     sys.stdout.reconfigure(encoding='utf-8')
 
 from core.db import get_settings
+from core.gemini_keys import joined
 from core.document_model import Document, Section, Question
 from core.muc_do import classify_document
 
@@ -53,7 +54,7 @@ def main():
     for lan in range(1, a.lan + 1):
         doc, owner = build_doc(cases)
         t0 = time.time()
-        res = classify_document(doc, st.get('gemini_api_key', ''), st.get('claude_api_key', ''),
+        res = classify_document(doc, joined(st), st.get('claude_api_key', ''),
                                 st.get('niner_router_key', ''),
                                 st.get('niner_router_url', 'http://localhost:20128/v1'),
                                 model=model, force=True)

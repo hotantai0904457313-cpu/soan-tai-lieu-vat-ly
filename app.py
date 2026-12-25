@@ -16,6 +16,7 @@ from config import UPLOAD_DIR, EXPORT_DIR, ALLOWED_EXTENSIONS, IMAGE_EXTENSIONS
 from core.db import init_db, save_document, get_document, list_documents, delete_document
 from core.db import get_settings, update_settings, save_ai_history, get_ai_history, delete_ai_history
 from core.document_model import Document
+from core import claude_read, gemini_keys, model_chain
 
 app = Flask(__name__)
 CORS(app, expose_headers=['X-Saved-Dirs', 'X-Saved-Name', 'X-Azota-Notes', 'X-Azota-Pics'])
@@ -233,7 +234,8 @@ def api_import():
 
     try:
         settings   = get_settings()
-        gemini_key = settings.get('gemini_api_key', '')
+        gemini_key = gemini_keys.joined(settings, claude=True)
+        n_claude   = claude_read.count('nhap')
 
         import_method = 'standard'
         display_file  = orig_name
@@ -345,11 +347,19 @@ def api_import():
         if n_groups:
             print(f'[Câu ghép] {n_groups} nhóm dùng chung dữ liệu', flush=True)
 
+        # Phần lẫn trắc nghiệm / Đúng–Sai / trả lời ngắn → tách ở chỗ đổi dạng (thứ tự câu giữ nguyên)
+        from core.importer import split_mixed_sections
+        split_mixed_sections(doc)
+
+        # AI Vision bị chặn/lỗi 1 phần → đã đọc bù bằng lớp chữ, nhắc thầy kiểm tra
+        warning = getattr(doc, 'import_warning', '') or ''
+        if claude_read.count('nhap') > n_claude:
+            warning = ('Các khóa Gemini không gọi được (hết lượt hoặc Google quá tải) nên đề này đọc bằng '
+                       'khóa Claude của Thầy, có tính tiền. ' + warning).strip()
         return jsonify({'success': True, 'document': doc.to_dict(),
                         'original_file': display_file, 'original_ext': display_ext,
                         'import_method': import_method,
-                        # AI Vision bị chặn/lỗi 1 phần → đã đọc bù bằng lớp chữ, nhắc thầy kiểm tra
-                        'import_warning': getattr(doc, 'import_warning', '') or ''})
+                        'import_warning': warning})
     except Exception as e:
         if os.path.exists(orig_path):
             os.remove(orig_path)
@@ -371,7 +381,7 @@ def api_debug_vision():
         return jsonify({'error': 'Chỉ chấp nhận PDF, DOCX'}), 400
 
     settings   = get_settings()
-    gemini_key = settings.get('gemini_api_key', '')
+    gemini_key = gemini_keys.joined(settings)
     if not gemini_key:
         return jsonify({'error': 'Chưa cài API key Gemini'}), 400
 
@@ -498,6 +508,7 @@ def api_check_9router():
         r = req.get(f'{url}/models', headers=headers, timeout=15)
         if r.status_code == 200:
             models = [m['id'] for m in r.json().get('data', [])[:10]]
+            model_chain.reset()        # vừa bật lại → dùng ngay, không đợi hết 5 phút ghi nhớ "đang tắt"
             return jsonify({'running': True, 'models': models})
     except Exception as e:
         return jsonify({'running': False, 'error': str(e)})
@@ -577,7 +588,7 @@ def api_ai_solve_stream():
         return jsonify({'error': 'Không có kết nối internet — tính năng AI tạm dừng.'}), 503
 
     settings   = get_settings()
-    gemini_key = settings.get('gemini_api_key',   '')
+    gemini_key = gemini_keys.joined(settings)
     claude_key = settings.get('claude_api_key',   '')
     niner_key  = settings.get('niner_router_key', '')
     niner_url  = settings.get('niner_router_url', 'http://localhost:20128/v1')
@@ -619,7 +630,7 @@ def api_ai_solve():
         return jsonify({'error': 'Không có kết nối internet — tính năng AI tạm dừng.'}), 503
 
     settings      = get_settings()
-    gemini_key    = settings.get('gemini_api_key',   '')
+    gemini_key    = gemini_keys.joined(settings)
     claude_key    = settings.get('claude_api_key',   '')
     niner_key     = settings.get('niner_router_key', '')
     niner_url     = settings.get('niner_router_url', 'http://localhost:20128/v1')
@@ -633,8 +644,9 @@ def api_ai_solve():
     doc_id = data.get('doc_id')
 
     from core.ai_solver import solve_document
+    notices = []
     solutions = solve_document(doc, gemini_key, claude_key,
-                               niner_key, niner_url, model_th, model_ex)
+                               niner_key, niner_url, model_th, model_ex, notices=notices)
 
     if 'error' in solutions:
         return jsonify({'error': solutions['error']}), 400
@@ -642,7 +654,7 @@ def api_ai_solve():
     for q_id, sol_text in solutions.items():
         save_ai_history(doc_id, q_id, '', sol_text, 'claude' if claude_key else model_ex)
 
-    return jsonify({'success': True, 'solutions': solutions})
+    return jsonify({'success': True, 'solutions': solutions, 'notices': notices})
 
 
 @app.route('/api/ai/review', methods=['POST'])
@@ -654,7 +666,7 @@ def api_ai_review():
         return jsonify({'error': 'Không có kết nối internet.'}), 503
 
     settings   = get_settings()
-    gemini_key = settings.get('gemini_api_key', '')
+    gemini_key = gemini_keys.joined(settings)
     claude_key = settings.get('claude_api_key', '')
     niner_key  = settings.get('niner_router_key', '')
     niner_url  = settings.get('niner_router_url', 'http://localhost:20128/v1')
@@ -936,7 +948,7 @@ def api_ai_levels():
     if not check_internet():
         return jsonify({'error': 'Không có kết nối internet — tính năng AI tạm dừng.'}), 503
     settings = get_settings()
-    keys = (settings.get('gemini_api_key', ''), settings.get('claude_api_key', ''),
+    keys = (gemini_keys.joined(settings), settings.get('claude_api_key', ''),
             settings.get('niner_router_key', ''))
     if not any(keys):
         return jsonify({'error': 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.'}), 400
@@ -1189,7 +1201,7 @@ def api_docx_images():
         stats = extract_question_images(
             tmp_path, out_path, title=f'HÌNH BÀI TẬP — {base}',
             level=level,
-            gemini_key=s.get('gemini_api_key', '') if check_internet() else '',
+            gemini_key=gemini_keys.joined(s) if check_internet() else '',
             niner_url=s.get('niner_router_url', ''),
             niner_key=s.get('niner_router_key', ''))
         stats['saved_to'] = copy_to_destinations(out_path, s)
@@ -1311,13 +1323,14 @@ def _p2w_worker_loop():
 
             try:
                 settings = get_settings()
+                n_claude = claude_read.count('pdf')
                 out_path = os.path.join(EXPORT_DIR, item['out_name'])
                 if job.get('output') == 'markdown':
                     # OCR Gemini → Markdown sạch cho NotebookLM
                     result = convert_pdf_to_markdown(
                         item['src_path'], out_md=out_path,
                         page_range=job.get('page_range'),
-                        gemini_api_key=settings.get('gemini_api_key', ''),
+                        gemini_api_key=gemini_keys.joined(settings, claude=True),
                         niner_url=settings.get('niner_router_url', 'http://127.0.0.1:20128/v1'),
                         niner_key=settings.get('niner_router_key', ''),
                         progress_cb=_cb)
@@ -1336,7 +1349,7 @@ def _p2w_worker_loop():
                         item['src_path'], out_docx=out_path,
                         ocr_mode=job.get('ocr_mode', 'auto'),
                         method=job.get('method', 'auto'),
-                        gemini_api_key=settings.get('gemini_api_key', ''),
+                        gemini_api_key=gemini_keys.joined(settings, claude=True),
                         page_range=job.get('page_range'),
                         niner_url=settings.get('niner_router_url', 'http://127.0.0.1:20128/v1'),
                         niner_key=settings.get('niner_router_key', ''),
@@ -1358,6 +1371,10 @@ def _p2w_worker_loop():
                         f"Xong sau {result['seconds']}s" if not fp
                         else f"Xong sau {result['seconds']}s — {len(fp)} trang "
                              f"không đọc được: {fp}")
+                n_claude = claude_read.count('pdf') - n_claude
+                if n_claude:
+                    item['tinh_tien'] = (f"{n_claude} lượt đọc bằng khóa Claude, có tính tiền "
+                                         "(các khóa Gemini không gọi được)")
             except Exception as e:
                 item['status'] = 'error'
                 item['error'] = str(e)
@@ -1402,7 +1419,7 @@ def api_pdf_to_word():
         if not check_internet():
             return jsonify({'error': 'Không có kết nối internet — OCR Gemini cần mạng.'}), 503
         s = get_settings()
-        if not s.get('gemini_api_key') and not s.get('niner_router_key'):
+        if not gemini_keys.joined(s, claude=True) and not s.get('niner_router_key'):
             return jsonify({'error': 'Cần API key Gemini hoặc 9Router để OCR. Vào Cài đặt → AI.'}), 400
         method = 'gemini'
     else:
@@ -1482,6 +1499,7 @@ def api_pdf_to_word_status(job_id):
         'failed_pages': it.get('failed_pages') or [],
         'review': it.get('review') or [],
         'scan_pages': it.get('scan_pages') or [],
+        'tinh_tien': it.get('tinh_tien') or '',
     } for it in job['files']]
     all_done = all(it['status'] in ('done', 'error') for it in job['files'])
     return jsonify({'job_id': job_id, 'files': files, 'all_done': all_done})
@@ -1563,59 +1581,96 @@ def api_get_settings():
 
 @app.route('/api/settings', methods=['PUT'])
 def api_update_settings():
+    """Trường khóa để trống hoặc '***' = giữ khóa cũ; bỏ hẳn một khóa Gemini → ghi tên trường
+    trong 'bo_khoa'."""
     data = request.get_json()
     if not data:
         return jsonify({'error': 'Không có dữ liệu'}), 400
     current = get_settings()
-    filtered = {}
+    filtered = {k: '' for k in (data.pop('bo_khoa', None) or []) if k in gemini_keys.KEY_FIELDS}
     for k, v in data.items():
-        is_key_field = 'key' in k
-        existing = current.get(k, '')
-        # Bỏ qua nếu: gửi '***' hoặc '' về cho trường key đang có giá trị
-        if is_key_field and existing and v in ('***', ''):
-            continue
+        if 'key' in k:
+            # Dán chèn vào ô đang hiện *** hoặc dán kèm khoảng trắng → chỉ giữ phần khóa
+            v = str(v or '').replace('*', '').strip()
+            if k in filtered or (not v and current.get(k)):
+                continue
         filtered[k] = v
     update_settings(filtered)
+    gemini_keys.reset()        # khóa mới / đổi 9Router → quên "đang hết lượt", thử lại ngay
+    model_chain.reset()
     return jsonify({'success': True})
+
+
+def _test_gemini(key: str, so: int) -> dict:
+    """Thử MỘT khóa Gemini: lần lượt config.GEMINI_DIRECT_MODELS tới khi có model trả lời.
+    'dung' = Google nhận khóa này (kể cả khi đang hết lượt / quá tải)."""
+    gemini_keys.reset(key)
+    model_chain.reset()        # PDF→Word đang bỏ qua model này vì khóa cũ hết lượt → thử lại ngay
+    first = None
+    for mdl in config.GEMINI_DIRECT_MODELS:
+        try:
+            gemini_keys.generate(key, mdl, 'Trả lời đúng 1 từ: Vật lý', timeout=40, pauses=())
+        except Exception as e:
+            first = first or e
+            if gemini_keys.next_model_may_work(e):
+                continue
+            break
+        if first is None:
+            return {'ok': True, 'dung': True, 'message': f'Khóa {so} chạy tốt ({mdl}).'}
+        return {'ok': True, 'dung': True, 'message': f'Khóa {so} chạy được, nhưng {config.GEMINI_DIRECT_MODELS[0]} '
+                                                     f'đang bận hoặc hết lượt nên app tạm dùng {mdl}.'}
+    mdl = config.GEMINI_DIRECT_MODELS[0]
+    if gemini_keys.overloaded(first) and gemini_keys.accepted(key, mdl):
+        return {'ok': True, 'dung': True, 'message': f'Khóa {so} đúng. Google đang quá tải {mdl} nên lúc này '
+                                                     'trả lời chậm.'}
+    return {'ok': False, 'dung': gemini_keys.key_ok(first),
+            'message': f'Khóa {so}: {gemini_keys.explain(first, key)}'}
 
 
 @app.route('/api/settings/test-ai', methods=['POST'])
 def api_test_ai():
     data = request.get_json() or {}
     api_type = data.get('type', 'gemini')
-    api_key  = data.get('key', '')
+    api_key  = str(data.get('key') or '').replace('*', '').strip()
+    _key_field = {'gemini': 'gemini_api_key', 'claude': 'claude_api_key',
+                  'niner': 'niner_router_key'}.get(api_type)
+    if api_type == 'gemini' and data.get('field') in gemini_keys.KEY_FIELDS:
+        _key_field = data['field']
     # Nếu ô key đang bị che (***) hoặc trống → dùng key đã lưu trong cài đặt
-    if not api_key or api_key == '***':
-        _s = get_settings()
-        _key_field = {'gemini': 'gemini_api_key', 'claude': 'claude_api_key',
-                      'niner': 'niner_router_key'}.get(api_type)
-        if _key_field:
-            api_key = _s.get(_key_field, '') or ''
+    moi = bool(api_key)
+    if not api_key and _key_field:
+        api_key = get_settings().get(_key_field, '') or ''
+
+    def _luu(kq: dict, dung: bool) -> dict:
+        """Khóa vừa dán mà đúng thì lưu luôn: 25/12/2026 Thầy bấm Kiểm tra thấy chạy tốt rồi thôi,
+        không bấm Lưu, khóa thứ hai không được ghi."""
+        if not (moi and dung and data.get('luu')):
+            return kq
+        trung = [i + 1 for i, f in enumerate(gemini_keys.KEY_FIELDS)
+                 if api_type == 'gemini' and f != _key_field and get_settings().get(f) == api_key]
+        if trung:
+            return {**kq, 'ok': False, 'message': f'Khóa này trùng với Khóa {trung[0]}, app chỉ tính là một khóa. '
+                                                  'Thầy dán khóa của tài khoản khác.'}
+        update_settings({_key_field: api_key})
+        gemini_keys.reset()
+        return {**kq, 'da_luu': True, 'message': kq['message'] + ' Đã lưu.'}
     if not api_key:
         return jsonify({'ok': False, 'message': 'API key trống'})
     if not check_internet():
         return jsonify({'ok': False, 'message': 'Không có kết nối internet'})
     try:
         if api_type == 'gemini':
-            import google.generativeai as genai
-            genai.configure(api_key=api_key)
-            # Thử lần lượt các model từ nhẹ đến nặng để kiểm tra key
-            for model_name in config.GEMINI_DIRECT_MODELS:
-                try:
-                    m = genai.GenerativeModel(model_name)
-                    r = m.generate_content('Trả lời đúng 1 từ: Vật lý')
-                    return jsonify({'ok': True, 'message': f'Kết nối thành công ({model_name}): {r.text.strip()[:50]}'})
-                except Exception as inner:
-                    err = str(inner)
-                    if '429' not in err and 'quota' not in err.lower() and 'not found' not in err.lower():
-                        raise
-            return jsonify({'ok': False, 'message': 'API key hợp lệ nhưng đã hết quota free tier. Thử lại sau vài phút.'})
+            kq = _test_gemini(api_key, gemini_keys.KEY_FIELDS.index(_key_field) + 1)
+            return jsonify(_luu(kq, kq.pop('dung')))
         elif api_type == 'claude':
             import anthropic
             c = anthropic.Anthropic(api_key=api_key)
-            msg = c.messages.create(model=config.CLAUDE_MODEL_FAST, max_tokens=10,
+            from core.ai_solver import claude_text
+            # Model 5.x suy nghĩ trước khi trả lời → chừa chỗ, 10 token là không ra chữ nào
+            msg = c.messages.create(model=config.CLAUDE_MODEL_FAST, max_tokens=1024,
                                     messages=[{'role': 'user', 'content': 'Trả lời 1 từ: Vật lý'}])
-            return jsonify({'ok': True, 'message': f'Kết nối thành công: {msg.content[0].text}'})
+            return jsonify(_luu({'ok': True, 'message': f'Khóa Claude chạy tốt ({config.CLAUDE_MODEL_FAST}).'},
+                                bool(claude_text(msg)) and api_key.startswith('sk-ant')))
         elif api_type == 'niner':
             import requests as req, re as _re
             base_url = data.get('url', 'http://localhost:20128/v1')
@@ -1645,10 +1700,16 @@ def api_test_ai():
                     msg = ''.join(parts).strip()
                 else:
                     msg = json.loads(raw)['choices'][0]['message']['content']
+                model_chain.reset()    # thôi nhớ "9Router đang tắt"
                 return jsonify({'ok': True, 'message': f'9Router OK ({model}): {msg.strip()[:50]}'})
             return jsonify({'ok': False, 'message': f'Lỗi {r.status_code}: {r.text[:100]}'})
     except Exception as e:
-        return jsonify({'ok': False, 'message': str(e)})
+        msg = str(e)
+        if api_type == 'claude' and 'credit balance' in msg:
+            msg = 'Khóa Claude đúng nhưng tài khoản hết tiền. Thầy nạp thêm ở console.anthropic.com.'
+        elif api_type == 'claude' and ('x-api-key' in msg or 'authentication' in msg):
+            msg = 'Anthropic không nhận khóa này. Thầy kiểm lại đã dán đủ ký tự chưa.'
+        return jsonify({'ok': False, 'message': msg})
 
 
 @app.route('/api/status', methods=['GET'])
