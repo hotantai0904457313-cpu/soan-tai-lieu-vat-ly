@@ -12,6 +12,7 @@ Pipeline:
 Module THUẦN (không phụ thuộc Flask). app.py gọi convert_pdf_to_word() rồi
 tự copy sang Downloads/OneDrive bằng copy_to_destinations().
 """
+from core.chu_viet import TEXT_ONLY, nfc
 import os
 import sys
 import time
@@ -22,6 +23,7 @@ import subprocess
 import threading
 import urllib.request
 from pathlib import Path
+import re
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 VENV_MARKER = BASE_DIR / "venv_marker"
@@ -56,6 +58,7 @@ _PY_SCRIPTS = Path(os.path.dirname(os.path.abspath(__file__))).parent / (
 )
 # Model Vision: 'auto' = thử lần lượt config.VISION_MODELS, model chết tự chuyển model kế
 from core.model_chain import VISION_AUTO
+from core import nhat_ky_p2w as nhat_ky
 
 # Tim Scripts directory tu sys.executable
 import sys as _sys
@@ -274,6 +277,17 @@ def _strip_page_markers(md_path: Path) -> Path:
     return md_path
 
 
+_STAGE_ERRORS: dict = {}     # đường dẫn md → các bước bị bỏ qua vì lỗi code
+
+
+def _stage_error(md_path: Path, stage: str, e: Exception) -> None:
+    """Một bước quy tắc bị lỗi code: vẫn xuất Word nhưng PHẢI hiện lên bảng soát. Trước đây
+    chỉ in ra log (app chạy pythonw, không ai thấy) → cả bộ quy tắc im lặng không chạy."""
+    print(f'[PDF→Word] Lỗi {stage}: {e!r}', flush=True)
+    _STAGE_ERRORS.setdefault(str(md_path), []).append(f'Bước "{stage}" của app bị lỗi ({e!r:.90}) — '
+                                                      'báo lại để sửa, các quy tắc của bước này chưa được áp dụng')
+
+
 def _run_pandoc(md_path: Path, out_docx: Path) -> Path:
     out_docx = out_docx.resolve()
     out_docx.parent.mkdir(parents=True, exist_ok=True)
@@ -293,12 +307,25 @@ def _run_pandoc(md_path: Path, out_docx: Path) -> Path:
     # trước xuống đoạn riêng. Phải chạy TRƯỚC _apply_bold_formatting.
     try:
         from core.shared_stem import fix_markdown_stems
-        raw = md_path.read_text(encoding="utf-8", errors="replace")
-        fixed = fix_markdown_stems(raw)
+        raw = nfc(md_path.read_text(encoding="utf-8", errors="replace"))
+        # BẤT BIẾN (Thầy chốt 14/11 + 26/11/2026): câu Đúng-Sai KHÔNG BAO GIỜ ra bảng /
+        # khung kẻ — mỗi ý a) b) c) d) một dòng chữ. Chốt ở đây cho MỌI method (AI hay
+        # tự chép "| Phát biểu | Đ | S |" → Pandoc dựng bảng Word).
+        raw0, raw = raw, plain_ds_md_tables(re.sub(r'(?:&nbsp;[ \t]*)+', ' ', raw))
+        # Gạch đầu dòng "- …" ngay dưới dòng chữ (không dòng trống) → Pandoc nối cả
+        # mấy ý vào MỘT đoạn ("1. Sự rơi tự do - Trong không khí… - Lực cản…")
+        raw = _BULLET_AFTER_TEXT_RE.sub(r'\1\n\n', raw)
+        if raw != raw0:
+            md_path.write_text(raw, encoding="utf-8")
+        # Câu đánh số trần "8." của trang ODL → "Câu 8." (trước câu ghép: nó tìm "Câu")
+        fixed = fix_markdown_stems(_promote_bare_numbers(_join_dangling_stems(raw)))
+        # Dòng "**Câu N.**" ngay dưới dòng chữ (không dòng trống) → Pandoc gộp 2 câu
+        # thành 1 đoạn ("Câu 29 … Đáp số: … Câu 30 …") → luôn mở đoạn mới
+        fixed = _CAU_PARA_RE.sub(r'\1\n\n', fixed)
         if fixed != raw:
             md_path.write_text(fixed, encoding="utf-8")
     except Exception as e:
-        print(f'[PDF→Word] Lỗi xử lý câu ghép: {e!r}', flush=True)
+        _stage_error(md_path, 'xử lý câu ghép / bảng Đúng-Sai', e)
 
     # Định dạng đề (CHOKEPOINT cho MỌI method odl/gemini/hybrid/marker):
     # tách đáp án A/B/C/D mỗi cái 1 dòng, Câu/Bài/PHẦN xuống dòng, xoá bullet,
@@ -317,22 +344,18 @@ def _run_pandoc(md_path: Path, out_docx: Path) -> Path:
         # prepare_word_math: chuỗi chung với xuất Word từ editor — gồm cả bọc
         # LaTeX trần thành cụm và bỏ dấu tiếng Việt trong công thức (trước đây
         # đường PDF→Word thiếu bước này → AIOMT không dịch được \text{đến}).
-        import re
         from core.latex_normalize import prepare_word_math
         raw = md_path.read_text(encoding="utf-8", errors="replace")
         md = prepare_word_math(raw)
-        # Pandoc chạy với -tex_math_dollars → nội dung $...$ là Markdown thường,
-        # mà Markdown coi "\%" "\," "\{" là ký tự thoát và NUỐT dấu "\" → Word
-        # nhận "100%" trần (với AIOMT, % là chú thích LaTeX → nuốt phần sau).
-        # Nhân đôi "\" trước dấu câu ASCII trong công thức để Pandoc trả lại "\%".
-        md = re.sub(r'\$[^$\n]+\$',
-                    lambda m: re.sub(r'\\(?=[!-/:-@\[-`{-~])', r'\\\\', m.group(0)),
-                    md)
+        # Pandoc chạy với -tex_math_dollars → nội dung $...$ là Markdown thường: nó nuốt
+        # "\" trong "\%", hiểu "^2A^" là chữ nhỏ phía trên ($\omega^2A^2$ → $\omega2A2$),
+        # đổi "'" thành "’". Thoát mọi dấu trong công thức → Word nhận y nguyên.
+        md = protect_math(balance_bold(md))
         md_path.write_text(md, encoding="utf-8")
     except Exception as e:
         # Không chặn xuất Word, nhưng KHÔNG được im lặng: lỗi ở đây = công thức
         # không qua chuẩn hoá AIOMT (từng nuốt NameError khiến cả bước bị bỏ qua)
-        print(f'[PDF→Word] Lỗi chuẩn hoá công thức: {e!r}', flush=True)
+        _stage_error(md_path, 'chuẩn hoá công thức', e)
 
     # GIỮ $...$ dạng TEXT literal (không chuyển OMML) để công cụ LaTeX trên Word
     # của thầy tự chuyển. -tex_math_dollars: $ là text; -raw_tex: \vec, \frac... giữ nguyên.
@@ -340,7 +363,7 @@ def _run_pandoc(md_path: Path, out_docx: Path) -> Path:
         pandoc,
         md_path.name,
         "-o", str(out_docx),
-        "--from=markdown-tex_math_dollars-raw_tex",
+        "--from=markdown-tex_math_dollars-raw_tex-superscript-subscript",
         "--wrap=none",
     ]
     proc = subprocess.run(cmd, cwd=str(md_path.parent), capture_output=True,
@@ -361,29 +384,103 @@ def _odl_server_ready() -> bool:
         return False
 
 
+_ODL_START_LOCK = threading.Lock()   # một lúc chỉ MỘT luồng bật / chờ máy chủ ODL
+_ODL_PROC = [None]                   # tiến trình máy chủ do app này bật gần nhất
+
+
 def _ensure_odl_server(progress_cb=None) -> bool:
-    """Khởi động opendataloader-pdf-hybrid server nếu chưa chạy."""
+    """Khởi động opendataloader-pdf-hybrid server nếu chưa chạy.
+
+    KHÔNG bật trùng: từ khi máy chủ bật ở luồng nền (_OdlWarmup), lần chuyển kế tiếp có
+    thể tới trong lúc máy chủ còn đang nạp mô hình (chưa nghe cổng). Luồng tới sau chờ
+    luồng trước (khoá) rồi kiểm lại; tiến trình đã bật mà còn sống thì chỉ chờ tiếp chứ
+    không bật thêm cái thứ hai (mỗi cái nạp cả mô hình docling vào RAM)."""
     if _odl_server_ready():
         return True
-    # Dung duong dan tuyet doi, tranh phu thuoc PATH
-    odl_cmd = (str(ODL_HYBRID_EXE) if ODL_HYBRID_EXE.exists()
-               else shutil.which("opendataloader-pdf-hybrid"))
-    if not odl_cmd:
-        return False
-    MARKER_OUT.mkdir(parents=True, exist_ok=True)
-    logf = open(MARKER_OUT / "odl_server.log", "ab")
-    flags = 0x08000000 if os.name == "nt" else 0
-    subprocess.Popen(
-        [odl_cmd, "--port", str(ODL_SERVER_PORT)],
-        stdout=logf, stderr=logf, creationflags=flags, env=_java_env(),
-    )
-    if progress_cb:
-        progress_cb("odl", "Đang khởi động OpenDataLoader server…")
-    for _ in range(30):
-        time.sleep(2)
+    with _ODL_START_LOCK:
         if _odl_server_ready():
             return True
-    return False
+        proc = _ODL_PROC[0]
+        if proc is None or proc.poll() is not None:
+            # Dung duong dan tuyet doi, tranh phu thuoc PATH
+            odl_cmd = (str(ODL_HYBRID_EXE) if ODL_HYBRID_EXE.exists()
+                       else shutil.which("opendataloader-pdf-hybrid"))
+            if not odl_cmd:
+                return False
+            MARKER_OUT.mkdir(parents=True, exist_ok=True)
+            flags = 0x08000000 if os.name == "nt" else 0
+            with open(MARKER_OUT / "odl_server.log", "ab") as logf:
+                _ODL_PROC[0] = subprocess.Popen(
+                    [odl_cmd, "--port", str(ODL_SERVER_PORT)],
+                    stdout=logf, stderr=logf, creationflags=flags, env=_java_env(),
+                )
+        if progress_cb:
+            progress_cb("odl", "Đang khởi động OpenDataLoader server…")
+        for _ in range(30):
+            time.sleep(2)
+            if _odl_server_ready():
+                return True
+        return False
+
+
+class _OdlWarmup:
+    """Bật máy chủ ODL ở LUỒNG NỀN, chỉ CHỜ ở chỗ thật sự gọi ODL (24/12/2026).
+
+    Trước đây chế độ lai gọi _ensure_odl_server và đứng chờ TRƯỚC khi phân loại trang:
+    máy chủ (Java + mô hình docling) đang nguội thì mất 45–78 s dù cuối cùng 0 trang đi
+    ODL — mà từ khi có bất biến B11 hầu hết đề không còn trang nào đi ODL. Nay máy chủ
+    ấm dần trong lúc phân loại + AI đọc; `wait()` đặt ngay trước mỗi lời gọi ODL nên lúc
+    ODL chạy, máy chủ ở đúng trạng thái như cách cũ → đầu ra không đổi.
+
+    `wait()` gọi được từ nhiều luồng, nhiều lần; không bao giờ ném lỗi."""
+
+    def __init__(self, emit=None):
+        self._emit = emit
+        self.ok = None                  # None = còn đang bật; True / False = kết quả
+        self._lock = threading.Lock()
+        self._told_wait = self._told_fail = False
+        self._th = threading.Thread(target=self._run, name="odl-warmup", daemon=True)
+        self._th.start()
+
+    def _run(self):
+        try:
+            self.ok = bool(_ensure_odl_server())
+        except Exception:
+            self.ok = False
+
+    def _say(self, msg):
+        if self._emit:
+            try:
+                self._emit("odl", msg)
+            except Exception:
+                pass
+
+    def wait(self, parallel: bool = True) -> bool:
+        """Chờ tới khi biết máy chủ đã bật (hoặc không bật được). parallel=True: luồng
+        khác vẫn đang đọc trang → thời gian đứng chờ ghi riêng (nhat_ky.cho), không tính
+        thành một bước nối tiếp; False: cả lần chuyển đang đứng chờ → mốc 'khoi_dong_odl'."""
+        t0 = time.time()
+        try:
+            if self._th.is_alive():
+                with self._lock:
+                    tell, self._told_wait = (not self._told_wait), True
+                if tell:
+                    self._say("Đang khởi động OpenDataLoader server…")
+                self._th.join()
+            if not self.ok:
+                with self._lock:
+                    tell, self._told_fail = (not self._told_fail), True
+                if tell:
+                    self._say("ODL server không khởi động được — tiếp tục với fallback (chậm hơn)")
+        except Exception:
+            pass
+        if parallel:
+            dt = time.time() - t0
+            if dt >= 0.05:
+                nhat_ky.cho("khoi_dong_odl", dt)
+        else:
+            nhat_ky.moc("khoi_dong_odl")
+        return bool(self.ok)
 
 
 def _strip_pdf_encryption(pdf_path: Path, progress_cb=None) -> Path:
@@ -410,7 +507,7 @@ def _strip_pdf_encryption(pdf_path: Path, progress_cb=None) -> Path:
             return pdf_path
         MARKER_OUT.mkdir(parents=True, exist_ok=True)
         dec = MARKER_OUT / (_safe_stem(pdf_path.name) + "_giai_ma.pdf")
-        doc.save(str(dec), encryption=fitz.PDF_ENCRYPT_NONE)
+        doc.save(str(dec), encryption=fitz.PDF_ENCRYPT_NONE, no_new_id=True)
         if progress_cb:
             try:
                 progress_cb("detect", "PDF có mã hoá (khoá quyền) — đã gỡ để OpenDataLoader đọc được")
@@ -676,8 +773,11 @@ def _strip_answer_bullets(md_path: Path) -> Path:
 
     # Go $ / $$ boc nham quanh dap an (vd "$$A. 15. B. 30...$$") truoc khi tach dong
     try:
-        from core.latex_normalize import unwrap_pseudo_math
-        content = unwrap_pseudo_math(content)
+        # chữ Việt trong công thức ("2\text{ tấn}", "W_{đ}") xử lý TRƯỚC: unwrap thấy chữ có dấu
+        # là gỡ luôn $ của cả công thức
+        from core.latex_normalize import (_tidy_spans, strip_accents_in_math,
+                                          unwrap_pseudo_math)
+        content = unwrap_pseudo_math(strip_accents_in_math(_tidy_spans(content)))
     except Exception:
         pass
 
@@ -746,6 +846,193 @@ def _parse_page_range(page_range: str, total_pages: int) -> list:
     return sorted(p for p in pages if 0 <= p < total_pages)
 
 
+# ── Tiêu đề lớn "A. LÝ THUYẾT" / "B. BÀI TẬP TÍNH TOÁN" ≠ phương án A/B ──────────────
+_VN_UP = 'A-ZĐÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+_CAPS_HEAD_RE = re.compile(
+    r'^[ \t]*\*{0,2}[ \t]*([A-D])[ \t]*\.[ \t]*\*{0,2}[ \t]*'
+    r'([' + _VN_UP + r'][' + _VN_UP + r'0-9 \t\-–:,/()]*[' + _VN_UP + r')])[ \t]*\*{0,2}[ \t]*$')
+
+
+def _protect_caps_headings(content: str) -> str:
+    """Dòng "A. LÝ THUYẾT", "**B.** BÀI TẬP TÍNH TOÁN" (chữ IN HOA, ≥ 2 từ, dòng sau KHÔNG
+    phải phương án kế tiếp) là TIÊU ĐỀ PHẦN → "**A. LÝ THUYẾT**". Trước đây bị in đậm
+    như phương án "**B.** BÀI TẬP…" → Word/Azota hiểu là phương án B của câu trước."""
+    lines = content.split('\n')
+    for i, ln in enumerate(lines):
+        m = _CAPS_HEAD_RE.match(ln)
+        if not m or len(m.group(2).split()) < 2:
+            continue
+        nxt = next((x for x in lines[i + 1:i + 4] if x.strip()), '')
+        if re.match(r'^[ \t]*\*{0,2}\(?' + chr(ord(m.group(1)) + 1) + r'\*{0,2}[.)]', nxt):
+            continue                    # "A. ĐẲNG NHIỆT." rồi "B. …" → phương án thật
+        lines[i] = f'**{m.group(1)}. {m.group(2).strip()}**'
+    return '\n'.join(lines)
+
+
+# ── Câu đánh số trần "8. …" (không có chữ "Câu") → "**Câu 8.** …" ────────────────────
+_CAU_NUM_RE = re.compile(r'^[ \t]*\*{0,2}[ \t]*C[âa]u[ \t]+(\d{1,3})\b', re.IGNORECASE)
+_BARE_NUM_RE = re.compile(
+    r'^[ \t]*(?:[-•▪◦][ \t]+)?\*{0,2}(\d{1,3})\\?\.\*{0,2}[ \t]+(?=\S)(.{10,})$')
+_OPT_OR_SUB_RE = re.compile(
+    r'^[ \t]*\*{0,2}\(?(?:[A-D]\*{0,2}[.)]|[a-d]\*{0,2}\))|^[ \t]*\W{0,3}[ \t]*Đáp số\s*:'
+    r'|^[ \t]*\**[ \t]*Điền đáp án', re.IGNORECASE)
+
+
+_STEM_TAIL_RE = re.compile(
+    r'(?:s[ửu]\s*d[ụu]ng|d[ùu]ng|d[ữu]\s*li[ệe]u|th[ôo]ng\s*tin|d[ữu]\s*ki[ệe]n)[^\n]{0,80}?'
+    r'c[âa]u\s*(\d{1,3})\s*(?:v[àa]|,|-|–|đ[ếe]n)\s*\**\s*$', re.IGNORECASE)
+_FAKE_Q_RE = re.compile(r'^[ \t]*\*{0,2}[ \t]*C[âa]u[ \t]+(\d{1,3})[ \t]*[:.]?[ \t]*\*{0,2}[ \t]*(.*)$',
+                        re.IGNORECASE)
+
+
+_CAU_PARA_RE = re.compile(r'(?m)^([^\n]*\S[^\n]*)\n(?=[ \t]*\*\*C[âa]u[ \t]+\d+[.:])')
+
+
+def _join_dangling_stems(content: str) -> str:
+    """Câu dẫn câu ghép vắt dòng/vắt TRANG: "Sử dụng … cho Câu 27 và" rồi (hình, dòng
+    trống, mốc trang) "**Câu 28:** Đồ thị ở hình bên…" — dòng sau là phần còn lại của câu
+    dẫn chứ không phải Câu 28 (Gemini đọc trang sau thấy "Câu 28:" đầu trang nên in
+    đậm như câu hỏi; Câu 27 thật phía dưới bị lệch số). Nối lại thành 1 dòng; hình
+    nằm giữa giữ nguyên ngay sau câu dẫn."""
+    lines = content.split('\n')
+    for i, ln in enumerate(lines):
+        m = _STEM_TAIL_RE.search(ln.replace('**', ''))
+        if not m:
+            continue
+        n = int(m.group(1))
+        j = i + 1
+        while j < len(lines) and j - i <= 8 and (not lines[j].strip()
+                                                 or lines[j].lstrip().startswith(('![', '<!--', '---'))):
+            j += 1
+        if j >= len(lines) or j - i > 8:
+            continue
+        f = _FAKE_Q_RE.match(lines[j])
+        if not f or not (n < int(f.group(1)) <= n + 6):
+            continue
+        rest = f.group(2).strip()
+        lines[i] = ln.rstrip() + f' Câu {f.group(1)}: ' + rest
+        lines[j] = ''
+    return '\n'.join(lines)
+
+
+def _promote_bare_numbers(content: str) -> str:
+    """Trang đi ODL giữ nguyên số trần "8. Một lượng khí…" (Gemini thì tự viết "Câu 8.")
+    → Pandoc biến thành danh sách đánh số tự động, Word mất số câu (T0206: Câu 7 → câu
+    không số → Câu 12). Nâng thành "**Câu N.**" khi: số liền dãy với câu đứng trước /
+    sau (Câu 7 → 8 → … → Câu 12), HOẶC ngay sau có phương án A./ý a) trước câu kế.
+    Dòng "1. Đồ thị đường đẳng nhiệt" của phần lý thuyết không có phương án và không
+    liền dãy với câu nào → giữ nguyên."""
+    lines = content.split('\n')
+    marks = []                  # (chỉ số dòng, số, là_câu)
+    for i, ln in enumerate(lines):
+        m = _CAU_NUM_RE.match(ln)
+        if m:
+            marks.append([i, int(m.group(1)), True])
+            continue
+        m = _BARE_NUM_RE.match(ln)
+        # "**1. Sự rơi tự do**" — cả dòng in đậm = TIÊU ĐỀ mục lý thuyết, không phải câu
+        # (các mục a) b) bên dưới từng làm nó bị nâng thành "Câu 1." kèm "**" thừa)
+        _s = ln.strip()
+        if _s.startswith('**') and _s.endswith('**') and _s.count('**') == 2:
+            continue
+        if m and not m.group(2).lstrip('*').startswith(('$', '|')):
+            marks.append([i, int(m.group(1)), False])
+    if not any(not c for _, _, c in marks):
+        return content
+
+    def has_choices(k):
+        i = marks[k][0]
+        if re.search(r'Đáp số\s*:', lines[i]):
+            return True
+        end = marks[k + 1][0] if k + 1 < len(marks) else min(len(lines), i + 40)
+        return any(_OPT_OR_SUB_RE.match(x) for x in lines[i + 1:end])
+
+    changed = True
+    while changed:
+        changed = False
+        for k, (i, n, is_q) in enumerate(marks):
+            if is_q:
+                continue
+            prev_ok = k > 0 and marks[k - 1][2] and marks[k - 1][1] == n - 1
+            next_ok = k + 1 < len(marks) and marks[k + 1][2] and marks[k + 1][1] == n + 1
+            if prev_ok or next_ok or has_choices(k):
+                marks[k][2] = True
+                changed = True
+                m = _BARE_NUM_RE.match(lines[i])
+                lines[i] = f'**Câu {n}.** {m.group(2).strip()}'
+                # mở đoạn mới: 2 dòng liền nhau Pandoc gộp thành 1 đoạn ("Câu 29 … Câu 30")
+                if i > 0 and lines[i - 1].strip():
+                    lines[i] = '\n' + lines[i]
+    return '\n'.join(lines)
+
+
+# ── Nhãn trục / chữ trong ẢNH do ODL tự nhận dạng (OCR) lọt thành dòng chữ ──────────
+_STRUCT_LINE_RE = re.compile(
+    r'^\s*(?:!\[|#|\||<!--|---|\$|\*\*|>|(?:C[âa]u|B[àa]i|PH[ẦA]N|V[ÍI]\s*D[ỤU])\b'
+    r'|\(?[A-Da-d]\s*[.)]\s|\W{0,3}\s*(?:Đáp\s*số|Đáp\s*án|Điền\s*đáp\s*án|Lời\s*giải)\b)',
+    re.IGNORECASE)
+
+
+# nhãn trục: 1 chữ (± chỉ số) + đơn vị trong ngoặc — "p(Pa)", "V (l)", "p (105 Pa)", "T(K)"
+_AXIS_LABEL_RE = re.compile(r'^[A-Za-zαβθλμρωΔ][\w₀-₉]{0,2}\s*\([^()]{1,12}\)$')
+
+
+def _norm_line(t: str) -> str:
+    return re.sub(r'[\s*_]+', '', t or '').lower()
+
+
+def _drop_ocr_label_lines(md: str, pdf_path, page_range: str | None = None) -> str:
+    """Đồ thị là ẢNH: ODL (docling) đọc chữ trong ảnh rồi xếp thành các dòng "p(atm)",
+    "(3)", "8 V(lit)", "Gián dô 3" chen giữa đề và phương án. Dòng NGẮN không có trong
+    lớp chữ của các trang này (so cả dòng) và không chứa từ nào ≥ 2 chữ cái của lớp chữ
+    → bỏ. Nhãn của hình VECTƠ thì có trong lớp chữ: bỏ nếu dòng đó nằm trong vùng hình."""
+    try:
+        import fitz
+        from core.figure_rules import figure_rects
+        from core import pdf_word_figures as PW
+    except Exception:
+        return md
+    try:
+        doc = fitz.open(str(pdf_path))
+    except Exception:
+        return md
+    try:
+        idx = (_parse_page_range(page_range, doc.page_count) if page_range
+               else list(range(doc.page_count)))
+        layer_lines, layer_words, fig_lines = set(), set(), set()
+        for pi in idx:
+            pg = doc[pi]
+            for ln in nfc(pg.get_text('text')).split('\n'):
+                if ln.strip():
+                    layer_lines.add(_norm_line(ln))
+                    layer_words.update(w.lower() for w in re.findall(r'[^\W\d_]{2,}', ln))
+            try:
+                rects = figure_rects(pg)
+                for l in PW._page_lines(pg):
+                    r = l['rect']
+                    if any((r & f).get_area() >= 0.6 * max(r.get_area(), 1e-6) for f in rects):
+                        fig_lines.add(_norm_line(l['text']))
+            except Exception:
+                pass
+    finally:
+        doc.close()
+    if not layer_lines:
+        return md
+    out = []
+    for ln in md.split('\n'):
+        t = ln.strip()
+        if (t and len(t) <= 20 and len(t.split()) <= 3 and not _STRUCT_LINE_RE.match(t)):
+            key = _norm_line(t)
+            words = [w.lower() for w in re.findall(r'[^\W\d_]{2,}', t)]
+            if key in fig_lines:
+                continue                                    # nhãn hình vectơ
+            if key not in layer_lines and (not any(w in layer_words for w in words)
+                                           or _AXIS_LABEL_RE.match(t)):
+                continue                                    # chữ OCR trong ảnh
+        out.append(ln)
+    return '\n'.join(out)
+
+
 def _apply_bold_formatting(md_path: Path) -> Path:
     """
     To dam va tach dong:
@@ -767,7 +1054,9 @@ def _apply_bold_formatting(md_path: Path) -> Path:
     )
     # 2) Header dinh cuoi dong truoc (vd "D. 4 s. Câu 11.") → xuong 1 dong (giu ** neu co)
     content = re.sub(
-        r'(?<=\S)[ \t]+(\*{0,2}(?:' + _HEADER + r'))',
+        # "**A. PHẦN TRẮC NGHIỆM**" là MỘT tiêu đề, không ngắt sau "A."
+        r'(?<=\S)(?!(?<=[\n*][A-D]\.)[ \t]+PH[ẦA]N|(?<=\*[A-D]\.\*\*)[ \t]+\*{0,2}PH[ẦA]N)'
+        r'[ \t]+(\*{0,2}(?:' + _HEADER + r'))',
         r'\n\1',
         content,
     )
@@ -799,6 +1088,9 @@ def _apply_bold_formatting(md_path: Path) -> Path:
         lambda m: '\n' + m.group(1) + '\n' + m.group(2) + '\n'
                   + m.group(3) + '\n' + m.group(4),
         content)
+
+    # Tiêu đề "A. LÝ THUYẾT" / "B. BÀI TẬP…" → in đậm cả dòng, không thành phương án
+    content = _protect_caps_headings(content)
 
     # --- Buoc 2: To dam ---
     # So cau hoi: "Câu X." / "Cau X."
@@ -901,6 +1193,87 @@ def _ds_block_to_lines(block_lines):
     return outl
 
 
+def _md_block_rows(block_lines) -> list:
+    rows = []
+    for ln in block_lines:
+        cells = [c.strip() for c in ln.strip().strip('|').split('|')]
+        if cells and all(re.match(r'^:?-{2,}:?$', c.replace(' ', '')) or not c for c in cells)                 and any(c for c in cells):
+            continue                    # dòng kẻ |---|---|
+        rows.append(cells)
+    return rows
+
+
+def _is_frame_md_block(block_lines) -> bool:
+    """Block bảng Markdown thực chất là KHUNG CHỮ của "Ví dụ n" / "Câu n" / đoạn văn
+    đóng khung (xem pdf_word_figures.is_text_frame_rows) → phải thành chữ thường."""
+    try:
+        from core.pdf_word_figures import is_text_frame_rows
+        return is_text_frame_rows(_md_block_rows(block_lines))
+    except Exception:
+        return False
+
+
+def _frame_block_to_lines(block_lines) -> list:
+    """Khung chữ → các dòng chữ: nối mọi ô có chữ của từng hàng (chữ nằm ở cột giữa)."""
+    out = ['']
+    for cells in _md_block_rows(block_lines):
+        row = ' '.join(c for c in cells if c).strip()
+        if row:
+            out.append(row)
+    out.append('')
+    return out
+
+
+_BULLET_AFTER_TEXT_RE = re.compile(r'(?m)^((?![-+*] |[|>#]|!\[)[^\n]*\S[^\n]*)\n(?=[-+] \S)')
+
+_DS_HEAD_CELL_RE = re.compile(
+    r'^(?:Nội dung|Phát biểu|Nhận định|Phương án|Mệnh đề|Ý|Câu|STT|Đ|S|Đúng|Sai|Đ/S|Đúng/Sai'
+    r'|Đúng\s*-\s*Sai|Đáp án|Trả lời)?$', re.IGNORECASE)
+_DS_MARK_CELL_RE = re.compile(r'^(?:Đ|S|Đúng|Sai|[☐□▢◻✓✗xX]|\[\s?\])?$')
+
+
+def plain_ds_md_tables(text: str) -> str:
+    """Mọi bảng Markdown là bảng câu hỏi ĐÚNG-SAI → các dòng chữ thuần, mỗi ý 1 dòng
+    (bỏ hàng tiêu đề "Phát biểu | Đ | S", bỏ cột đánh dấu Đ/S, bỏ hàng trống). Nhãn ý
+    nằm ở cột riêng ("| a) | nội dung | | |") được nối lại với nội dung. Bảng số liệu
+    thật (không có cột Đ/S, không có ≥ 2 hàng mở đầu a) b)…) giữ nguyên. Idempotent."""
+    if '|' not in text:
+        return text
+    lines = text.split('\n')
+    out, i, n = [], 0, len(lines)
+    while i < n:
+        if not lines[i].lstrip().startswith('|'):
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i
+        while j < n and lines[j].lstrip().startswith('|'):
+            j += 1
+        block = lines[i:j]
+        i = j
+        if not _is_ds_md_block(block):
+            if _is_frame_md_block(block):
+                # "Ví dụ n" đóng khung AI/ODL chép thành bảng → chữ thường
+                out.extend(_frame_block_to_lines(block))
+            else:
+                out.extend(block)
+            continue
+        if out and out[-1].strip():
+            out.append('')
+        for ln in block:
+            cells = [c.strip() for c in ln.strip().strip('|').split('|')]
+            if cells and re.match(r'^:?-{2,}:?$', cells[0].replace(' ', '')):
+                continue
+            if all(_DS_HEAD_CELL_RE.match(c.strip('* ')) for c in cells):
+                continue                        # hàng tiêu đề / hàng trống
+            keep = [c for c in cells if not _DS_MARK_CELL_RE.match(c.strip('* '))]
+            row = ' '.join(keep).strip()
+            if row:
+                out.append(row)
+                out.append('')
+    return '\n'.join(out)
+
+
 def _replace_tables_with_images(pdf_path: Path, work_dir: Path, md_path: Path,
                                 progress_cb=None) -> Path:
     """
@@ -932,8 +1305,8 @@ def _replace_tables_with_images(pdf_path: Path, work_dir: Path, md_path: Path,
         return md_path
     for pidx, page in enumerate(doc):
         try:
-            found = page.find_tables()
-            tlist = list(getattr(found, "tables", []) or [])
+            from core import pdf_page_memo as _memo
+            tlist = _memo.tables(page)
         except Exception:
             tlist = []
         # Sắp xếp theo y (trên xuống) rồi x (trái qua phải)
@@ -949,7 +1322,12 @@ def _replace_tables_with_images(pdf_path: Path, work_dir: Path, md_path: Path,
                     table_refs.append(None)
                     continue
                 try:
-                    from core.pdf_word_figures import is_figure_like_table
+                    from core.pdf_word_figures import is_figure_like_table, is_text_frame_rows
+                    if not is_figure_like_table(t) and is_text_frame_rows(rows):
+                        # KHUNG CHỮ ("Ví dụ n" đóng khung) → giữ chữ, không cắt ảnh.
+                        # Không đưa vào table_refs: block markdown của nó (nếu ODL có
+                        # xuất) được nhận ra riêng bằng _is_frame_md_block ở vòng dưới.
+                        continue
                     if is_figure_like_table(t):
                         # Đồ thị có lưới ô vuông bị find_tables tưởng là bảng → KHÔNG
                         # phải bảng: bước gắn hình (pdf_word_figures) sẽ cắt và neo vào
@@ -1010,6 +1388,10 @@ def _replace_tables_with_images(pdf_path: Path, work_dir: Path, md_path: Path,
             if (j - i) >= 2:   # >=2 dòng mới coi là bảng
                 block = lines[i:j]
                 if _is_empty_grid_block(block):
+                    i = j
+                    continue
+                if not _is_ds_md_block(block) and _is_frame_md_block(block):
+                    out.extend(_frame_block_to_lines(block))   # khung chữ → chữ
                     i = j
                     continue
                 ref = table_refs[used] if used < len(table_refs) else False
@@ -1260,6 +1642,41 @@ _BLOCK_REASONS = ('recitation', 'content_filter', 'safety', 'blocklist', 'prohib
 # hạn mức) nên phải để rộng; trang scan dày chữ trước đây bị cắt âm thầm.
 _VISION_MAX_TOKENS = 16000              # nhánh 9Router (bằng core/importer.py)
 _VISION_MAX_OUTPUT_GEMINI = 32768       # nhánh Gemini API trực tiếp
+# Thời hạn 1 lời gọi khóa Gemini trực tiếp. Không đặt thì SDK chờ tới 600 s MỖI lời gọi:
+# 20/12/2026 một trang bị chặn (recitation) đi hết 3 model trực tiếp → 18 trang mất 26 phút.
+GEMINI_DIRECT_TIMEOUT = 120             # s (bằng thời hạn nhánh 9Router)
+
+
+def _retry_seconds(msg: str) -> float:
+    """Số giây Google bảo chờ trong lỗi 429 ("Please retry in 55m27.8s" / "retry in 23s")."""
+    import re as _re
+    m = _re.search(r'retry in\s+(?:(\d+)h)?(?:(\d+)m)?([\d.]+)s', msg or '', _re.I)
+    if not m:
+        return 0.0
+    try:
+        return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3))
+    except ValueError:
+        return 0.0
+
+
+def _direct_quota_cooldown(msg: str) -> int:
+    """Khóa Gemini trực tiếp HẾT HẠN MỨC NGÀY (gói miễn phí: 20 lượt/ngày/model) hoặc Google
+    bảo chờ > 60 s → số giây nên tránh model đó; 0 = chỉ là giới hạn theo phút (chờ rồi thử
+    lại được). Trước đây lỗi này vẫn ngủ ~28 s rồi gọi lại, ở MỌI trang."""
+    low = (msg or '').lower()
+    if not ('429' in low or 'resource_exhausted' in low or 'quota' in low):
+        return 0
+    sec = _retry_seconds(msg)
+    if 'perday' in low or 'per day' in low or sec > 60:
+        from core.model_chain import QUOTA_TTL_DEFAULT, QUOTA_TTL_MAX
+        return int(max(60, min(QUOTA_TTL_MAX, sec or QUOTA_TTL_DEFAULT)))
+    return 0
+
+
+def _direct_models(skip: str = "") -> list:
+    """Model khóa Gemini trực tiếp còn dùng được (bỏ model đang bị nhớ là hết hạn mức)."""
+    from core.model_chain import is_dead
+    return [m for m in _GEMINI_DIRECT_MODELS if m != skip and not is_dead(m)]
 
 # Đường dự phòng bằng key Gemini trực tiếp của thầy, thử lần lượt — khai báo ở config.py
 try:
@@ -1301,6 +1718,7 @@ def _hedged(fn, after: float):
             return f1.result(timeout=after)
         except cf.TimeoutError:
             pass
+        nhat_ky.dem("gui_lai")
         pending = {f1, ex.submit(fn)}
         last = None
         while pending:
@@ -1313,6 +1731,10 @@ def _hedged(fn, after: float):
         raise last
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
+
+
+from core.page_gate import (MalformedReply, coverage, number_gaps, page_defects,  # noqa: E402
+                            page_payload, balance_bold, protect_math, strip_echo)
 
 
 def _vision_call(model: str, img_bytes: bytes, prompt: str,
@@ -1355,7 +1777,7 @@ def _vision_call_chain(model: str, img_bytes: bytes, prompt: str,
         if not gemini_api_key:
             raise
         last = dead
-        for fb_model in _GEMINI_DIRECT_MODELS:
+        for fb_model in _direct_models():
             try:
                 return _vision_call_one(fb_model, img_bytes, prompt,
                                         gemini_api_key=gemini_api_key, max_retries=1)
@@ -1402,7 +1824,8 @@ def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
                         {"type": "image_url",
                          "image_url": {"url": f"data:image/png;base64,{b64}"}}]}])
                 ch = resp.choices[0]
-                text = (ch.message.content or "").strip()
+                # gemini-3-flash hay chép lại cả lời dặn trước câu trả lời (17/12/2026)
+                text = strip_echo((ch.message.content or "").strip(), prompt)
                 reason = (getattr(ch, "finish_reason", "") or "").lower()
                 if reason in _BLOCK_REASONS or not text:
                     raise VisionBlocked(f"Gemini bị Google chặn ({reason or 'rỗng'})")
@@ -1423,13 +1846,14 @@ def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
                     [{"mime_type": "image/png", "data": img_bytes}, prompt],
                     generation_config={"response_mime_type": "application/json",
                                        "max_output_tokens": _VISION_MAX_OUTPUT_GEMINI,
-                                       "temperature": 0.1})
+                                       "temperature": 0.1},
+                    request_options={"timeout": GEMINI_DIRECT_TIMEOUT})
                 cand = resp.candidates[0] if getattr(resp, "candidates", None) else None
                 fr = getattr(cand, "finish_reason", None)
                 fr_name = str(getattr(fr, "name", fr) or "").upper()
                 if fr_name in ("RECITATION", "SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT") or fr == 4:
                     raise VisionBlocked(f"Gemini bị Google chặn ({fr_name})")
-                text = (_resp_text(resp) or "").strip()
+                text = strip_echo((_resp_text(resp) or "").strip(), prompt)
                 if not text:
                     # Trước đây return "" im lặng ở đây → trang mất trắng
                     raise VisionBlocked(f"Gemini trả rỗng ({fr_name or 'không rõ'})")
@@ -1449,9 +1873,16 @@ def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
                 raise
             rate = ('429' in msg or 'RESOURCE_EXHAUSTED' in msg
                     or 'quota' in msg.lower() or 'exhausted' in msg.lower())
+            if rate and not is_router:
+                cool = _direct_quota_cooldown(msg)
+                if cool:
+                    # Hết hạn mức NGÀY của khóa trực tiếp: chờ vô ích → nhớ lại để các
+                    # trang sau bỏ qua model này, báo ngay cho nơi gọi thử cách khác
+                    from core.model_chain import mark_dead
+                    mark_dead(model, msg[:200], ttl=cool)
+                    break
             if rate and attempt < max_retries:
-                m = _re.search(r'ret[rR]y.{0,12}?([\d.]+)\s*s', msg)
-                wait = float(m.group(1)) if m else (5.0 * (attempt + 1))
+                wait = _retry_seconds(msg) or (5.0 * (attempt + 1))
                 _t.sleep(min(wait + 0.5, 30))
                 continue
             break
@@ -1460,7 +1891,7 @@ def _vision_call_one(model: str, img_bytes: bytes, prompt: str,
     # gemini-2.5-flash vốn hard-code ở đây), và kiểm finish_reason đàng hoàng
     # thay vì nhận "" âm thầm.
     if is_router and gemini_api_key:
-        for fb_model in _GEMINI_DIRECT_MODELS:
+        for fb_model in _direct_models():
             try:
                 return _vision_call_one(fb_model, img_bytes, prompt,
                                         gemini_api_key=gemini_api_key,
@@ -1561,7 +1992,7 @@ class _PageRenderer:
 # đọc. KHOÁ THEO NỘI DUNG PDF + model + prompt, KHÔNG theo thư mục làm việc: file
 # upload luôn tên 0.pdf, 1.pdf… nên marker_out/0 dùng chung cho mọi đề khác nhau.
 _PAGE_CACHE_DIR = MARKER_OUT / "_page_cache"
-_PAGE_CACHE_VERSION = "1"      # tăng khi đổi cách hậu xử lý markdown trang
+_PAGE_CACHE_VERSION = "3"      # tăng khi đổi cách đọc / hậu xử lý markdown trang (kể cả _TEXT_LAYER_HINT)
 _PAGE_CACHE_DAYS = 7
 
 
@@ -1675,13 +2106,29 @@ def scan_size_check(pdf_path: str, page_range: str | None = None) -> dict:
         return {"pages": 0, "scan_pages": 0, "large": False, "est_min": 0, "ranges": []}
 
 
+_BRAND_CAPTION_RE = re.compile(
+    r'\blogo|watermark|mã\s*QR|thương hiệu|hình chìm|chữ chìm|biểu tượng (?:trang|tác giả|thương)',
+    re.IGNORECASE)
+
+# Gửi kèm lớp chữ của PDF cho AI ĐỐI CHIẾU. Đo 17/12/2026 trên 14 trang thật: không kèm →
+# gemini-3-flash đọc sai 1/f thành f/v, ω²x² thành ωx²; kèm → đúng cả, không chậm hơn.
+_TEXT_LAYER_HINT = '''
+
+=== CHỮ TRÍCH TỪ FILE PDF (để ĐỐI CHIẾU, không phải đề mới) ===
+Phần chữ dưới đây máy trích từ chính trang này: từng CHỮ, từng CON SỐ là đúng, nhưng vị trí phân số, số mũ, chỉ số đã bị bẹp và thứ tự có thể xáo trộn. Nhìn ẢNH để biết bố cục và cấu trúc công thức; dùng phần chữ này để không đọc nhầm chữ, số, số mũ (ví dụ 1/f khác f/v, ω²x² khác ωx²). Không chép lại phần này, vẫn trả về đúng JSON đã yêu cầu.
+<<<
+%s
+>>>'''
+
+
 def _gemini_one_page(img_bytes: bytes, page_w: int, page_h: int, idx: int,
                      fig_dir: Path, model: str = VISION_AUTO,
                      niner_url: str = "", niner_key: str = "",
                      gemini_api_key: str = "", scan: bool = False,
                      prompt_extra: str = "", part: int = 0,
                      y_off: float = 0.0, y_span: float = 1.0,
-                     dpi: int = 144, max_retries: int = 2) -> str:
+                     dpi: int = 144, max_retries: int = 2,
+                     page_text: str = "") -> str:
     """Xử lý 1 trang qua Vision (9Router hoặc Gemini trực tiếp) → markdown
     (đã cắt figures/bảng theo bbox). THUẦN (không fitz) → an toàn đa luồng.
 
@@ -1705,51 +2152,20 @@ def _gemini_one_page(img_bytes: bytes, page_w: int, page_h: int, idx: int,
         _pil_ok = False
 
     prompt = (prompt_extra or "") + (_SCAN_PROMPT if scan else _GEMINI_PROMPT)
+    if page_text.strip() and not part:
+        prompt += _TEXT_LAYER_HINT % page_text.strip()[:9000]
     raw = _vision_call(model, img_bytes, prompt,
                        niner_url=niner_url, niner_key=niner_key,
                        gemini_api_key=gemini_api_key, max_retries=max_retries)
 
-    m = _re.search(r'```(?:json)?\s*([\s\S]+?)```', raw)
-    if m:
-        raw = m.group(1).strip()
-
-    md_text, figures = "", []
-    # LaTeX trong response là escape hỏng với JSON theo 2 kiểu:
-    #   (a) \circ \delta \geq... — escape KHÔNG hợp lệ → json.loads FAIL
-    #       → trước đây đổ NGUYÊN JSON thô vào tài liệu (bug 04/07).
-    #   (b) \text \times \frac \nu \rho \beta... — trùng escape HỢP LỆ (\t \f \n
-    #       \r \b) → parse "thành công" nhưng công thức bị thay bằng tab/formfeed.
-    # Sửa: nhân đôi backslash của (a) + whitelist lệnh LaTeX của (b) rồi parse.
-    _LATEX_B = (r'(?:text|times|tanh|tan|tau|theta|triangle|to|frac|forall|'
-                r'nu|nabla|neq|ne|notin|not|rho|rightarrow|right|'
-                r'beta|bar|boxed|binom|upsilon|underbrace|underline)')
-
-    def _repair(s):
-        s = _re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', s)          # (a)
-        s = _re.sub(r'\\(?=' + _LATEX_B + r'\b)', r'\\\\', s)   # (b)
-        return s
-
-    data = None
-    for candidate in (raw, _repair(raw)):
-        try:
-            data = _json.loads(candidate)
-            break
-        except Exception:
-            data = None
-    if data is not None:
-        md_text = data.get("markdown", "")
-        figures = data.get("figures", [])
-    elif raw.lstrip().startswith('{') and '"markdown"' in raw:
-        # Vẫn không parse được nhưng RÕ RÀNG là JSON → móc trường markdown thủ công,
-        # tuyệt đối không để cấu trúc JSON thô lọt vào tài liệu.
-        m2 = _re.search(r'"markdown"\s*:\s*"([\s\S]*?)"\s*,\s*"figures"', raw)
-        if m2:
-            md_text = (m2.group(1)
-                       .replace('\\n', '\n').replace('\\"', '"').replace('\\\\', '\\'))
-        else:
-            md_text = f"> [Trang {idx+1}: lỗi đọc kết quả AI — thử lại]"
-    else:
-        md_text = raw   # model trả thẳng markdown (không bọc JSON)
+    # Tách nội dung trang: chịu lời dặn chép lại, ```json, LaTeX một dấu \\, JSON hỏng.
+    # Không tách được → MalformedReply (người gọi đọc lại bằng model khác) — KHÔNG BAO
+    # GIỜ trả chữ thô: JSON / lời dặn từng lọt nguyên cục vào Word của Thầy.
+    md_text, figures = page_payload(raw, prompt)
+    # Hình AI tự khai là logo / watermark / mã QR của tác giả → bỏ hẳn (Thầy không cần)
+    for fig in [f for f in figures if _BRAND_CAPTION_RE.search(str(f.get("caption") or ""))]:
+        figures.remove(fig)
+        md_text = md_text.replace(f"{{{{FIGURE_{fig.get('id')}}}}}", "")
 
     # Lưới an toàn: nếu raw parse "thành công" NGAY lần đầu mà chứa \text \frac...
     # thì công thức đã bị nuốt thành ký tự điều khiển (tab/formfeed/CR/backspace)
@@ -1875,9 +2291,11 @@ _HALF_SPANS = ((0.0, 0.5 + _HALF_OVERLAP), (0.5 - _HALF_OVERLAP, 1.0))
 def _read_page_halves(idx: int, img_bytes: bytes, page_w: int, fig_dir: Path,
                       is_scan: bool, model: str, niner_url: str = "",
                       niner_key: str = "", gemini_api_key: str = "",
-                      dpi: int = 144) -> str:
+                      dpi: int = 144, lost: list | None = None) -> str:
     """Trang bị cắt giữa đường → đọc lại theo 2 nửa chồng lấn rồi nối.
-    Mỗi nửa ghi hình/json riêng (part=1,2) nên không ghi đè lẫn nhau."""
+    Mỗi nửa ghi hình/json riêng (part=1,2) nên không ghi đè lẫn nhau.
+    lost: nhận số thứ tự nửa không đọc được (nửa đó được thay bằng ẢNH GỐC — trước đây
+    bị bỏ im lặng, Word thiếu nửa trang mà không ai biết)."""
     halves = _png_halves(img_bytes, overlap=_HALF_OVERLAP)
     if not halves:
         return ""
@@ -1890,8 +2308,23 @@ def _read_page_halves(idx: int, img_bytes: bytes, page_w: int, fig_dir: Path,
                 gemini_api_key=gemini_api_key, scan=is_scan,
                 prompt_extra=_SCAN_STRIP_HINT, part=k,
                 y_off=y0, y_span=y1 - y0, dpi=dpi)
+            if page_defects(parts[k]):
+                raise MalformedReply("nửa trang đọc hỏng")
         except Exception:
+            parts.pop(k, None)
             continue
+    if lost is not None and len(parts) == 1:
+        k = 2 if 1 in parts else 1
+        try:
+            name = f"p{idx+1}_half{k}.png"
+            (fig_dir / name).write_bytes(halves[k - 1])
+            parts[k] = (f"> ⚠️ **[Trang {idx+1}]** AI không đọc được nửa "
+                        f"{'trên' if k == 1 else 'dưới'} trang — ảnh gốc ở dưới.\n\n"
+                        f"![Trang {idx+1}](figures/{name})")
+            lost.append(k)
+            return "\n\n".join(parts[i] for i in (1, 2)).strip()
+        except Exception:
+            parts.pop(k, None)
     top, bottom = parts.get(1, ""), parts.get(2, "")
     if top and bottom:
         bottom = _drop_dup_half_figures(bottom, fig_dir, idx)
@@ -2004,6 +2437,236 @@ def _use_gemini_boxes(fig_dir: Path, idx: int, keep: str) -> None:
                 pass
 
 
+def _snap_figs(fig_dir: Path, idx: int) -> dict:
+    """Chụp lại hình + json hình của 1 trang (lần đọc sau ghi đè cùng tên file)."""
+    out = {}
+    for f in fig_dir.glob(f"p{idx+1}_*"):
+        if f.name.startswith(f"p{idx+1}_fig") or "_gemini_boxes" in f.name:
+            try:
+                out[f.name] = f.read_bytes()
+            except Exception:
+                pass
+    return out
+
+
+def _restore_figs(fig_dir: Path, idx: int, snap: dict) -> None:
+    for name in _snap_figs(fig_dir, idx):
+        if name not in snap:
+            try:
+                (fig_dir / name).unlink()
+            except Exception:
+                pass
+    for name, data in snap.items():
+        try:
+            (fig_dir / name).write_bytes(data)
+        except Exception:
+            pass
+
+
+_COVERAGE_MIN = 0.55      # AI đọc được < 55 % số từ của lớp chữ → nghi bỏ dở trang
+
+
+def _read_page_checked(idx: int, img: tuple, fig_dir: Path, pdf_path: Path,
+                       is_scan: bool, model: str, *args, **kwargs) -> dict:
+    """_read_page_checked_impl + ghi nhật ký thời gian của trang (core/nhat_ky_p2w):
+    mất bao lâu, đọc mấy lần, bằng model nào, vì sao phải đọc lại."""
+    t0, log = time.time(), []
+    r = None
+    try:
+        r = _read_page_checked_impl(idx, img, fig_dir, pdf_path, is_scan, model,
+                                    *args, log=log, **kwargs)
+        return r
+    finally:
+        r = r or {}
+        nhat_ky.trang(idx + 1, time.time() - t0, "ai", scan=bool(is_scan), lan=log,
+                      ket=("hong" if (not r or r.get("failed")) else
+                           "ngo" if r.get("note") else "dat"),
+                      ghi_chu=(r.get("note") or r.get("why") or ""))
+
+
+def _read_page_checked_impl(idx: int, img: tuple, fig_dir: Path, pdf_path: Path,
+                            is_scan: bool, model: str, niner_url: str = "",
+                            niner_key: str = "", gemini_api_key: str = "",
+                            page_text: str = "", truncated: list | None = None,
+                            emit=None, odl=None, log: list | None = None) -> dict:
+    """Đọc 1 trang và CHỈ nhận khi qua cổng chất lượng (core/page_gate.page_defects).
+
+    Thang: model chính → model dự phòng 9Router → khóa Gemini trực tiếp → đọc theo nửa
+    trang → ODL (chỉ trang có lớp chữ, và cũng phải qua cổng) → ảnh trang gốc.
+    Trả {'md', 'cache': được lưu bộ nhớ đệm, 'failed': trang hỏng, 'note': lý do ngờ}.
+    Trước 17/12/2026: AI trả lệch dạng → rơi thẳng xuống ODL, bản bẹp công thức được coi
+    là thành công và còn bị LƯU vào bộ nhớ đệm (chuyển lại vẫn ra bản hỏng)."""
+    from core.model_chain import is_auto, vision_models
+    b, w, h = img
+    say = emit or (lambda *_: None)
+    dpi = 216 if is_scan else 144
+    kw = dict(niner_url=niner_url, niner_key=niner_key, gemini_api_key=gemini_api_key)
+    text = "" if (is_scan or len(_BROKEN_FONT_RE.findall(page_text)) >= 3) else page_text
+
+    def _halves(lost=None):
+        return _read_page_halves(idx, b, w, fig_dir, is_scan, model, dpi=dpi, lost=lost, **kw)
+
+    def _lan(ten, t_bd, kq):           # nhật ký: một lần đọc của trang này
+        if log is not None:
+            log.append({"model": str(ten), "s": round(time.time() - t_bd, 1),
+                        "kq": str(kq)[:120]})
+
+    tries = [model]
+    if is_auto(model):
+        tries += vision_models(model)[1:]
+    if gemini_api_key:
+        tries += _direct_models(skip=model)
+
+    best, why = None, ""          # best = (điểm, md, hình, lý do ngờ)
+    for k, mdl in enumerate(tries):
+        t_lan = time.time()
+        if k:
+            say("gemini", f"Trang {idx+1}: {why or 'kết quả chưa đạt'} — đọc lại bằng {mdl}…")
+        try:
+            md = _gemini_one_page(b, w, h, idx, fig_dir, model=mdl, scan=is_scan, dpi=dpi,
+                                  max_retries=(4 if is_scan else 2) if k == 0 else 1,
+                                  page_text=text, **kw)
+            # API không báo nhưng trông như bị cắt → đọc lại theo nửa trang
+            if _looks_truncated(md):
+                say("gemini", f"Trang {idx+1} trông như bị cắt — đọc lại theo nửa trang…")
+                better = _halves()
+                if _meaningful_text_len(better) > _meaningful_text_len(md):
+                    md = better
+                    _use_gemini_boxes(fig_dir, idx, "halves")
+                else:
+                    _use_gemini_boxes(fig_dir, idx, "full")
+        except VisionTruncated as e:
+            say("gemini", f"Trang {idx+1} dày chữ, hết hạn mức — đọc lại theo nửa trang…")
+            if truncated is not None:
+                truncated.append(idx + 1)
+            why = "hết hạn mức output"
+            md = _halves()
+            _use_gemini_boxes(fig_dir, idx, "halves")
+            if _meaningful_text_len(md) < _meaningful_text_len(e.partial):
+                try:                   # thà giữ phần đọc được còn hơn mất trắng
+                    md = page_payload(e.partial)[0]
+                except MalformedReply:
+                    pass
+                _use_gemini_boxes(fig_dir, idx, "none")
+        except Exception as e:
+            why = str(e)[:120]
+            _lan(mdl, t_lan, why or type(e).__name__)
+            continue
+        if _meaningful_text_len(md) <= 40:
+            why = why or "AI trả gần như trống"
+            _lan(mdl, t_lan, why)
+            continue
+        bad, cov, gaps = page_defects(md), coverage(md, text), number_gaps(md, text)
+        if gaps or cov < _COVERAGE_MIN:
+            # chữ / số nằm trong HÌNH (trục đồ thị, F₁, bảng cắt thành ảnh) không tính là thiếu
+            outside = _text_outside_figures(pdf_path, idx, fig_dir)
+            if outside:
+                gaps, cov = number_gaps(md, outside), max(cov, coverage(md, outside))
+        if not bad and not gaps and cov >= _COVERAGE_MIN:
+            _lan(mdl, t_lan, "đạt")
+            return {"md": md, "cache": True, "failed": False, "note": ""}
+        why = (bad[0] if bad else f"có thể thiếu chữ (đọc được {cov:.0%})"
+               if cov < _COVERAGE_MIN else
+               "; ".join(f"Câu {q} {t} so với PDF" for q, t in gaps[:4]))
+        _lan(mdl, t_lan, why)
+        score = (-len(bad), cov >= _COVERAGE_MIN, -len(gaps), cov)
+        if best is None or score > best[0]:
+            best = (score, md, _snap_figs(fig_dir, idx), why)
+        if not best[0][0] and k >= 1:  # chỉ ngờ thiếu chữ / số: 2 model là đủ để so
+            break
+
+    if best is None:                   # mọi model đều hỏng/bị chặn → khoanh vùng theo nửa
+        lost = []
+        say("gemini", f"Trang {idx+1}: {why} — đọc theo nửa trang…")
+        t_lan = time.time()
+        md = _halves(lost)
+        if _meaningful_text_len(md) > 40 and not page_defects(md):
+            _use_gemini_boxes(fig_dir, idx, "halves")
+            _lan("nửa trang", t_lan, "thiếu một nửa" if lost else "đạt")
+            return {"md": md, "cache": not lost, "failed": bool(lost), "note": "",
+                    "why": "đọc theo nửa trang, thiếu một nửa" if lost else ""}
+        _lan("nửa trang", t_lan, "chưa đạt")
+        if odl is not None and not is_scan:
+            t_lan = time.time()
+            try:
+                md = odl()
+                if _meaningful_text_len(md) > 40 and not _odl_defects(md, text):
+                    _use_gemini_boxes(fig_dir, idx, "none")
+                    _lan("ODL (lớp chữ)", t_lan, "đạt")
+                    return {"md": md, "cache": False, "failed": False,
+                            "note": "AI không đọc được, dùng lớp chữ của PDF"}
+                why = why or "công thức bị bẹp"
+            except Exception as e:
+                why = why or str(e)[:120]
+            _lan("ODL (lớp chữ)", t_lan, "chưa đạt")
+        md = _page_failure_marker(idx, why or "không đọc được chữ", fig_dir, pdf_path)
+        say("gemini", f"⚠️ Trang {idx+1} không đọc được — đã chèn ảnh trang gốc")
+        return {"md": md, "cache": False, "failed": True, "note": "",
+                "why": why or "không đọc được chữ"}
+
+    _restore_figs(fig_dir, idx, best[2])
+    return {"md": best[1], "cache": False, "failed": False, "note": best[3]}
+
+
+def _page_texts(pdf_path: Path, idxs) -> dict:
+    """Lớp chữ từng trang (để đối chiếu AI có bỏ sót không)."""
+    try:
+        import fitz
+        with _FITZ_LOCK:
+            d = fitz.open(str(pdf_path))
+            try:
+                return {i: nfc(d[i].get_text("text")) for i in idxs}
+            finally:
+                d.close()
+    except Exception:
+        return {}
+
+
+def _text_outside_figures(pdf_path: Path, idx: int, fig_dir: Path | None = None) -> str:
+    """Lớp chữ của trang, bỏ các dòng nằm trong vùng hình / bảng cắt thành ảnh (hình vẽ dò
+    được + vùng AI vừa cắt — chữ ở đó nằm trong ẢNH, không phải bị bỏ sót)."""
+    try:
+        import fitz
+        from core.figure_rules import figure_rects
+        with _FITZ_LOCK:
+            d = fitz.open(str(pdf_path))
+            try:
+                page = d[idx]
+                rects = [fitz.Rect(r) + (-12, -12, 12, 12) for r in figure_rects(page)]
+                W, H = page.rect.width, page.rect.height
+                for jf in (sorted(Path(fig_dir).glob(f"p{idx+1}_gemini_boxes*.json")) if fig_dir else ()):
+                    for it in json.loads(jf.read_text(encoding="utf-8")):
+                        x0, y0, x1, y1 = it["bbox"]
+                        if it.get("placed", True):
+                            rects.append(fitz.Rect(x0*W/100, y0*H/100, x1*W/100, y1*H/100))
+                rows = []
+                for b in page.get_text('dict', flags=TEXT_ONLY).get("blocks", []):
+                    for ln in b.get("lines", []):
+                        r = fitz.Rect(ln["bbox"])
+                        mid = fitz.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
+                        if not any(mid in q for q in rects):
+                            rows.append(nfc("".join(s.get("text", "") for s in ln["spans"])))
+                return "\n".join(rows)
+            finally:
+                d.close()
+    except Exception:
+        return ""
+
+
+_ODL_MIN_RUN = 3           # dải trang chữ ≤ 3 trang nằm giữa các trang AI → giao AI
+_ODL_COVERAGE_MIN = 0.85   # ODL chép từ lớp chữ nên phải gần như đủ từ
+
+
+def _odl_defects(md: str, text: str) -> list:
+    """Lý do không nhận bản ODL: như page_defects, thêm đối chiếu từ với lớp chữ PDF (phông
+    lạ làm ODL ra "ộ t s ợ i d â y", mất chữ — Thầy báo 17/12/2026)."""
+    bad = page_defects(md)
+    cov = coverage(md, text)
+    if cov < _ODL_COVERAGE_MIN:
+        bad.append(f"chữ bị xáo trộn / thiếu (khớp {cov:.0%} lớp chữ)")
+    return bad
+
+
 def _looks_truncated(md: str) -> bool:
     """Phỏng đoán markdown của 1 trang bị cắt giữa đường (model hết hạn mức mà
     API không báo). Chỉ dùng để QUYẾT ĐỊNH ĐỌC LẠI — đọc lại thừa thì chỉ tốn
@@ -2061,6 +2724,7 @@ def _convert_via_gemini(pdf_path: Path, work_dir: Path, api_key: str,
     detect = detect_text_layer(str(pdf_path), page_indices=page_indices)
     scan_set = set(detect.get("scan_pages") or ())
     doc.close()
+    nhat_ky.moc("phan_loai")
     # Ảnh trang render THEO YÊU CẦU (_PageRenderer). Trang scan zoom 3 (216 DPI)
     # — đo thực tế +38% chữ đọc được so với zoom 2.
     render = _PageRenderer(pdf_path, scan_set)
@@ -2069,60 +2733,26 @@ def _convert_via_gemini(pdf_path: Path, work_dir: Path, api_key: str,
     results, done = {}, [0]
     failed_pages, truncated_pages = [], []
 
-    def _halves(idx, b, w, is_scan):
-        return _read_page_halves(idx, b, w, fig_dir, is_scan, model,
-                                 niner_url=niner_url, niner_key=niner_key,
-                                 gemini_api_key=api_key,
-                                 dpi=(216 if is_scan else 144))
+    texts = _page_texts(pdf_path, page_indices)
+    notes = {}
 
     def _work(idx):
         cached = cache.get(idx)
         if cached is not None:
             done[0] += 1
+            nhat_ky.trang(idx + 1, 0, "dem")
             _emit("gemini", f"Trang {idx+1}: dùng lại kết quả đã đọc lần trước")
             return idx, cached
-        b, w, h = render(idx)
-        is_scan = idx in scan_set
-        dpi = 216 if is_scan else 144
-        md, why = "", ""
-        try:
-            md = _gemini_one_page(b, w, h, idx, fig_dir, model=model,
-                                  niner_url=niner_url, niner_key=niner_key,
-                                  gemini_api_key=api_key, scan=is_scan, dpi=dpi,
-                                  max_retries=(4 if is_scan else 2))
-            if _looks_truncated(md):
-                better = _halves(idx, b, w, is_scan)
-                if _meaningful_text_len(better) > _meaningful_text_len(md):
-                    md = better
-                    _use_gemini_boxes(fig_dir, idx, "halves")
-                else:
-                    _use_gemini_boxes(fig_dir, idx, "full")
-        except VisionTruncated as e:
-            truncated_pages.append(idx + 1)
-            md = _halves(idx, b, w, is_scan)
-            _use_gemini_boxes(fig_dir, idx, "halves")
-            if _meaningful_text_len(md) < _meaningful_text_len(e.partial):
-                md = e.partial
-                _use_gemini_boxes(fig_dir, idx, "none")
-            why = "hết hạn mức output"
-        except Exception as e:
-            why = str(e)[:120]
-            if api_key:
-                for fb in _GEMINI_DIRECT_MODELS:
-                    try:
-                        md = _gemini_one_page(b, w, h, idx, fig_dir, model=fb,
-                                              gemini_api_key=api_key, scan=is_scan,
-                                              dpi=dpi)
-                        why = ""
-                        break
-                    except Exception as e2:
-                        why = str(e2)[:120]
-                        continue
-        if _meaningful_text_len(md) <= 40:
-            md = _page_failure_marker(idx, why or "không đọc được chữ",
-                                      fig_dir, pdf_path, md)
+        r = _read_page_checked(idx, render(idx), fig_dir, pdf_path, idx in scan_set, model,
+                               niner_url=niner_url, niner_key=niner_key,
+                               gemini_api_key=api_key, page_text=texts.get(idx, ""),
+                               truncated=truncated_pages, emit=_emit)
+        md = r["md"]
+        if r["failed"]:
             failed_pages.append(idx + 1)
-        else:
+        if r["note"]:
+            notes[idx + 1] = r["note"]
+        if r["cache"]:
             cache.put(idx, md)
         done[0] += 1
         _emit("gemini", f"Vision đọc trang {done[0]}/{len(page_indices)}…")
@@ -2146,6 +2776,7 @@ def _convert_via_gemini(pdf_path: Path, work_dir: Path, api_key: str,
         "truncated_pages": sorted(set(truncated_pages)),
         "scan_pages": sorted(p + 1 for p in scan_set),
         "ocr_used": True,
+        "page_notes": notes,
     }
     return md_path, stats
 
@@ -2286,6 +2917,77 @@ _MATH_THRESHOLD = 8      # số ký hiệu toán/trang → công thức (ODL hay
 _FRAC_THRESHOLD = 2      # số phân số (π/4, a/b, số/số) → ODL mất dấu "/" → Gemini
 
 
+_BROKEN_FONT_RE = re.compile(
+    r'[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]'
+    r'[ \t\u00a0]+(?:ng|nh|ch)(?![^\W\d_])', re.IGNORECASE)
+
+
+_ANY_MATH_RE = re.compile(
+    '[\ue000-\uf8ff\U0001D400-\U0001D7FFα-ωΓΔΘΛΣΦΨΩ√∫≥≤≠≈⃗→₀-₉⁰-⁹²³]'
+    r'|\b(?:cos|sin|tan|cot)\b|(?<!\w)[A-Za-z][\w ]{0,6}=\s*[^\s=_.]|=\s*[.+−]')
+
+_SCRIPT_SPAN_THRESHOLD = 2   # số chỉ số/số mũ (mảnh chữ nhỏ) trên trang → Gemini
+_SCRIPT_TXT_RE = re.compile(r'^[0-9A-Za-z+\-−]{1,3}$')
+
+
+def _count_script_spans(page) -> int:
+    """Đếm mảnh chữ là CHỈ SỐ DƯỚI / SỐ MŨ: cỡ chữ ≤ 80 % cỡ lớn nhất của dòng, 1–3 ký
+    tự chữ/số, đứng ngay sau một mảnh kết thúc bằng chữ/số/ngoặc đóng."""
+    n = 0
+    for b in page.get_text('dict').get('blocks', []):
+        for ln in b.get('lines', []):
+            spans = [s for s in ln.get('spans', []) if (s.get('text') or '').strip()]
+            if len(spans) < 2:
+                continue
+            big = max(s['size'] for s in spans)
+            for k in range(1, len(spans)):
+                s = spans[k]
+                t = s['text'].strip()
+                prev = spans[k - 1]['text'].rstrip()
+                if (s['size'] <= 0.8 * big and _SCRIPT_TXT_RE.match(t)
+                        and prev and (prev[-1].isalnum() or prev[-1] in ')]')
+                        and spans[k - 1]['size'] > s['size']):
+                    n += 1
+    return n
+
+
+def _count_inline_formula_images(page, doc) -> int:
+    """Đếm ảnh NHỎ nằm chen trong dòng chữ (công thức dán dạng ảnh): cao 9–60 pt, rộng
+    14–300 pt, không phải ảnh trang trí lặp (logo, biểu tượng đầu trang), và có dòng
+    chữ ≥ 8 ký tự cùng hàng (chồng lấn dọc với tâm ảnh)."""
+    try:
+        from core.pdf_word_figures import _decor_xrefs
+        decor = _decor_xrefs(doc)
+    except Exception:
+        decor = set()
+    H = page.rect.height
+    cands = []
+    for im in page.get_image_info(xrefs=True):
+        if im.get('xref') in decor:
+            continue
+        x0, y0, x1, y1 = im['bbox']
+        w, h = x1 - x0, y1 - y0
+        if 9 <= h <= 60 and 14 <= w <= 300 and 0.06 * H < (y0 + y1) / 2 < 0.94 * H:
+            cands.append((x0, y0, x1, y1))
+    if not cands:
+        return 0
+    rows = []
+    for b in page.get_text('dict').get('blocks', []):
+        for ln in b.get('lines', []):
+            t = nfc(''.join(s.get('text', '') for s in ln.get('spans', []))).strip()
+            if len(t) >= 8:
+                rows.append(ln['bbox'])
+    n = 0
+    for x0, y0, x1, y1 in cands:
+        cy = (y0 + y1) / 2
+        # cùng hàng với chữ VÀ chữ nằm bên trái hoặc bên phải ảnh (không phải hình
+        # đứng riêng một khối có chú thích bên dưới)
+        if any(r[1] - 2 <= cy <= r[3] + 2 and (r[2] <= x0 + 4 or r[0] >= x1 - 4)
+               for r in rows):
+            n += 1
+    return n
+
+
 def _classify_pages(pdf_path: Path, page_indices: list,
                     scan_set: set | None = None) -> set:
     """
@@ -2319,8 +3021,8 @@ def _classify_pages(pdf_path: Path, page_indices: list,
         txt = page.get_text("text") or ""
         # 1. Bảng → ODL hay làm vỡ → Gemini
         try:
-            tabs = page.find_tables()
-            if len(getattr(tabs, "tables", []) or []) > 0:
+            from core import pdf_page_memo as _memo
+            if _memo.tables(page):              # dò 1 lần / trang, bước gắn hình dùng lại
                 cx = True
         except Exception:
             pass
@@ -2354,6 +3056,28 @@ def _classify_pages(pdf_path: Path, page_indices: list,
             import re as _re3
             if _re3.search(r'[.,xX×·]\s*10\s*-?\d', txt):
                 cx = True
+        # 6. Phông chữ hỏng: âm cuối tách rời dấu ("đẳ ng", "nhiẽ t", "Tư  (4)") — lớp chữ
+        #    sai, ODL đọc theo đó ra "T ư (1) đ ẽ n (2)" → Gemini đọc từ ảnh. Kho 580 trang
+        #    (11/2026) chỉ 2 trang T0206 có ≥ 3 chỗ như vậy → không đẩy oan trang thường.
+        if not cx and len(_BROKEN_FONT_RE.findall(txt)) >= 3:
+            cx = True
+        # 7. Công thức là ẢNH NHỎ chen trong dòng chữ (MathType dán dạng ảnh): lớp chữ
+        #    KHÔNG có công thức, ODL tự OCR ra "2 g 10m/ s", "1 2 t t" (26/11/2026 — đề
+        #    "Rơi tự do": 6/7 trang đi nhầm đường ODL). → Gemini đọc từ ảnh trang.
+        # 8. Chỉ số / số mũ là mảnh chữ NHỎ hơn dòng (m₁, t₂, s²): lớp chữ làm bẹp thành
+        #    "m 1 < m 2" ngang hàng → Gemini.
+        if not cx:
+            try:
+                if (_count_inline_formula_images(page, doc) >= 1
+                        or _count_script_spans(page) >= _SCRIPT_SPAN_THRESHOLD):
+                    cx = True
+            except Exception:
+                pass
+        # 9. CÒN BẤT KỲ dấu hiệu công thức nào (chữ Hy Lạp, ký hiệu phông Symbol, "x=3cos(4t)",
+        #    "T = …") → Gemini. ODL chỉ đọc trang THUẦN CHỮ: đề IPclass 96 trang có 24/36
+        #    trang "chữ" thật ra có công thức → ra "2 $\pi$ T $\omega$ = ." (17/12/2026).
+        if not cx and _ANY_MATH_RE.search(txt):
+            cx = True
         if cx:
             complex_set.add(idx)
     doc.close()
@@ -2379,6 +3103,13 @@ def _odl_text_only(pdf_path: Path, work_dir: Path, page_range: str,
     _run_odl(kw)
     md = _strip_rule_lines(_merge_md_files(work_dir))
     md = _remove_page_images(md)        # chỉ PIL, an toàn
+    try:
+        _t = md.read_text(encoding="utf-8", errors="replace")
+        _t2 = _drop_ocr_label_lines(_t, pdf_path, page_range)
+        if _t2 != _t:
+            md.write_text(_t2, encoding="utf-8")
+    except Exception as e:
+        print(f'[ODL] bỏ nhãn OCR lỗi: {e!r}', flush=True)
     md = _strip_answer_bullets(md)
     md = _apply_bold_formatting(md)
     txt = md.read_text(encoding="utf-8", errors="replace")
@@ -2444,11 +3175,14 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
                         gemini_api_key: str = "", page_range: str | None = None,
                         niner_url: str = "", niner_key: str = "",
                         gemini_model: str = VISION_AUTO,
-                        progress_cb=None) -> tuple:
+                        progress_cb=None, odl_warm=None) -> tuple:
     """
     LAI theo trang: ODL cho trang chữ (gom cụm liên tiếp → ít lần gọi), Gemini
     Vision cho trang phức tạp (chạy SONG SONG 4 luồng). Ghép theo đúng thứ tự.
     Model Vision mặc định Gemini 3 Flash qua 9Router (mạnh hơn 2.5).
+
+    odl_warm: _OdlWarmup đang bật máy chủ ODL ở luồng nền — chỉ chờ nó ở 3 chỗ thật sự
+    gọi ODL (dải trang chữ, dự phòng ODL của trang AI, tài liệu không có trang phức tạp).
     """
     from concurrent.futures import ThreadPoolExecutor, as_completed
     import threading
@@ -2483,11 +3217,23 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
     # chỉ gate theo gemini_api_key sẽ tắt nhầm Vision khi thầy dùng 9Router-only.
     complex_set = (_classify_pages(pdf_path, page_indices, scan_set=scan_set)
                    if (gemini_api_key or niner_key) else set())
+    if complex_set:
+        # Mỗi dải ODL tốn ~28 s dù chỉ 1 trang (khởi động Java) và chạy nối đuôi; AI đọc song
+        # song 8 trang → dải chữ ngắn xen giữa giao luôn cho AI (đo 17/12/2026)
+        run = []
+        for i in [*page_indices, None]:
+            if i is not None and i not in complex_set:
+                run.append(i)
+                continue
+            if len(run) <= _ODL_MIN_RUN:
+                complex_set |= set(run)
+            run = []
     n_cx = len(complex_set)
     n_sm = len(page_indices) - n_cx
     n_scan = len(scan_set)
     _emit("detect", f"Phân loại: {n_sm} trang chữ (ODL) · {n_cx} trang phức tạp (Gemini song song)"
                     + (f" — trong đó {n_scan} trang là bản scan" if n_scan else ""))
+    nhat_ky.moc("phan_loai")
 
     # Không có trang phức tạp (hoặc không có key) → pure ODL nhanh như cũ
     if not complex_set:
@@ -2499,6 +3245,8 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
                 f"PDF này có {len(scan_set)} trang là bản scan (ảnh chụp) nên cần AI "
                 f"đọc chữ, nhưng chưa có API key. Vào Cài đặt nhập Gemini API key "
                 f"hoặc bật 9Router rồi thử lại.")
+        if odl_warm is not None:        # cả tài liệu đi ODL → chờ máy chủ bật xong (như cũ)
+            odl_warm.wait(parallel=False)
         md = _convert_via_odl(pdf_path, work_dir, gemini_api_key=gemini_api_key,
                               page_range=page_range, niner_url=niner_url,
                               niner_key=niner_key, progress_cb=progress_cb)
@@ -2531,6 +3279,9 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
     def _do_simple(start, idxs):
         pr = f"{idxs[0]+1}-{idxs[-1]+1}" if len(idxs) > 1 else f"{idxs[0]+1}"
         with odl_lock:   # 1 ODL server → tuần tự
+            if odl_warm is not None:
+                odl_warm.wait()        # máy chủ bật ở luồng nền — chỉ chờ khi sắp gọi ODL
+            t_odl = time.time()
             try:
                 md = _odl_text_only(pdf_path, work_dir / f"seg_{start}_odl", pr, progress_cb)
                 # Ảnh ODL nằm trong seg_X_odl/<stem>_images/ nhưng md gộp ghi ở work_dir
@@ -2540,96 +3291,55 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
                     r'\]\((<?)([^)<>]*_images[/\\][^)<>]*)(>?)\)',
                     lambda m: f"]({m.group(1)}seg_{start}_odl/{m.group(2)}{m.group(3)})",
                     md)
+                bad = _odl_defects(md, "\n".join(texts.get(i, "") for i in idxs))
             except Exception as e:
-                md = f"[Lỗi ODL trang {idxs[0]+1}-{idxs[-1]+1}: {str(e)[:100]}]"
+                md, bad = "", [str(e)[:100] or "ODL lỗi"]
+            for i in idxs:             # nhật ký: chia đều thời gian dải cho từng trang
+                nhat_ky.trang(i + 1, (time.time() - t_odl) / len(idxs), "odl",
+                              ket="hong" if bad else "dat", ghi_chu=(bad[0] if bad else ""))
+        if bad:
+            # Dải trang chữ mà ODL đọc ra công thức bẹp / lỗi → AI đọc lại từng trang
+            _emit("odl", f"Trang {idxs[0]+1}-{idxs[-1]+1}: {bad[0]} — chuyển AI đọc lại…")
+            # (mốc trang đầu do bước ghép cuối thêm)
+            md = "\n\n".join((f"<!-- p2w:page={i+1} -->\n" if i != idxs[0] else "")
+                             + _do_complex(i) for i in idxs)
         results[start] = md
         _emit("odl", f"ODL xong dải trang {idxs[0]+1}-{idxs[-1]+1}")
 
-    def _read_halves(idx, b, w, is_scan):
-        """Trang bị cắt giữa đường → đọc lại theo 2 nửa chồng lấn rồi nối."""
-        return _read_page_halves(idx, b, w, fig_dir, is_scan, gemini_model,
-                                 niner_url=niner_url, niner_key=niner_key,
-                                 gemini_api_key=gemini_api_key,
-                                 dpi=(216 if is_scan else 144))
+    texts = _page_texts(pdf_path, page_indices)
+    notes = {}              # {số trang: lý do ngờ} — báo Thầy xem lại
 
-    def _do_complex(idx):
+    def _do_complex(idx, key=None):
         cached = cache.get(idx)
         if cached is not None:
-            results[idx] = cached
+            results[key if key is not None else idx] = cached
             done[0] += 1
+            nhat_ky.trang(idx + 1, 0, "dem")
             _emit("gemini", f"Trang {idx+1}: dùng lại kết quả đã đọc lần trước "
                             f"({done[0]}/{n_cx})")
-            return
-        b, w, h = render(idx)
-        is_scan = idx in scan_set
-        dpi = 216 if is_scan else 144
-        md, why = "", ""
+            return cached
 
-        # Bậc 1: Vision qua 9Router, prompt + zoom theo loại trang
-        try:
-            md = _gemini_one_page(b, w, h, idx, fig_dir, model=gemini_model,
-                                  niner_url=niner_url, niner_key=niner_key,
-                                  gemini_api_key=gemini_api_key, scan=is_scan,
-                                  dpi=dpi, max_retries=(4 if is_scan else 2))
-            # Bậc 2: API không báo nhưng trông như bị cắt → đọc lại theo nửa trang
-            if _looks_truncated(md):
-                _emit("gemini", f"Trang {idx+1} trông như bị cắt — đọc lại theo nửa trang…")
-                better = _read_halves(idx, b, w, is_scan)
-                if _meaningful_text_len(better) > _meaningful_text_len(md):
-                    md = better
-                    _use_gemini_boxes(fig_dir, idx, "halves")
-                else:
-                    _use_gemini_boxes(fig_dir, idx, "full")
-        except VisionTruncated as e:
-            # Bậc 2: hết hạn mức output → chia nửa trang
-            _emit("gemini", f"Trang {idx+1} dày chữ, hết hạn mức — đọc lại theo nửa trang…")
-            truncated_pages.append(idx + 1)
-            md = _read_halves(idx, b, w, is_scan)
-            _use_gemini_boxes(fig_dir, idx, "halves")
-            if _meaningful_text_len(md) < _meaningful_text_len(e.partial):
-                md = e.partial     # thà giữ phần đọc được còn hơn mất trắng
-                _use_gemini_boxes(fig_dir, idx, "none")
-            why = "hết hạn mức output"
-        except Exception as e:
-            why = str(e)[:120]
-            # Bậc 3: Gemini trực tiếp bằng key của thầy (9Router sập / bị chặn)
-            if gemini_api_key:
-                for fb in _GEMINI_DIRECT_MODELS:
-                    try:
-                        _emit("gemini", f"Trang {idx+1}: thử lại bằng {fb}…")
-                        md = _gemini_one_page(
-                            b, w, h, idx, fig_dir, model=fb,
-                            gemini_api_key=gemini_api_key, scan=is_scan,
-                            dpi=dpi)
-                        why = ""
-                        break
-                    except Exception as e2:
-                        why = str(e2)[:120]
-                        continue
-
-        # Bậc 4: vẫn trống → ODL, nhưng CHỈ cho trang digital. Trang scan không
-        # có chữ cho ODL lấy, gọi chỉ tốn thời gian rồi vẫn rỗng.
-        if _meaningful_text_len(md) <= 40 and not is_scan:
+        def _odl():
             with odl_lock:
-                try:
-                    md = _odl_text_only(pdf_path, work_dir / f"seg_{idx}_fb", str(idx + 1))
-                    why = ""
-                except Exception as e:
-                    why = str(e)[:120]
+                if odl_warm is not None:
+                    odl_warm.wait()
+                return _odl_text_only(pdf_path, work_dir / f"seg_{idx}_fb", str(idx + 1))
 
-        # Bậc 5: hết cách → chèn ảnh nguyên trang + ghi nhận trang lỗi.
-        # Bảo đảm cứng: KHÔNG BAO GIỜ để trang mất trắng không dấu vết.
-        if _meaningful_text_len(md) <= 40:
-            md = _page_failure_marker(idx, why or "không đọc được chữ",
-                                      fig_dir, pdf_path, md)
+        r = _read_page_checked(idx, render(idx), fig_dir, pdf_path, idx in scan_set,
+                               gemini_model, niner_url=niner_url, niner_key=niner_key,
+                               gemini_api_key=gemini_api_key, page_text=texts.get(idx, ""),
+                               truncated=truncated_pages, emit=_emit, odl=_odl)
+        md = r["md"]
+        if r["failed"]:
             failed_pages.append(idx + 1)
-            _emit("gemini", f"⚠️ Trang {idx+1} không đọc được — đã chèn ảnh trang gốc")
-        else:
+        if r["note"]:
+            notes[idx + 1] = r["note"]
+        if r["cache"]:
             cache.put(idx, md)
-
         results[idx] = md
         done[0] += 1
         _emit("gemini", f"Gemini xong {done[0]}/{n_cx} trang phức tạp…")
+        return md
 
     # Mỗi trang phức tạp 1 task (song song); mỗi dải đơn giản 1 task
     tasks = []  # (kind, start_key, idxs)
@@ -2680,6 +3390,7 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
         "truncated_pages": sorted(set(truncated_pages)),
         "scan_pages": sorted(p + 1 for p in scan_set),
         "ocr_used": bool(scan_set),
+        "page_notes": notes,
     }
     return md_path, stats
 
@@ -2704,6 +3415,35 @@ def _attach_det_figures(pdf_path: Path, work_dir: Path, md_path: Path,
     return md_path
 
 
+def _review_docx(docx_path: Path, md_path: Path, page_notes: dict | None = None) -> list:
+    """Soát file Word VỪA DỰNG → danh sách câu tiếng Việt cho Thầy xem lại ([] = sạch).
+    Không bao giờ raise. Kiểm cả việc Pandoc có làm đổi công thức nào không."""
+    out = _STAGE_ERRORS.pop(str(md_path), [])
+    out += [f"Trang {p}: {why}" for p, why in sorted((page_notes or {}).items())]
+    try:
+        from collections import Counter
+        from core.page_gate import doc_problems, docx_texts, words_lost
+        paras, cells = docx_texts(docx_path)
+        for where, why, snippet in doc_problems(paras):
+            out.append(f"{where}: {why} — “{snippet[:70]}”")
+        for _w, why, snippet in doc_problems(cells):
+            out.append(f"Trong bảng: {why} — “{snippet[:70]}”")
+        span = re.compile(r'\$[^$\n]+\$')
+        src = md_path.read_text(encoding="utf-8", errors="replace")
+        src = re.sub(r'\\([!-/:-@\[-`{-~])', r'\1', src)     # bỏ lớp thoát của protect_math
+        diff = Counter(span.findall(src)) - Counter(
+            s for t in paras + cells for s in span.findall(t))
+        if sum(diff.values()):
+            out.append(f"{sum(diff.values())} công thức bị đổi khi dựng Word, ví dụ "
+                       f"{next(iter(diff))[:60]}")
+        gone = words_lost(src, paras + cells)
+        if gone:
+            out.append(f"{len(gone)} từ bị mất khi dựng Word: {', '.join(gone[:8])}")
+    except Exception as e:
+        print(f"[PDF→Word] Soát file lỗi: {e!r}", flush=True)
+    return out
+
+
 def _safe_stem(name: str) -> str:
     stem = Path(name).stem
     safe = "".join(c for c in stem if c.isalnum() or c in " _-").strip()
@@ -2714,9 +3454,31 @@ def _safe_stem(name: str) -> str:
 
 def convert_pdf_to_word(pdf_path: str, out_docx: str | None = None,
                         ocr_mode: str = "auto", page_range: str | None = None,
-                        progress_cb=None, method: str = "auto",
-                        gemini_api_key: str = "",
-                        niner_url: str = "", niner_key: str = "") -> dict:
+                        progress_cb=None, method: str = "auto", **kwargs) -> dict:
+    """Chuyển 1 file PDF -> DOCX (xem _convert_pdf_to_word_impl) + ghi một dòng nhật ký
+    thời gian vào data/p2w_thoi_gian.jsonl (core/nhat_ky_p2w; xem: python xem_thoi_gian.py)."""
+    lan = nhat_ky.bat_dau(file=Path(out_docx).name if out_docx else Path(pdf_path).name,
+                          trang=page_range or "")
+    res, loi = None, ""
+    try:
+        res = _convert_pdf_to_word_impl(pdf_path, out_docx, ocr_mode, page_range,
+                                        progress_cb, method, **kwargs)
+        return res
+    except BaseException as e:
+        loi = (str(e) or type(e).__name__)[:200]
+        raise
+    finally:
+        r = res or {}
+        nhat_ky.ket_thuc(lan, cach=r.get("method") or method, loi=loi,
+                         trang_hong=r.get("failed_pages") or None,
+                         so_trang_scan=len(r.get("scan_pages") or []) or None)
+
+
+def _convert_pdf_to_word_impl(pdf_path: str, out_docx: str | None = None,
+                              ocr_mode: str = "auto", page_range: str | None = None,
+                              progress_cb=None, method: str = "auto",
+                              gemini_api_key: str = "",
+                              niner_url: str = "", niner_key: str = "") -> dict:
     """
     Chuyển 1 file PDF -> DOCX.
 
@@ -2751,6 +3513,7 @@ def convert_pdf_to_word(pdf_path: str, out_docx: str | None = None,
     # PDF khoá quyền (owner password) → ODL/Java từ chối; gỡ trước khi chuyển.
     # Đặt SAU khi tính work_dir/out_path để tên thư mục/file giữ theo tên gốc.
     pdf_path = _strip_pdf_encryption(pdf_path, progress_cb=_emit)
+    nhat_ky.moc("go_ma_hoa")
 
     # Quyết định method
     if method == "auto":
@@ -2775,19 +3538,22 @@ def convert_pdf_to_word(pdf_path: str, out_docx: str | None = None,
             method = "gemini"
         else:
             _emit("detect", "Chế độ lai: ODL (trang chữ) + Gemini Vision (trang phức tạp)…")
-            # Server warm giúp các lần convert sau nhanh; nếu không khởi động được
-            # vẫn tiếp tục — opendataloader_pdf.convert có hybrid_fallback=True
-            if not _ensure_odl_server(progress_cb=progress_cb):
-                _emit("odl", "ODL server không khởi động được — tiếp tục với fallback (chậm hơn)")
+            # Máy chủ ODL bật ở LUỒNG NỀN (ấm dần trong lúc phân loại + AI đọc); chỉ chờ
+            # ở chỗ thật sự gọi ODL — đề không có trang nào đi ODL không phải chờ nó
+            # (trước: chờ 45–78 s lúc máy chủ nguội). Không bật được vẫn tiếp tục —
+            # opendataloader_pdf.convert có hybrid_fallback=True
             md, stats = _convert_via_hybrid(pdf_path, work_dir,
                                             gemini_api_key=gemini_api_key,
                                             page_range=page_range,
                                             niner_url=niner_url, niner_key=niner_key,
-                                            progress_cb=progress_cb)
+                                            progress_cb=progress_cb,
+                                            odl_warm=_OdlWarmup(emit=_emit))
+        nhat_ky.moc("doc_trang")
         detect = detect_text_layer(str(pdf_path))
         ocr_used = bool(stats.get("ocr_used"))
         md = _attach_det_figures(pdf_path, work_dir, md, page_range, _emit,
                                  scan_pages=stats.get("scan_pages"))
+        nhat_ky.moc("gan_hinh")
 
     elif method == "odl":
         if not odl_available():
@@ -2799,6 +3565,7 @@ def convert_pdf_to_word(pdf_path: str, out_docx: str | None = None,
         _emit("detect", "Dùng OpenDataLoader hybrid (nhanh + chính xác)…")
         if not _ensure_odl_server(progress_cb=progress_cb):
             _emit("odl", "ODL server không khởi động được — tiếp tục với fallback (chậm hơn)")
+        nhat_ky.moc("khoi_dong_odl")
         md = _convert_via_odl(pdf_path, work_dir,
                               gemini_api_key=gemini_api_key,
                               page_range=page_range,
@@ -2858,10 +3625,12 @@ def convert_pdf_to_word(pdf_path: str, out_docx: str | None = None,
         md, stats = _convert_via_gemini(pdf_path, work_dir, gemini_api_key,
                                         page_range=page_range, niner_url=niner_url,
                                         niner_key=niner_key, progress_cb=progress_cb)
+        nhat_ky.moc("doc_trang")
         detect = detect_text_layer(str(pdf_path))
         ocr_used = bool(stats.get("ocr_used"))
         md = _attach_det_figures(pdf_path, work_dir, md, page_range, _emit,
                                  scan_pages=stats.get("scan_pages"))
+        nhat_ky.moc("gan_hinh")
 
     else:  # marker
         if not marker_available():
@@ -2900,8 +3669,12 @@ def convert_pdf_to_word(pdf_path: str, out_docx: str | None = None,
         md = _strip_answer_bullets(md)
         md = _apply_bold_formatting(md)
 
+    nhat_ky.moc("doc_trang")           # các đường không qua 2 mốc ở trên (ODL thuần, Marker)
     _emit("pandoc", "Đang dựng file Word, giữ công thức và hình vẽ…")
     docx = _run_pandoc(md, out_path)
+    nhat_ky.moc("dung_word")
+    review = _review_docx(docx, md, stats.get("page_notes"))
+    nhat_ky.moc("soat")
 
     seconds = round(time.time() - t0, 1)
     fp = stats.get("failed_pages") or []
@@ -2919,4 +3692,5 @@ def convert_pdf_to_word(pdf_path: str, out_docx: str | None = None,
         "failed_pages": fp,
         "truncated_pages": stats.get("truncated_pages") or [],
         "scan_pages": stats.get("scan_pages") or [],
+        "review": review,
     }

@@ -23,7 +23,10 @@ Không bao giờ raise ra ngoài: lỗi → trả 0 và giữ nguyên md.
 """
 from __future__ import annotations
 
+from core.chu_viet import TEXT_ONLY, nfc
+from core import pdf_page_memo as memo
 import json
+import time
 import re
 import unicodedata
 from pathlib import Path
@@ -133,12 +136,12 @@ def _running_texts(doc) -> set:
         try:
             page = doc[pno]
             H = page.rect.height
-            d = page.get_text('dict')
+            d = page.get_text('dict', flags=TEXT_ONLY)
         except Exception:
             continue
         for b in d.get('blocks', []):
             for ln in b.get('lines', []):
-                t = ''.join(s.get('text', '') for s in ln.get('spans', [])).strip()
+                t = nfc(''.join(s.get('text', '') for s in ln.get('spans', []))).strip()
                 if not t:
                     continue
                 y0, y1 = ln['bbox'][1], ln['bbox'][3]
@@ -171,7 +174,7 @@ def _page_lines(page) -> List[dict]:
     H = page.rect.height
     out = []
     try:
-        d = page.get_text('dict')
+        d = page.get_text('dict', flags=TEXT_ONLY)
     except Exception:
         return out
     try:
@@ -181,8 +184,14 @@ def _page_lines(page) -> List[dict]:
         running = None
     for b in d.get('blocks', []):
         for ln in b.get('lines', []):
-            t = ''.join(s.get('text', '') for s in ln.get('spans', [])).strip()
+            t = nfc(''.join(s.get('text', '') for s in ln.get('spans', []))).strip()
             if not t:
+                continue
+            dx, dy = (ln.get('dir') or (1.0, 0.0))[:2]
+            if abs(dy) > 0.2 or dx < 0:
+                # Chữ XOAY (watermark chéo "TAILIEUONTHI.NET", nhãn trục dọc): khung bao của
+                # nó phủ cả đồ thị → hình bị loại là "ảnh đè lên đoạn văn" (mất hình Câu 7,
+                # Câu 23 đề T0206). Không phải dòng nội dung / mốc câu.
                 continue
             r = fitz.Rect(ln['bbox'])
             if running is None:
@@ -226,13 +235,54 @@ def is_figure_like_table(table) -> bool:
     return n_wordy == 0      # khung/trục đồ thị chỉ có vài nhãn 1–2 ký tự (parabol Câu 12)
 
 
+_FRAME_MARK_RE = re.compile(
+    r'^\W{0,3}(?:V[íÍ]\s*[dD][ụỤ]|VD|C[âÂ]u|B[àÀ]i(?:\s*t[ậẬ]p|\s*to[áÁ]n)?(?:\s*v[íÍ]\s*d[ụỤ])?)'
+    r'\s*\d{1,3}\s*(?:\([^)]{0,30}\))?\s*[.:)]', re.UNICODE)
+
+
+def is_text_frame_rows(rows) -> bool:
+    """"Bảng" thực chất là KHUNG CHỮ (ví dụ / câu hỏi / đoạn lý thuyết đóng khung viền):
+    find_tables thấy nét khung nên tưởng là bảng, mỗi dòng chữ thành 1 hàng. Khung chữ
+    KHÔNG phải bảng số liệu: không cắt ảnh, không gỡ chữ khỏi đề, hình bên trong vẫn là
+    hình của câu (26/11/2026 — đề "Giao thoa": mọi "Ví dụ n" đóng khung bị cắt thành ảnh).
+      (a) có ô mở đầu bằng "Ví dụ n:" / "Câu n." / "Bài n." → khung của ví dụ / câu;
+      (b) gần như toàn bộ chữ (≥ 85 %) nằm trong MỘT cột và là văn xuôi (≥ 60 ký tự,
+          có ô ≥ 40 ký tự) → đoạn văn đóng khung.
+    Bảng số liệu thật có chữ ở ≥ 2 cột."""
+    col_chars: dict = {}
+    total = longest = 0
+    for r in rows or []:
+        for ci, c in enumerate(r or []):
+            s = str(c or '').strip()
+            if not s:
+                continue
+            if _FRAME_MARK_RE.match(s):
+                return True
+            col_chars[ci] = col_chars.get(ci, 0) + len(s)
+            total += len(s)
+            longest = max(longest, len(s))
+    if total < 60 or longest < 40:
+        return False
+    return max(col_chars.values()) >= 0.85 * total
+
+
+def is_text_frame_table(table) -> bool:
+    try:
+        return is_text_frame_rows(table.extract() or [])
+    except Exception:
+        return False
+
+
 def _table_rects(page) -> tuple:
-    """→ (bảng thật, vùng đồ-thị-bị-tưởng-là-bảng)."""
+    """→ (bảng thật, vùng đồ-thị-bị-tưởng-là-bảng). Khung chữ (is_text_frame_table)
+    không thuộc nhóm nào: chữ và hình bên trong được xử lý như phần thân trang."""
     tables, figure_like = [], []
     try:
-        tabs = page.find_tables()
-        for t in (getattr(tabs, 'tables', None) or []):
-            (figure_like if is_figure_like_table(t) else tables).append(fitz.Rect(t.bbox))
+        for t in memo.tables(page):
+            if is_figure_like_table(t):
+                figure_like.append(fitz.Rect(t.bbox))
+            elif not is_text_frame_table(t):
+                tables.append(fitz.Rect(t.bbox))
     except Exception:
         pass
     return tables, figure_like
@@ -269,6 +319,8 @@ def _raster_transparent(page, smask_xref: int) -> bool:
 
 
 _DECOR_CACHE: dict = {}
+DECOR_VERSION = 1            # tăng khi đổi cách xác định "ảnh trang trí lặp" (_decor_xrefs)
+DECOR_SAVE_MIN_S = 2.0       # tính lâu hơn mức này mới lưu ra đĩa (tài liệu lớn)
 
 
 def is_banner(r, W: float, H: float) -> bool:
@@ -283,29 +335,40 @@ def _decor_xrefs(doc) -> set:
     """Ảnh trang trí lặp lại (logo mờ/watermark, chân trang): cùng 1 ảnh, HOẶC cùng 1
     vị trí đặt ảnh, xuất hiện trên ≥ 3 trang và ≥ nửa số trang. Phải xét cả vị trí
     vì PDF cắt trang / xuất từ Word cho mỗi trang 1 bản logo riêng (mã ảnh khác nhau).
-    Hình thật của đề không lặp lại khắp tài liệu như vậy. Tính 1 lần / tài liệu."""
-    key = (id(doc), getattr(doc, 'name', ''), doc.page_count)
+    Hình thật của đề không lặp lại khắp tài liệu như vậy.
+
+    Tính 1 lần cho mỗi FILE (không phải mỗi lần mở file): nhớ theo (đường dẫn, cỡ, giờ
+    sửa); tài liệu lớn còn lưu ra đĩa theo băm nội dung (pdf_page_memo.decor_load) —
+    sách scan 220 trang từng mất 131 s cho bước này ở MỖI lần chuyển, kể cả khi Thầy chỉ
+    chọn 18 trang."""
+    fid = memo.file_id(doc, even_mutated=True)
+    key = fid or (id(doc), getattr(doc, 'name', ''), doc.page_count)
     if key in _DECOR_CACHE:
         return _DECOR_CACHE[key]
-    pages_of: dict = {}           # mã ảnh → các trang
-    pages_at: dict = {}           # vị trí (làm tròn 2pt) → các trang
-    xrefs_at: dict = {}           # vị trí → các mã ảnh đặt ở đó
-    for pno in range(doc.page_count):
-        try:
-            page = doc[pno]
-            for im in page.get_images(full=True):
-                pages_of.setdefault(im[0], set()).add(pno)
-                for r in page.get_image_rects(im[0]):
-                    k = tuple(round(v / 2) for v in (r.x0, r.y0, r.x1, r.y1))
-                    pages_at.setdefault(k, set()).add(pno)
-                    xrefs_at.setdefault(k, set()).add(im[0])
-        except Exception:
-            continue
-    need = max(3, (doc.page_count + 1) // 2)
-    out = {x for x, ps in pages_of.items() if len(ps) >= need}
-    for k, ps in pages_at.items():
-        if len(ps) >= need:
-            out |= xrefs_at[k]
+    out = memo.decor_load(doc, DECOR_VERSION) if fid else None
+    if out is None:
+        t0 = time.time()
+        pages_of: dict = {}           # mã ảnh → các trang
+        pages_at: dict = {}           # vị trí (làm tròn 2pt) → các trang
+        xrefs_at: dict = {}           # vị trí → các mã ảnh đặt ở đó
+        for pno in range(doc.page_count):
+            try:
+                page = doc[pno]
+                for im in page.get_images(full=True):
+                    pages_of.setdefault(im[0], set()).add(pno)
+                    for r in memo.image_rects(page, im[0]):
+                        k = tuple(round(v / 2) for v in (r.x0, r.y0, r.x1, r.y1))
+                        pages_at.setdefault(k, set()).add(pno)
+                        xrefs_at.setdefault(k, set()).add(im[0])
+            except Exception:
+                continue
+        need = max(3, (doc.page_count + 1) // 2)
+        out = {x for x, ps in pages_of.items() if len(ps) >= need}
+        for k, ps in pages_at.items():
+            if len(ps) >= need:
+                out |= xrefs_at[k]
+        if fid and time.time() - t0 >= DECOR_SAVE_MIN_S:
+            memo.decor_save(doc, DECOR_VERSION, out)
     if len(_DECOR_CACHE) > 8:
         _DECOR_CACHE.clear()
     _DECOR_CACHE[key] = out
@@ -328,7 +391,7 @@ def _raster_rects(page, table_rects, lines) -> list:
         if im[0] in decor:
             continue                          # logo/watermark lặp khắp tài liệu
         try:
-            placed = page.get_image_rects(im[0])
+            placed = memo.image_rects(page, im[0])
         except Exception:
             continue
         if len(placed) >= 3:
@@ -373,7 +436,7 @@ def _scan_raster_rects(page) -> list:
         images = []
     for im in images:
         try:
-            placed = page.get_image_rects(im[0])
+            placed = memo.image_rects(page, im[0])
         except Exception:
             continue
         for r in placed:
@@ -554,7 +617,7 @@ def _ds_table_rects(page) -> list:
     out = []
     try:
         from core.pdf_to_word import _is_ds_table_rows
-        for t in (getattr(page.find_tables(), 'tables', None) or []):
+        for t in memo.tables(page):
             try:
                 if _is_ds_table_rows(t.extract() or []):
                     out.append(fitz.Rect(t.bbox))
@@ -631,7 +694,7 @@ def _choose_anchor(rect, lines) -> Optional[dict]:
     if side:
         side.sort(key=lambda l: l['y'])
         for l in side:
-            if _QNUM_RE.match(l['text']):
+            if _QNUM_RE.match(l['text']) or _BARE_Q_RE.match(l['text']):
                 return l
         return side[0]
     above = [l for l in cands if l['y'] < y0]
@@ -641,6 +704,36 @@ def _choose_anchor(rect, lines) -> Optional[dict]:
     if below:
         return min(below, key=lambda l: l['y'])
     return None
+
+
+_BARE_Q_RE = re.compile(r'^\s*(\d{1,3})\s*[.)]\s+(?=[^\W\d_])')   # "(1) được…" không phải số câu
+
+
+def _bare_number_anchors(rows) -> set:
+    """Mốc câu của trang đánh số trần: dòng "N. <chữ>" (≥ 15 ký tự) tạo thành dãy LIỀN
+    (8, 9, 10…): dòng lạc dãy bị bỏ qua; dãy < 2 mốc → không dùng."""
+    hits = []
+    for i, rw in enumerate(rows or []):
+        try:
+            from core.importer import two_level_number
+            tl = two_level_number(rw.get('text') or '')     # "1.26[BTVN] Trong…" → 26
+        except Exception:
+            tl = None
+        if tl:
+            hits.append((i, tl[0]))
+            continue
+        m = _BARE_Q_RE.match(rw.get('text') or '')
+        if m and len(rw['text']) >= 15:
+            hits.append((i, int(m.group(1))))
+    best: list = []
+    for k in range(len(hits)):                 # dãy liền dài nhất
+        run = [hits[k]]
+        for h in hits[k + 1:]:
+            if h[1] == run[-1][1] + 1:
+                run.append(h)
+        if len(run) > len(best):
+            best = run
+    return {i for i, _ in best} if len(best) >= 2 else set()
 
 
 def _qnum_above(rect, lines) -> Optional[str]:
@@ -677,8 +770,15 @@ def _find_line(md_norm: List[str], keys: List[str], cursor: int) -> int:
     return -1
 
 
+def _qnum_pat(num: str):
+    """Dòng mở đầu câu số num: "Câu 10." / "**Câu 10:**" / "Bài 10" / "10. …" (trần)."""
+    n = re.escape(num)
+    return re.compile(r'^\s*(?:\*\*)?\s*(?:(?:Câu|Bài)\s*' + n + r'(?!\d)'
+                      r'|(?:[-•]\s+)?' + n + r'\s*\\?[.)]\s)', re.IGNORECASE)
+
+
 def _find_qnum(md_lines: List[str], num: str, cursor: int) -> int:
-    pat = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu|Bài)\s*' + re.escape(num) + r'(?!\d)', re.IGNORECASE)
+    pat = _qnum_pat(num)
     n = len(md_lines)
     for i in list(range(cursor, n)) + list(range(0, cursor)):
         if pat.match(md_lines[i]):
@@ -736,8 +836,7 @@ def _find_line_in(md_norm: List[str], keys: List[str], lo: int, hi: int,
 
 def _find_qnum_in(md_lines: List[str], num: str, lo: int, hi: int,
                   cursor: int = 0) -> int:
-    pat = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu|Bài)\s*' + re.escape(num) + r'(?!\d)',
-                     re.IGNORECASE)
+    pat = _qnum_pat(num)
     for i in _scan_order(lo, hi, cursor):
         if pat.match(md_lines[i]):
             return i
@@ -868,7 +967,7 @@ def collect_page_figures(page, fig_dir: Path, page_no: int, lines=None,
     if fitz is None:
         return [], [], []
     try:
-        txt = page.get_text('text') or ''
+        txt = nfc(page.get_text('text'))
     except Exception:
         txt = ''
     lines = lines if lines is not None else _page_lines(page)
@@ -949,6 +1048,11 @@ def collect_page_figures(page, fig_dir: Path, page_no: int, lines=None,
             from core.figure_rules import page_rows, is_anchor_text
             rows = page_rows(page)
             anchors = {i for i, rw in enumerate(rows) if is_anchor_text(rw['text'])}
+            if not anchors:
+                # Đề đánh số trần "1." "2." (không có chữ "Câu"): dùng chính các dòng số
+                # làm mốc — trước đây rơi về cách neo cũ, hình lưới Câu 2 đặt cạnh câu
+                # (mép trên ngang dòng phương án Câu 1) bị gắn vào Câu 1
+                anchors = _bare_number_anchors(rows)
         except Exception:
             rows, anchors = [], set()
     out = []
@@ -967,7 +1071,7 @@ def collect_page_figures(page, fig_dir: Path, page_no: int, lines=None,
                 rw = rows[oi]
                 anchor = {'rect': fitz.Rect(rw['x0'], rw['y0'], rw['x1'], rw['y1']),
                           'text': rw['text'], 'y': rw['y']}
-                m = _QNUM_RE.match(rw['text'])
+                m = _QNUM_RE.match(rw['text']) or _BARE_Q_RE.match(rw['text'])
                 qnum = m.group(1) if m else None
         if anchor is None:
             anchor = _choose_anchor(r, lines)
@@ -1128,6 +1232,12 @@ def attach_figures(pdf_path, work_dir, md_path, page_range: str | None = None,
                     continue
                 a = f['anchor']
                 keys = _anchor_keys(a['text']) if a is not None else []
+                if a is not None and not scan:
+                    # Đầu dòng KÈM SỐ trước: 2 câu dẫn "Sử dụng các thông tin sau cho câu …"
+                    # (27–28 và 29–30) chỉ khác nhau ở số — chuỗi chữ dài nhất trùng nhau
+                    full = _norm(a['text'])[:48].rsplit(' ', 1)[0]
+                    if len(full) >= 20 and re.search(r'\d', full) and full not in keys:
+                        keys = [full] + keys
                 if scan:
                     # anchor_text Gemini khai cho hình cùng vùng — trang scan không
                     # có lớp text đáng tin để chọn dòng neo
@@ -1135,7 +1245,13 @@ def attach_figures(pdf_path, work_dir, md_path, page_range: str | None = None,
                         if b['anchor']:
                             keys = _anchor_keys(b['anchor']) + keys
                             break
-                if rng and keys:
+                # Mốc là chính DÒNG CÂU (biết số) → tìm theo số trước: 2 câu mở đầu giống
+                # hệt nhau ("Cho 3 giản đồ mô tả chu trình…" Câu 9 và Câu 10) từng làm
+                # hình Câu 10 khớp chữ vào Câu 9
+                if (rng and f['qnum'] and a is not None and not scan
+                        and (_QNUM_RE.match(a['text']) or _BARE_Q_RE.match(a['text']))):
+                    pos = _find_qnum_in(md_lines, f['qnum'], lo, hi, cursor)
+                if pos < 0 and rng and keys:
                     pos = _find_line_in(md_norm, keys, lo, hi, cursor)
                 if pos < 0 and keys and not (scan and rng):
                     pos = _find_line(md_norm, keys, cursor)

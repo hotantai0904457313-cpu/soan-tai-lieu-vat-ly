@@ -116,7 +116,7 @@ check(not bad, "0 trang digital bị gắn nhãn scan", "; ".join(bad[:5]))
 
 # ── 2. Phân loại trang y hệt luật cũ ─────────────────────────────
 print("\n[2] _classify_pages không đổi so với luật cũ (không bớt trang gửi Gemini)")
-lost = gain = 0
+lost = gain = explained = 0
 diffs = []
 for f in digital:
     try:
@@ -130,11 +130,25 @@ for f in digital:
         if old - new or new - old:
             diffs.append(f"{os.path.basename(f)[:14]} mất {sorted(old-new)[:4]} thêm {sorted(new-old)[:4]}")
         lost += len(old - new)
-        gain += len(new - old)
+        # 26/11/2026: tiêu chí 7 (công thức là ảnh nhỏ chen trong dòng) và 8 (chỉ số /
+        # số mũ là mảnh chữ nhỏ) CỐ Ý đưa thêm trang sang Gemini. Trang thêm phải
+        # giải thích được bằng đúng 2 tiêu chí đó — thêm vì lý do khác là hồi quy.
+        if new - old:
+            doc = fitz.open(f)
+            for i in new - old:
+                if (p._count_inline_formula_images(doc[i], doc) >= 1
+                        or p._count_script_spans(doc[i]) >= p._SCRIPT_SPAN_THRESHOLD
+                        # 17/12/2026 — tiêu chí 9: trang còn bất kỳ công thức nào
+                        or p._ANY_MATH_RE.search(doc[i].get_text("text") or "")):
+                    explained += 1
+                else:
+                    gain += 1
+            doc.close()
     except Exception as e:
         diffs.append(f"{os.path.basename(f)[:14]} LỖI {str(e)[:50]}")
 check(lost == 0, f"0 trang bị BỚT khỏi Gemini (thực tế {lost})", "; ".join(diffs[:4]))
-check(gain == 0, f"0 trang bị THÊM vào Gemini (thực tế {gain})", "; ".join(diffs[:4]))
+check(gain == 0, f"0 trang bị THÊM vào Gemini ngoài tiêu chí 7–9 (thực tế {gain}; "
+                 f"thêm do công thức-ảnh / chỉ số nhỏ: {explained})", "; ".join(diffs[:4]))
 
 # ── 3. E2E 1 file digital: bất biến chất lượng ───────────────────
 print("\n[3] E2E file digital 4 trang (ODL thuần, không gọi AI)")

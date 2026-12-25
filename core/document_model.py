@@ -25,6 +25,31 @@ DOC_TYPES = {
 }
 
 
+ANSWER_LINES_MAX = 40
+ANSWER_LINE_KINDS = ('mcq', 'tf', 'short', 'essay', 'vi_du')
+
+
+def clean_answer_lines(v) -> Optional[int]:
+    """Số dòng kẻ làm bài của MỘT câu: 0…40, hoặc None = chưa đặt riêng (theo mặc định của loại câu)."""
+    if v is None or v == '' or isinstance(v, bool):
+        return None
+    try:
+        n = int(float(v))
+    except (TypeError, ValueError):
+        return None
+    return max(0, min(ANSWER_LINES_MAX, n))
+
+
+def clean_answer_lines_default(d) -> Dict[str, int]:
+    """Số dòng mặc định theo loại câu của tài liệu: chỉ giữ khoá hợp lệ + số 0…40."""
+    out = {}
+    for k in ANSWER_LINE_KINDS:
+        n = clean_answer_lines((d or {}).get(k)) if isinstance(d, dict) else None
+        if n is not None:
+            out[k] = n
+    return out
+
+
 @dataclass
 class Image:
     id: str = field(default_factory=lambda: str(uuid.uuid4())[:8])
@@ -66,6 +91,18 @@ class Question:
     group_id: str = ''
     shared_context: str = ''
     shared_images: List[Image] = field(default_factory=list)
+    # Mức độ nhận thức (Biết–Hiểu–VD–VDC) — xem core/muc_do.py, docs/QUY-TAC-MUC-DO-NHAN-THUC.md.
+    # level_ai: lần AI phân tích gần nhất (CHỈ là đề xuất). levels: mức THẦY duyệt theo từng
+    # ý {'chung'|'a'..'d': {'level': 'VD', 'hash': <băm nội dung câu lúc duyệt>}} — AI không
+    # bao giờ ghi vào đây; sửa đề → băm đổi → mức đã duyệt hết hiệu lực, phải duyệt lại.
+    level_ai: Optional[Dict[str, Any]] = None
+    levels: Dict[str, Any] = field(default_factory=dict)
+    # Loại mục: '' = câu hỏi / bài tập (in "Câu n."), 'vi_du' = ví dụ / bài mẫu / minh hoạ
+    # (in "Ví dụ n."). Nhận diện ở core/question_kind.py; Thầy đổi tay được trên editor.
+    kind: str = ''
+    # Số DÒNG KẺ cho học sinh làm bài dưới câu này trong tài liệu bài tập (gói tai_lieu/): 0…40;
+    # None = chưa đặt riêng → theo Document.answer_lines_default của loại câu. Bản GV in lời giải ở đó.
+    answer_lines: Optional[int] = None
 
     def ensure_option_images(self) -> List[List[Image]]:
         """Đưa option_images về đúng độ dài options (thêm [] / cắt bớt)."""
@@ -96,6 +133,10 @@ class Question:
             'group_id': self.group_id,
             'shared_context': self.shared_context,
             'shared_images': [img.to_dict() for img in (self.shared_images or [])],
+            'level_ai': self.level_ai,
+            'levels': self.levels,
+            'kind': self.kind,
+            'answer_lines': self.answer_lines,
         }
 
     @staticmethod
@@ -112,6 +153,10 @@ class Question:
             raw_html=d.get('raw_html', ''),
             group_id=d.get('group_id') or '',
             shared_context=d.get('shared_context') or '',
+            level_ai=d.get('level_ai') if isinstance(d.get('level_ai'), dict) else None,
+            levels=d.get('levels') if isinstance(d.get('levels'), dict) else {},
+            kind=d.get('kind') if d.get('kind') in ('vi_du',) else '',
+            answer_lines=clean_answer_lines(d.get('answer_lines')),   # tài liệu cũ không có → None
         )
         q.shared_images = [Image.from_dict(i) for i in (d.get('shared_images') or [])]
         q.images = [Image.from_dict(i) for i in d.get('images', [])]
@@ -128,6 +173,9 @@ class Section:
     intro: str = ''        # phần mô tả/giới thiệu trước câu hỏi
     questions: List[Question] = field(default_factory=list)
     is_theory: bool = False  # True nếu là phần lý thuyết (giữ nguyên, AI không can thiệp)
+    # Hình của lời dẫn / phần kiến thức đứng TRƯỚC câu đầu tiên của phần (vd trục toạ độ
+    # trống ở mục "Kiến thức cần ghi nhớ") — không thuộc câu/ví dụ nào
+    images: List[Image] = field(default_factory=list)
 
     def to_dict(self) -> Dict:
         return {
@@ -137,6 +185,7 @@ class Section:
             'intro': self.intro,
             'questions': [q.to_dict() for q in self.questions],
             'is_theory': self.is_theory,
+            'images': [img.to_dict() for img in (self.images or [])],
         }
 
     @staticmethod
@@ -149,6 +198,7 @@ class Section:
             is_theory=d.get('is_theory', False),
         )
         s.questions = [Question.from_dict(q) for q in d.get('questions', [])]
+        s.images = [Image.from_dict(i) for i in (d.get('images') or [])]
         return s
 
 
@@ -164,6 +214,12 @@ class Document:
     sections: List[Section] = field(default_factory=list)
     # Phạm vi kiến thức ràng buộc AI khi giải bài — xem core/chuong_trinh.py
     ai_scope: Dict[str, Any] = field(default_factory=dict)
+    # Ghi chú của Thầy về dạng bài HS đã luyện — căn cứ ranh giới Hiểu / Vận dụng khi AI
+    # nhận diện mức độ (core/muc_do.py)
+    level_note: str = ''
+    # Số dòng kẻ làm bài mặc định theo loại câu khi xuất tài liệu bài tập: {'mcq','tf','short','essay',
+    # 'vi_du': N}. Khoá thiếu → theo mẫu (tai_lieu/mau.py SO_DONG_MAC_DINH). Câu đặt riêng: Question.answer_lines
+    answer_lines_default: Dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> Dict:
         return {
@@ -175,6 +231,8 @@ class Document:
             'semester': self.semester,
             'doc_type': self.doc_type,
             'ai_scope': self.ai_scope,
+            'level_note': self.level_note,
+            'answer_lines_default': self.answer_lines_default,
             'sections': [s.to_dict() for s in self.sections],
         }
 
@@ -192,6 +250,8 @@ class Document:
             semester=d.get('semester', ''),
             doc_type=d.get('doc_type', 'khac'),
             ai_scope=d.get('ai_scope') or {},   # tài liệu cũ không có field này
+            level_note=d.get('level_note') or '',
+            answer_lines_default=clean_answer_lines_default(d.get('answer_lines_default')),
         )
         doc.sections = [Section.from_dict(s) for s in d.get('sections', [])]
         return doc

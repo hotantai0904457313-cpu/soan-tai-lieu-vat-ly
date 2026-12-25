@@ -4,12 +4,15 @@ Pipeline DOCX: Pandoc → Markdown (LaTeX $...$) → Gemini text → JSON  (côn
 Pipeline PDF: Gemini Vision → JSON
 Fallback: regex parser thông thường
 """
+from core.chu_viet import nfc
 import os, re, uuid, json, sys, subprocess, shutil as _shutil
 from typing import List, Tuple, Optional
 from PIL import Image as PILImage, ImageFilter, ImageEnhance
 import io
+import threading
 
 from core.document_model import Document, Section, Question, Image
+from core import question_kind as _qkind
 
 IMG_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data', 'uploads', 'images')
 PDF_MIN_IMG_PX = 30    # ảnh nhúng PDF nhỏ hơn ngưỡng này (px) coi là rác (icon, bullet)
@@ -51,10 +54,45 @@ QUESTION_PATTERN = re.compile(
 _CAU_PREFIX_RE = re.compile(r'\s*c[aâ]u\s*\d', re.IGNORECASE)
 
 
+# Số câu HAI TẦNG "1.26", "1.27[BTVN] Ánh sáng…" (chủ đề.số — tài liệu chuyên đề): số
+# của câu là phần SAU dấu chấm. Phần còn lại phải mở đầu bằng chữ hoa / nhãn [..] / $
+# và đủ dài → "1.26 m là…" (số thập phân kiểu Anh) không bị coi là câu.
+TWO_LEVEL_Q_RE = re.compile(
+    r'^\s*\**(\d{1,2})\.(\d{1,3})\**\s*((?:\[[^\]\n]{1,14}\])?)\s*[.:)]?\s*(?=[A-ZÀ-ỸĐ\[$"“(])(.{12,})',
+    re.UNICODE | re.DOTALL)
+
+
+def two_level_number(line: str):
+    """→ (số câu, phần đề còn lại) nếu dòng mở đầu bằng số hai tầng, ngược lại None."""
+    m = TWO_LEVEL_Q_RE.match(line or '')
+    if not m:
+        return None
+    rest = ((m.group(3) + ' ') if m.group(3) else '') + m.group(4)
+    return int(m.group(2)), rest
+
+
+def q_number(v, default: int = 0) -> int:
+    """Số câu từ JSON của AI: 5 · "5" · "Câu 5" → 5; "1.26" · 1.26 · "1.26[BTVN]" → 26
+    (số hai tầng: lấy phần sau dấu chấm — int(1.26) từng cho mọi câu thành "Câu 1")."""
+    if isinstance(v, bool) or v is None:
+        return default
+    if isinstance(v, int):
+        return v
+    s = str(v).strip()
+    m = re.match(r'^\D{0,6}(\d{1,3})\.(\d{1,3})(?!\d)', s)
+    if m:
+        return int(m.group(2))
+    m = re.search(r'\d+', s)
+    return int(m.group(0)) if m else default
+
+
 def match_question(line: str):
     """QUESTION_PATTERN + lưới an toàn cho số TRẦN (không có chữ 'Câu'): phần sau số phải
     là câu chữ thật — ≥ 12 ký tự và không bắt đầu bằng chữ thường. '2) cm.' (mẫu số
     phân số rớt dòng), '6 s.' không phải câu; '3. Tính quãng đường…' là câu."""
+    tl = two_level_number(line)
+    if tl:
+        return QUESTION_PATTERN.match(f'Câu {tl[0]}. {tl[1]}')
     m = QUESTION_PATTERN.match(line)
     if not m:
         return None
@@ -321,7 +359,7 @@ def _ai_question_seq(sections: list):
     for si, sd in enumerate(sections or []):
         for qi, qd in enumerate(sd.get('questions') or []):
             try:
-                num = int(qd.get('number') or 0)
+                num = q_number(qd.get('number'), 0)
             except (ValueError, TypeError):
                 num = 0
             txt = (qd.get('text') or '').strip() or ' '.join(map(str, qd.get('options') or []))
@@ -412,9 +450,15 @@ def _align_fallback_images(sections: list, fallback_doc) -> Optional[dict]:
                     im = images.get(fname)
                     if im is None:
                         continue
-                    j = pos_in_q.get(owner, -1) if owner >= 0 else -1
+                    if owner < 0:
+                        # hình đứng TRƯỚC mọi mốc câu/ví dụ của tài liệu = hình của lời
+                        # dẫn / phần kiến thức đầu tài liệu → hình của phần, không phải
+                        # của câu đầu tiên (trục toạ độ trống từng bị gắn vào Ví dụ 1)
+                        out.setdefault(('pre', 0), ([], []))[0].append(im)
+                        continue
+                    j = pos_in_q.get(owner, -1)
                     if j < 0:
-                        j = 0          # hình trước mọi mốc câu → câu đầu tiên
+                        j = 0
                     if j in b_to_ai:
                         i = b_to_ai[j]
                         letter = meta['fig_option'].get(fname)
@@ -608,7 +652,7 @@ def _is_answer_key_rows(rows) -> bool:
     return ok >= 0.8 * len(cells) and has_letter >= 0.5 * len(cells)
 
 
-def _extract_table_images(page, page_num: int):
+def _extract_table_images(page, page_num: int, save: bool = True):
     """Phát hiện bảng có kẻ ô trên trang (PyMuPDF find_tables) và cắt bảng SỐ LIỆU
     thành ảnh PNG (scale 3x cho nét) — để bảng dữ kiện thí nghiệm đi theo câu hỏi
     dưới dạng hình thay vì text vỡ / mất hẳn.
@@ -621,8 +665,8 @@ def _extract_table_images(page, page_num: int):
     import fitz
     table_imgs, table_rects = [], []
     try:
-        tabs = page.find_tables()
-        tables = list(getattr(tabs, 'tables', None) or [])
+        from core import pdf_page_memo as _memo
+        tables = _memo.tables(page)             # dò bảng 1 lần / trang (dùng chung với bước cắt hình)
     except Exception:
         return table_imgs, table_rects
 
@@ -648,13 +692,21 @@ def _extract_table_images(page, page_num: int):
                 pass
             continue
         try:
-            from core.pdf_word_figures import is_figure_like_table
+            from core.pdf_word_figures import is_figure_like_table, is_text_frame_rows
             if is_figure_like_table(t):
                 continue   # đồ thị có lưới ô vuông — là HÌNH (core/figure_rules cắt)
+            if is_text_frame_rows(rows):
+                continue   # KHUNG CHỮ của "Ví dụ n" / "Câu n" / đoạn văn — giữ CHỮ
         except Exception:
             pass
         try:
             bbox = fitz.Rect(t.bbox)
+            # Dải tiêu đề đóng khung ở đầu trang ("Vật lý 11 – GV …") không phải bảng
+            if bbox.y0 < 0.05 * page.rect.height and bbox.y1 < 0.20 * page.rect.height:
+                continue
+            if not save:
+                table_rects.append(bbox)   # chỉ cần vùng bảng, không ghi ảnh ra đĩa
+                continue
             if bbox.width * bbox.height > 0.7 * page_area:
                 continue   # to bất thường — khả năng là viền trang
             # Nới 2pt mỗi phía cho khỏi cắt mất viền bảng
@@ -754,7 +806,7 @@ def _page_text_lines(page, inside_table) -> List[dict]:
             continue
         for ln in b.get('lines', []):
             spans = ln.get('spans', [])
-            text = ''.join(sp.get('text', '') for sp in spans).strip()
+            text = nfc(''.join(sp.get('text', '') for sp in spans)).strip()
             if not text:
                 continue
             x0, y0, x1, y1 = ln.get('bbox', (0, 0, 0, 0))
@@ -848,7 +900,7 @@ def _pdf_page_items(pdf_doc, page_num: int, save_images: bool = True,
             pass
 
     # Bảng số liệu → ảnh; text ruột bảng sẽ bị loại khỏi luồng text
-    table_imgs, table_rects = _extract_table_images(page, page_num)
+    table_imgs, table_rects = _extract_table_images(page, page_num, save=save_images)
 
     # Vùng HÌNH theo bộ quy tắc chung (core/figure_rules C1–C2) — chữ nằm TRONG hình
     # (nhãn trục "x(cm)", "t(s)", "O", nhãn R1/E…) thuộc về hình, bỏ khỏi luồng chữ
@@ -1006,7 +1058,7 @@ def import_pdf(filepath: str) -> Document:
         pdf_doc = fitz.open(filepath)
         try:
             meta['doc_has_anchors'] = any(
-                re.search(r'(?m)^\s*(?:Câu|Bài)\s*\d+', pdf_doc[i].get_text() or '')
+                re.search(r'(?m)^\s*(?:Câu|Bài)\s*\d+', nfc(pdf_doc[i].get_text()))
                 for i in range(len(pdf_doc)))
         except Exception:
             meta['doc_has_anchors'] = False
@@ -1067,7 +1119,7 @@ def _pdf_pages_sections(pdf_path: str, page_nums: List[int], y_range=None) -> li
     out = []
     for sec in tmp.sections:
         qs = [{'number': q.number, 'text': q.text, 'options': list(q.options),
-               'sub_items': list(q.sub_items)} for q in sec.questions]
+               'sub_items': list(q.sub_items), 'kind': q.kind} for q in sec.questions]
         if qs or (sec.intro or '').strip():
             out.append({'type': sec.type, 'label': sec.label, 'intro': sec.intro or '',
                         'questions': qs})
@@ -1155,10 +1207,18 @@ def _build_sections_from_items(doc: Document, items):
             current_section = Section(type='khac', label='')
 
         m_q = match_question(line)
-        if m_q:
+        ex_hit = None if m_q else _qkind.detect(line)
+        if ex_hit is not None and not ex_hit[0]:
+            ex_hit = None
+        if m_q or ex_hit:
             flush_question()
-            q_number = int(m_q.group(1))
-            current_question = Question(number=q_number, text=m_q.group(2).strip())
+            if m_q:
+                q_number = int(m_q.group(1))
+                current_question = Question(number=q_number, text=m_q.group(2).strip())
+            else:
+                q_number = ex_hit[1] if ex_hit[1] is not None else q_number
+                current_question = Question(number=q_number, text=ex_hit[2].strip(),
+                                            kind=_qkind.VI_DU)
             if pending_imgs:              # hình đứng TRƯỚC dòng "Câu N" thuộc câu này
                 attach_images(list(pending_imgs), current_question)
                 pending_imgs.clear()
@@ -1187,7 +1247,8 @@ def _build_sections_from_items(doc: Document, items):
                 continue
 
             m_sub = SUB_ITEM_PATTERN.match(line)
-            if m_sub and current_section.type in ('dung_sai', 'khac'):
+            if m_sub and (current_section.type in ('dung_sai', 'khac')
+                          or current_question.kind == _qkind.VI_DU):
                 current_question.sub_items.append(
                     f'{m_sub.group(1)}. {m_sub.group(2).strip()}')
                 attach_images(img_list, current_question)
@@ -1253,6 +1314,23 @@ _SHARED_STEM_RULE = (
     '  "shared_context" (ký hiệu {{IMG_n}} nếu có thì để trong shared_context).\n\n'
 )
 
+# Ví dụ / bài mẫu ≠ câu hỏi (core/question_kind.py). AI phải giữ đủ MỌI ví dụ: ví dụ
+# chỉ có hình + ý a, b, c (không có A/B/C/D) từng bị bỏ sót cả 2 ví dụ cuối trang.
+_EXAMPLE_RULE = (
+    "VÍ DỤ / BÀI MẪU (khác với câu hỏi bài tập):\n"
+    '- Mục mở đầu bằng "VÍ DỤ n", "Ví dụ n:", "Bài mẫu n", "Minh họa n" là VÍ DỤ: ghi thành 1 mục\n'
+    '  riêng có "kind":"vi_du", "number": n (số của ví dụ), "text" KHÔNG lặp lại nhãn "VÍ DỤ n:".\n'
+    '  Ý a., b., c. của ví dụ đưa vào "sub_items". Câu "Câu n." bình thường KHÔNG có trường kind.\n'
+    '- Các ví dụ liền nhau đặt chung 1 phần (type tu_luan, label "VÍ DỤ" nếu đề không có tiêu đề).\n'
+    '- Ý 1., 2., 3. (hoặc a., b.) của một ví dụ VẮT SANG TRANG SAU vẫn là ý của ví dụ đó:\n'
+    '  KHÔNG ghi thành ví dụ / câu mới.\n'
+    '- Câu đánh số HAI TẦNG "1.26", "1.27[BTVN]" (chủ đề.số): "number" ghi NGUYÊN chuỗi "1.26"\n'
+    '  (trong dấu nháy), "text" không lặp lại số; nhãn nguồn [BTVN] giữ ở đầu text.\n'
+    "- KHÔNG BỎ SÓT ví dụ nào, kể cả ví dụ chỉ gồm hình + các ý a, b, c (không có A/B/C/D).\n"
+    '- Tiêu đề lớn như "A. LÝ THUYẾT", "B. BÀI TẬP TÍNH TOÁN", "PHẦN A: CƠ BẢN" là "label" của\n'
+    "  phần mới, TUYỆT ĐỐI không phải phương án A/B của câu đứng trước.\n\n"
+)
+
 VISION_JSON_PROMPT = (
     "Bạn là OCR chuyên đề thi Vật lý THPT Việt Nam. Hãy đọc toàn bộ nội dung trong ảnh.\n"
     "Trả về JSON hợp lệ DUY NHẤT — KHÔNG có text, markdown, hay ```json``` bên ngoài.\n\n"
@@ -1268,7 +1346,7 @@ VISION_JSON_PROMPT = (
     'Nếu 4 phương án là 4 HÌNH/ĐỒ THỊ (ô chỉ có chữ cái và hình): "options": ["A.","B.","C.","D."]\n'
     'và thêm "options_are_figures": true vào câu đó.\n'
     '"sub_items": chỉ có khi câu hỏi có mục a/b/c/d (phần đúng-sai) — điền đủ.\n\n'
-    + _SHARED_STEM_RULE +
+    + _EXAMPLE_RULE + _SHARED_STEM_RULE +
     "QUY TẮC BẢNG SỐ LIỆU (KHÔNG ĐƯỢC BỎ BẢNG — mất bảng là mất dữ kiện đề):\n"
     "Câu hỏi có BẢNG (bảng số liệu thí nghiệm, bảng giá trị đo, bảng dữ kiện cho đề):\n"
     '- Chép ĐẦY ĐỦ mọi hàng/ô thành bảng Markdown ngay trong "text" của câu đó,\n'
@@ -1303,6 +1381,19 @@ VISION_JSON_PROMPT = (
     "]}\n\n"
     "Trả về JSON hợp lệ, không có gì khác:"
 )
+
+
+_PIL_LOAD_LOCK = threading.Lock()
+
+
+def _rgb(img: PILImage.Image) -> PILImage.Image:
+    """img.convert('RGB') an toàn đa luồng. Ảnh trang mở từ PNG nén được GIẢI NÉN LƯỜI;
+    đọc từng trang chạy song song mà trang i còn ghép dải đầu trang i+1
+    (_page_with_next) → 2 luồng cùng giải nén 1 ảnh → PIL hỏng luồng đọc
+    ("unrecognized data stream contents") → trang đó rơi về lớp chữ, mất câu."""
+    with _PIL_LOAD_LOCK:
+        img.load()
+    return img.convert('RGB')
 
 
 def _render_pdf_pages(pdf_path: str, max_pages: int = 16, dpi: int = 200) -> List[PILImage.Image]:
@@ -1677,10 +1768,11 @@ def _json_to_document(data: dict, title: str,
         for qi, q_data in enumerate(sec_data.get('questions') or []):
             try:
                 q = Question(
-                    number=int(q_data.get('number') or (qi + 1)),
+                    number=q_number(q_data.get('number'), qi + 1) or (qi + 1),
                     text=(q_data.get('text') or '').strip(),
                     options=[str(o) for o in (q_data.get('options') or [])],
                     sub_items=[str(s) for s in (q_data.get('sub_items') or [])],
+                    kind='vi_du' if q_data.get('kind') == 'vi_du' else '',
                 )
             except (ValueError, TypeError):
                 continue
@@ -1763,7 +1855,8 @@ def _json_to_document(data: dict, title: str,
                 pre_logo.add(fn)
     pools = []
     for val in list(img_by_qnum.values()) + list((img_by_key or {}).values()) \
-            + list((img_by_ord or {}).values()) + list((img_by_pos or {}).values()):
+            + list((img_by_ord or {}).values()) + [v for k, v in (img_by_pos or {}).items()
+                                                   if k != ('pre', 0)]:
         if isinstance(val, tuple):
             pools.append(list(val[0]) + [im for lst in val[1] for im in lst])
         elif val:
@@ -1786,6 +1879,9 @@ def _json_to_document(data: dict, title: str,
 
     if not doc.sections or not any(s.questions or s.intro for s in doc.sections):
         raise ValueError('JSON không có nội dung hợp lệ')
+    pre = (img_by_pos or {}).get(('pre', 0))
+    if pre and pre[0] and doc.sections:
+        doc.sections[0].images = list(doc.sections[0].images or []) + list(pre[0])
 
     _infer_doc_type(doc)
     return doc
@@ -1870,7 +1966,7 @@ MAX_IMPORT_PAGES = 80     # số trang tối đa đọc bằng AI trong 1 lần 
 def _pil_to_jpeg_b64(img: PILImage.Image, max_side: int = 2000, quality: int = 85) -> str:
     """PIL → JPEG base64 (nhẹ hơn PNG nhiều → upload nhanh, ít chạm giới hạn 9Router)."""
     import base64
-    im = img.convert('RGB')
+    im = _rgb(img)
     w, h = im.size
     if max(w, h) > max_side:
         scale = max_side / max(w, h)
@@ -1905,7 +2001,7 @@ def _text_layer_question_runs(pdf_path: str) -> Optional[List[int]]:
     try:
         import fitz
         with fitz.open(pdf_path) as d:
-            txt = '\n'.join(p.get_text() for p in d)
+            txt = nfc('\n'.join(p.get_text() for p in d))
     except Exception:
         return None
     nums = [int(m.group(1)) for m in _TEXT_Q_LINE_RE.finditer(txt)]
@@ -1925,8 +2021,16 @@ def _text_layer_question_runs(pdf_path: str) -> Optional[List[int]]:
 
 
 def _section_counts(sections: list) -> List[int]:
-    return [len(s.get('questions') or []) for s in (sections or [])
-            if isinstance(s, dict) and (s.get('questions') or [])]
+    """Số CÂU HỎI mỗi phần (bỏ ví dụ — lớp chữ chỉ đếm dòng 'Câu N.')."""
+    out = []
+    for s in (sections or []):
+        if not isinstance(s, dict):
+            continue
+        n = sum(1 for q in (s.get('questions') or [])
+                if isinstance(q, dict) and q.get('kind') != 'vi_du')
+        if n:
+            out.append(n)
+    return out
 
 
 def _counts_match(sections: list, runs: Optional[List[int]]) -> bool:
@@ -1963,6 +2067,7 @@ def _call_9router_vision_json(page_images: List[PILImage.Image], niner_key: str,
     import time as _t
     from openai import OpenAI
     from core.model_chain import ModelDead, looks_dead, looks_exhausted, run_chain
+    from core.page_gate import strip_echo
     client = OpenAI(api_key=niner_key or '9router', base_url=niner_url,
                     timeout=180, max_retries=0)
     content = [{"type": "text", "text": prompt or VISION_JSON_PROMPT}]
@@ -1979,7 +2084,8 @@ def _call_9router_vision_json(page_images: List[PILImage.Image], niner_key: str,
                     messages=[{"role": "user", "content": content}],
                     temperature=0.1, max_tokens=16000)
                 ch = resp.choices[0]
-                text = (ch.message.content or '').strip()
+                # gemini-3-flash hay chép lại cả lời dặn trước câu trả lời (17/12/2026)
+                text = strip_echo((ch.message.content or '').strip(), prompt or VISION_JSON_PROMPT)
                 reason = (getattr(ch, 'finish_reason', '') or '').lower()
                 if reason in _BLOCK_REASONS or not text:
                     raise VisionBlocked(reason or 'empty')
@@ -2021,6 +2127,26 @@ def _q_key(q: dict) -> str:
     return re.sub(r'[^0-9a-zà-ỹ]+', '', t)[:80]
 
 
+def _q_numbers(q: dict) -> set:
+    """Các con số (số liệu) trong đề của câu — để phân biệt 2 câu cùng khuôn chữ."""
+    t = _Q_TAG_RE.sub('', q.get('text') or '')
+    return set(re.findall(r'\d+(?:[.,]\d+)?', t))
+
+
+def _is_continued_item(prev: dict, q: dict) -> bool:
+    """q là bản đọc lại MỘT Ý của câu/ví dụ đứng trước (ý 4., 5. vắt sang trang sau bị AI
+    ghi thành mục mới): không phương án / ý riêng và đề của nó nằm trong 1 ý của prev."""
+    if q.get('options') or q.get('sub_items') or not prev.get('sub_items'):
+        return False
+    k = re.sub(r'[^0-9a-zà-ỹ]+', '', (q.get('text') or '').lower())[:60]
+    if len(k) < 20:
+        return False
+    for s in prev['sub_items']:
+        if k[:40] in re.sub(r'[^0-9a-zà-ỹ]+', '', str(s).lower()):
+            return True
+    return False
+
+
 def _same_question(a: dict, b: dict) -> bool:
     """Hai bản ghi có phải CÙNG một câu (đọc 2 lần ở vùng chồng lấn 2 trang) không."""
     ka, kb = _q_key(a), _q_key(b)
@@ -2031,10 +2157,49 @@ def _same_question(a: dict, b: dict) -> bool:
         if len(ka) < 12 or len(kb) < 12:
             return False
     short, long_ = sorted((ka, kb), key=len)
-    if short[:25] in long_:
+    if short in long_:
         return True
+    # Đề chuyên đề: hàng chục câu cùng mở đầu "Trong thí nghiệm Young về giao thoa ánh
+    # sáng…" — 25 ký tự đầu giống nhau KHÔNG đủ kết luận trùng (26/11/2026: các câu 1.x
+    # bị gộp mất). Số liệu trong đề khác nhau → hai câu khác nhau.
+    na, nb = _q_numbers(a), _q_numbers(b)
+    if na and nb and not (na <= nb or nb <= na):
+        return False
     from difflib import SequenceMatcher
+    i = long_.find(short[:25])
+    if i >= 0:
+        return SequenceMatcher(None, short, long_[i:i + len(short)]).ratio() >= 0.8
     return SequenceMatcher(None, ka, kb).ratio() >= 0.6
+
+
+def _parts_key(q: dict) -> set:
+    """Phương án / ý a-d đã chuẩn hoá (bỏ nhãn "A." "a)", bỏ dấu câu) — đủ dài để so."""
+    out = set()
+    for s in list(q.get('options') or []) + list(q.get('sub_items') or []):
+        s = re.sub(r'^\s*\(?[A-Da-d]\s*[).:]\s*', '', str(s)).lower()
+        s = re.sub(r'[^0-9a-zà-ỹ]+', '', s)
+        if len(s) >= 6:
+            out.add(s)
+    return out
+
+
+def _likely_same(a: dict, b: dict) -> bool:
+    """Hai bản ghi CÙNG SỐ có phải cùng một câu đọc 2 lần (vùng chồng lấn trang/dải)?
+    Giống nội dung đề, HOẶC chung ≥ 1 phương án/ý (bản đọc lại chỉ còn đuôi câu), HOẶC
+    một bản gần như rỗng (mẩu cụt). Đề có 2 câu khác nhau trùng số ("Câu 03" hai lần
+    liền nhau — đề ghép từ nhiều nguồn) → KHÔNG phải trùng: giữ cả hai, đúng thứ tự."""
+    if _same_question(a, b):
+        return True
+    if _parts_key(a) & _parts_key(b):
+        return True
+    for x in (a, b):
+        bare = not x.get('options') and not x.get('sub_items')
+        t = _Q_TAG_RE.sub('', x.get('text') or '').lstrip(' *_-–—.,;:…"“(')
+        # mẩu đuôi câu vắt trang: viết tiếp bằng chữ thường ("tính thời gian rơi."),
+        # hoặc ngắn mà không có phương án/ý
+        if t[:1].islower() or (bare and len(_q_key(x)) < 25):
+            return True
+    return False
 
 
 def _norm_label(s: str) -> str:
@@ -2059,22 +2224,44 @@ def _merge_vision_sections(section_lists: List[list], dedupe: str = '') -> list:
     xuất hiện 2 lần liền nhau) và với _DEDUPE_WINDOW−1 câu trước nó khi trùng số VÀ
     giống nội dung — vùng chồng lấn giữa 2 trang (_page_with_next) có thể chứa ≥ 2
     câu: [..., 9, 10] + [9, 10, 11...] trước đây để lọt cả 2 bản (đề 28 câu thành 30).
-    Phải giống nội dung vì số câu đếm lại từ 1 khi sang phần mới."""
+    Phải giống nội dung vì số câu đếm lại từ 1 khi sang phần mới.
+    Ví dụ và câu hỏi không bao giờ trùng nhau (khoá = loại + số — question_kind K4);
+    phần toàn ví dụ nối với phần toàn ví dụ liền trước dù AI đặt type khác nhau."""
+    from core.question_kind import tag_dict_sections, is_example_dict_section
+    for _secs in section_lists or []:
+        tag_dict_sections(_secs)
     merged: list = []
+
+    def _qk(q: dict) -> str:
+        return f"{q.get('kind') or ''}:{q.get('number')}"
+
+    def _eff(sec: dict) -> str:
+        return 'vi_du' if is_example_dict_section(sec) else (sec.get('type') or 'khac')
 
     def _add_q(sec: dict, q: dict):
         qs = sec.setdefault('questions', [])
+        if dedupe:
+            # ý 4., 5. của ví dụ trước vắt sang trang sau (AI ghi thành mục / phần mới)
+            prevs = list(qs[-2:])
+            for other in merged[-3:]:
+                if other is not sec and (other.get('questions') or []):
+                    prevs.append(other['questions'][-1])
+            if any(_is_continued_item(p, q) for p in prevs):
+                return
         if dedupe and qs:
-            num = str(q.get('number'))
+            num = _qk(q)
             if dedupe == 'any':
                 cands = range(len(qs))
             else:
                 cands = range(len(qs) - 1, max(-1, len(qs) - 1 - _DEDUPE_WINDOW), -1)
             for k in cands:
-                if str(qs[k].get('number')) != num:
+                if _qk(qs[k]) != num:
                     continue
-                if dedupe == 'last' and k != len(qs) - 1 and not _same_question(qs[k], q):
-                    continue
+                if dedupe == 'last' and k != len(qs) - 1:
+                    if not _same_question(qs[k], q):
+                        continue
+                elif not _likely_same(qs[k], q):
+                    continue        # cùng số nhưng là câu KHÁC (đề có 2 "Câu 03") → giữ cả hai
                 if _q_len(q) > _q_len(qs[k]):
                     old, qs[k] = qs[k], q
                     # bản thắng thiếu đoạn dữ liệu câu ghép mà bản cũ có → giữ lại
@@ -2092,14 +2279,15 @@ def _merge_vision_sections(section_lists: List[list], dedupe: str = '') -> list:
         giống nội dung) → giữ bản dài hơn tại chỗ cũ, bỏ bản mới. Chỗ giáp 2 trang AI
         hay đọc lại vùng chồng lấn thành các phần lẻ ("PHẦN II" [1] → "PHẦN I" [18]
         → "PHẦN II" [1..4]) — chỉ so trong phần cuối thì lọt câu trùng."""
-        num = str(q.get('number'))
+        num = _qk(q)
         recent = merged[-3:-1] if skip_last else merged[-3:]
         for sec in reversed(recent):
-            if (sec.get('type') or 'khac') != stype:
+            if (sec.get('type') or 'khac') != stype and not (
+                    q.get('kind') == 'vi_du' and is_example_dict_section(sec)):
                 continue
             qs = sec.get('questions') or []
             for k in range(len(qs) - 1, max(-1, len(qs) - 1 - _DEDUPE_WINDOW), -1):
-                if str(qs[k].get('number')) == num and _same_question(qs[k], q):
+                if _qk(qs[k]) == num and _same_question(qs[k], q):
                     if _q_len(q) > _q_len(qs[k]):
                         for key in ('shared_context', 'shared_for'):
                             if qs[k].get(key) and not q.get(key):
@@ -2117,7 +2305,8 @@ def _merge_vision_sections(section_lists: List[list], dedupe: str = '') -> list:
             cont = False
             if merged:
                 pl, nl = _norm_label(merged[-1].get('label')), _norm_label(label)
-                same_type = stype == merged[-1].get('type')
+                same_type = stype == merged[-1].get('type') or (
+                    _eff(sec) == 'vi_du' and _eff(merged[-1]) == 'vi_du')
                 pid, nid = _part_id(merged[-1].get('label')), _part_id(label)
                 # Đề VN mỗi loại chỉ có 1 phần → 2 phần cùng type liền nhau = 1 phần bị
                 # cắt (trang/dải); AI hay tự đặt nhãn ngắn ("TRẮC NGHIỆM", "PHẦN I") cho
@@ -2159,18 +2348,19 @@ def _page_with_next(page_images: List[PILImage.Image], i: int, frac: float = 0.2
     nh = int(nxt.size[1] * frac)
     if nh <= 0:
         return img
-    tail = nxt.crop((0, 0, nxt.size[0], nh))
+    tail = _rgb(nxt).crop((0, 0, nxt.size[0], nh))
     if tail.size[0] != w:
         tail = tail.resize((w, int(nh * w / max(tail.size[0], 1))))
     out = PILImage.new('RGB', (w, h + tail.size[1]), 'white')
-    out.paste(img.convert('RGB'), (0, 0))
-    out.paste(tail.convert('RGB'), (0, h))
+    out.paste(_rgb(img), (0, 0))
+    out.paste(tail, (0, h))
     return out
 
 
 def _page_strips(img: PILImage.Image, n: int = 3):
     """Chia ảnh trang thành n dải ngang chồng lấn 1/3 dải (câu cụt ở dải này sẽ trọn ở
     dải kế). Trả [(y0_px, y1_px, ảnh cắt)]."""
+    img = _rgb(img)
     w, h = img.size
     sh = h / n
     ov = int(sh / 3)
@@ -2193,7 +2383,185 @@ def _int_or_none(v):
         return None
 
 
-def _fill_missing_from_regex(page_secs: list, regex_secs: list) -> list:
+def _fill_missing_examples(page_secs: list, regex_secs: list) -> list:
+    """VÍ DỤ có trong lớp chữ của trang mà AI bỏ sót (ví dụ chỉ có hình + ý a, b, c hay bị
+    rơi) → chèn bản đọc thường vào phần ví dụ của trang, đúng thứ tự số. → số đã chèn."""
+    from core.question_kind import tag_dict_sections, VI_DU
+    tag_dict_sections(page_secs)
+    have = {str(q.get('number')) for sec in page_secs for q in (sec.get('questions') or [])
+            if isinstance(q, dict) and q.get('kind') == VI_DU}
+    miss = [q for sec in (regex_secs or []) for q in (sec.get('questions') or [])
+            if q.get('kind') == VI_DU and str(q.get('number')) not in have
+            and len((q.get('text') or '').strip()) >= 10]
+    if not miss:
+        return []
+    dest = next((sec for sec in page_secs
+                 if any(q.get('kind') == VI_DU for q in (sec.get('questions') or []))), None)
+    if dest is None:
+        first_reg = next((q for sec in regex_secs for q in (sec.get('questions') or [])), None)
+        dest = {'type': 'tu_luan', 'label': 'VÍ DỤ', 'intro': '', 'questions': []}
+        if first_reg is not None and first_reg.get('kind') == VI_DU:
+            page_secs.insert(0, dest)
+        else:
+            page_secs.append(dest)
+    qs = dest.setdefault('questions', [])
+    added = []
+    for q in miss:
+        n = _int_or_none(q.get('number'))
+        idx = len(qs)
+        if n is not None:
+            for k, x in enumerate(qs):
+                xn = _int_or_none(x.get('number'))
+                if x.get('kind') == VI_DU and xn is not None and xn > n:
+                    idx = k
+                    break
+            else:
+                # sau ví dụ cuối cùng (không chen vào sau câu hỏi thường)
+                last_ex = max((k for k, x in enumerate(qs) if x.get('kind') == VI_DU),
+                              default=len(qs) - 1)
+                idx = last_ex + 1
+        qs.insert(idx, dict(q))
+        added.append(str(q.get('number')))
+    return added
+
+
+def _fill_missing_cau(page_secs: list, regex_secs: list, cau_nums: set) -> list:
+    """Trang AI đọc ĐƯỢC nhưng làm rơi câu: câu có dòng 'Câu N.' trong lớp chữ của trang
+    (cau_nums) mà không có trong kết quả AI → chèn bản đọc thường (_fill_missing_from_regex).
+    Chỉ xét số thuộc cau_nums: dòng '1. Đồ thị đường đẳng nhiệt' của phần lý thuyết không
+    bao giờ bị coi là câu. Trang có ≥ 2 dãy câu (số lặp) → bỏ qua (không đủ tin)."""
+    if not cau_nums or not page_secs:
+        return []
+    if not any((q.get('kind') or '') != 'vi_du' and _int_or_none(q.get('number')) in cau_nums
+               for sec in page_secs for q in (sec.get('questions') or [])):
+        return []                 # AI không đọc ra câu nào của trang → không đối chiếu được
+    nums_reg = [_int_or_none(q.get('number')) for sec in (regex_secs or [])
+                for q in (sec.get('questions') or []) if (q.get('kind') or '') != 'vi_du']
+    if len([n for n in nums_reg if n in cau_nums]) != len({n for n in nums_reg if n in cau_nums}):
+        return []
+    cand = []
+    for sec in regex_secs or []:
+        qs = [q for q in (sec.get('questions') or [])
+              if (q.get('kind') or '') != 'vi_du' and _int_or_none(q.get('number')) in cau_nums]
+        if qs:
+            cand.append(dict(sec, questions=qs))
+    if not cand:
+        return []
+    have = {_int_or_none(q.get('number')) for sec in page_secs
+            for q in (sec.get('questions') or []) if (q.get('kind') or '') != 'vi_du'}
+    cand = [dict(sec, questions=[q for q in sec['questions']
+                                 if _int_or_none(q.get('number')) not in have]) for sec in cand]
+    cand = [sec for sec in cand if sec['questions']]
+    if not cand:
+        return []
+    # đích: chỉ phần CÂU HỎI (không chèn vào phần ví dụ)
+    targets = [sec for sec in page_secs
+               if not all(q.get('kind') == 'vi_du' for q in (sec.get('questions') or []) or [{}])]
+    if not targets:
+        return []
+    # thứ tự ĐẦY ĐỦ của lớp chữ (cả câu AI đã đọc) để chèn câu thiếu đúng vị trí
+    order = [q for sec in (regex_secs or []) for q in (sec.get('questions') or [])
+             if (q.get('kind') or '') != 'vi_du']
+    return _fill_missing_from_regex(targets, cand, full_order=order)
+
+
+_DS_ROW_STMT_RE = re.compile(r'^\s*\(?([a-d])\s*[).]\s*(\S.*)$')
+_DS_CELL_RE = re.compile(r'^\s*(?:Đ|S|Đúng|Sai|ĐÚNG|SAI|Đ/S|Đúng/Sai|x|X|✓|☐|□)?\s*$')
+_DS_HEADER_CELL_RE = re.compile(r'phát\s*biểu|nhận\s*định|mệnh\s*đề|nội\s*dung|ý', re.IGNORECASE)
+
+
+def ds_table_to_subitems(q, is_ds_section: bool = False) -> bool:
+    """Bảng Đúng-Sai mà AI/lớp chữ chép thành bảng Markdown trong đề ("| a) … | | |")
+    → các ý a)–d) VĂN BẢN THUẦN (sub_items), bỏ khung bảng + cột Đ/S trống. Hàng số
+    liệu của bảng thật (Câu 7: "| Tia X | 3.10^16 đến … |") giữ nguyên. → có đổi không."""
+    text = q.text or ''
+    if '|' not in text:
+        return False
+    lines = text.split('\n')
+    stmts, keep, header_idx = [], [], []
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if not (s.startswith('|') and s.count('|') >= 2):
+            keep.append(ln)
+            continue
+        cells = [c.strip() for c in s.strip('|').split('|')]
+        if all(re.fullmatch(r':?-{2,}:?', c) or not c for c in cells):
+            header_idx.append(len(keep))      # dòng kẻ |---| — xử lý sau
+            keep.append(ln)
+            continue
+        m = _DS_ROW_STMT_RE.match(cells[0]) if cells else None
+        rest = cells[1:]
+        if m and all(_DS_CELL_RE.match(c) for c in rest):
+            stmts.append(f'{m.group(1)}) {m.group(2).strip()}')
+            continue
+        if cells and _DS_HEADER_CELL_RE.search(cells[0]) and rest and \
+                all(_DS_CELL_RE.match(c) for c in rest) and \
+                any(c.strip() in ('Đ', 'S', 'Đúng', 'Sai', 'ĐÚNG', 'SAI') for c in rest):
+            continue                            # tiêu đề "Phát biểu | Đ | S"
+        keep.append(ln)
+    if not stmts or not (is_ds_section or len(stmts) >= 2 or q.sub_items):
+        return False
+    # dòng kẻ |---| còn lại không thuộc bảng nào (bảng Đ/S đã bỏ) → bỏ
+    out = []
+    for k, ln in enumerate(keep):
+        if k in header_idx:
+            prev_tab = k > 0 and keep[k - 1].strip().startswith('|')
+            nxt_tab = k + 1 < len(keep) and keep[k + 1].strip().startswith('|')
+            if not (prev_tab and nxt_tab):
+                continue
+        out.append(ln)
+    q.text = re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
+    have = {re.match(r'\s*\(?([a-d])', s).group(1) for s in (q.sub_items or [])
+            if re.match(r'\s*\(?([a-d])', s)}
+    q.sub_items = list(q.sub_items or []) + [s for s in stmts if s[0] not in have]
+    return True
+
+
+def plain_ds_tables(doc) -> int:
+    """Chốt chung sau MỌI đường nhập: bảng Đúng-Sai → ý a)–d) văn bản thuần."""
+    n = 0
+    for sec in doc.sections:
+        for q in sec.questions:
+            try:
+                n += ds_table_to_subitems(q, sec.type == 'dung_sai')
+            except Exception as e:
+                print(f'[bảng Đ/S] câu {q.number}: {e!r}', flush=True)
+    return n
+
+
+def _locate_q(page_secs: list, ref: dict):
+    """(phần, chỉ số) của câu ref trong page_secs: cùng loại + số; nhiều bản trùng số →
+    bản giống nội dung. Không chắc → None."""
+    key = (ref.get('kind') or '', str(ref.get('number')))
+    hits = [(s, k) for s in page_secs for k, x in enumerate(s.get('questions') or [])
+            if isinstance(x, dict) and ((x.get('kind') or ''), str(x.get('number'))) == key]
+    if len(hits) == 1:
+        return hits[0]
+    for s, k in hits:
+        if _same_question(s['questions'][k], ref):
+            return s, k
+    return None
+
+
+def _neighbor_slot(page_secs: list, order: list, q: dict):
+    """Chỗ chèn câu q theo thứ tự lớp chữ `order`: sau câu gần nhất phía TRƯỚC đã có
+    trong page_secs, không có thì trước câu gần nhất phía SAU. → (phần, chỉ số) | None."""
+    j = next((i for i, x in enumerate(order) if x is q), None)
+    if j is None:
+        return None
+    for p in range(j - 1, -1, -1):
+        loc = _locate_q(page_secs, order[p])
+        if loc is not None:
+            return loc[0], loc[1] + 1
+    for p in range(j + 1, len(order)):
+        loc = _locate_q(page_secs, order[p])
+        if loc is not None:
+            return loc
+    return None
+
+
+def _fill_missing_from_regex(page_secs: list, regex_secs: list,
+                             full_order: list = None) -> list:
     """Câu có trong lớp chữ (đọc thường) nhưng Vision (dải) làm rơi → chèn bản đọc thường
     vào đúng phần, đúng thứ tự số. Phần đích: cùng type (PHẦN II → phần dung_sai của
     trang); phần 'khac' của lớp chữ = phần tiếp nối đầu trang → phần ĐẦU của trang;
@@ -2222,15 +2590,21 @@ def _fill_missing_from_regex(page_secs: list, regex_secs: list) -> list:
         peers = [s for s in page_secs
                  if ttype == 'khac' or (s.get('type') or 'khac') == ttype] or [target]
         have = {str(x.get('number')) for s in peers for x in (s.get('questions') or [])}
+        allq = list(full_order) if full_order is not None else list(rsec.get('questions') or [])
         for q in rqs:
             num = str(q.get('number'))
             if num in have:
                 continue
             n = _int_or_none(num)
-            # Chèn vào phần (cùng type) đang chứa câu N−1 (sau nó) hoặc N+1 (trước nó);
-            # không có → phần đích, đúng thứ tự số. Các phần cùng type sẽ được gộp sau.
+            # 1) Theo VỊ TRÍ THẬT trong file: chèn ngay sau câu đứng TRƯỚC nó trong lớp chữ
+            #    (hoặc ngay trước câu đứng SAU nó). Đề không đánh số liền mạch ("… 57, 42,
+            #    58" — câu chèn từ nguồn khác) mà chèn theo số thì câu bị đảo chỗ.
+            # 2) Không tìm được láng giềng → phần đang chứa câu N−1 / N+1, rồi theo số.
             dest, idx = target, None
-            if n is not None:
+            loc = _neighbor_slot(page_secs, allq, q)
+            if loc is not None:
+                dest, idx = loc
+            if idx is None and n is not None:
                 for s in peers:
                     nums = [_int_or_none(x.get('number')) for x in (s.get('questions') or [])]
                     if (n - 1) in nums:
@@ -2347,6 +2721,15 @@ def import_with_vision_9router(filepath: str, niner_key: str,
         print(f'[9Router Vision] đề dài ({len(page_images)} trang, lớp chữ '
               f'{sum(text_runs) if text_runs else "?"} câu) → đọc từng trang', flush=True)
 
+    def _page_cau_numbers(i) -> set:
+        """Số các dòng 'Câu N.' thật trong lớp chữ của trang i."""
+        try:
+            import fitz
+            with fitz.open(work_path) as _d:
+                return {int(m.group(1)) for m in _TEXT_Q_LINE_RE.finditer(nfc(_d[i].get_text()))}
+        except Exception:
+            return set()
+
     def _regex_page(i, y_px=None):
         if not pdf_is_text:
             return []
@@ -2443,8 +2826,20 @@ def import_with_vision_9router(filepath: str, niner_key: str,
             img = page_images[i]
             reason = 'blocked'          # vì sao trang này không đọc được trong 1 lượt
             try:
-                return _call([_page_with_next(page_images, i)],
-                             prompt=_STRIP_HINT + VISION_JSON_PROMPT), 'ok'
+                secs = _call([_page_with_next(page_images, i)],
+                             prompt=_STRIP_HINT + VISION_JSON_PROMPT)
+                if pdf_is_text:
+                    try:
+                        reg = _regex_page(i)
+                        added = _fill_missing_examples(secs, reg)
+                        added += _fill_missing_cau(secs, reg, _page_cau_numbers(i))
+                        if added:
+                            print(f'[9Router Vision] trang {i + 1}: AI bỏ sót '
+                                  f'{", ".join(added)} → bù từ lớp chữ', flush=True)
+                            return secs, 'ok:fill+' + ','.join(added)
+                    except Exception as e:
+                        print(f'[bù câu] trang {i + 1}: {e!r}', flush=True)
+                return secs, 'ok'
             except VisionMalformed:
                 reason = 'malformed'
             except VisionBlocked:
@@ -2498,12 +2893,32 @@ def import_with_vision_9router(filepath: str, niner_key: str,
                 f"AI trả kết quả hỏng ở trang {', '.join(map(str, garbled))} (lỗi của model, "
                 "không phải do Google chặn). Đã đọc lại theo từng dải và bù bằng lớp chữ của PDF: "
                 "THẦY KIỂM TRA LẠI các trang này.")
+        filled = [(i + 1, st.split('+', 1)[1]) for i, (_, st) in enumerate(results)
+                  if st.startswith('ok:fill+')]
+        if filled:
+            notes.append(
+                "AI bỏ sót " + '; '.join(f"trang {pg}: {nums}" for pg, nums in filled)
+                + " (số = Câu / Ví dụ). Đã bù bằng lớp chữ của PDF — có thể thiếu phương án, "
+                "công thức hoặc dòng nằm ở trang sau: THẦY KIỂM TRA LẠI các câu này.")
         if empty:
             notes.append(f"Trang {', '.join(map(str, empty))} không có lớp chữ (bản scan) nên "
                          "bị trống — hãy nhập lại riêng trang đó dạng ảnh.")
 
     _cleanup()
     merged_sections = _merge_vision_sections(section_lists, dedupe=doc_dedupe)
+    if doc_dedupe != 'last' and pdf_is_text and merged_sections:
+        # Đọc cả đề 1 lượt: ví dụ AI bỏ sót → bù từ lớp chữ (chỉ khi số ví dụ không lặp)
+        try:
+            reg = _pdf_pages_sections(work_path, list(range(len(page_images))))
+            nums = [str(q.get('number')) for sec in reg for q in (sec.get('questions') or [])
+                    if q.get('kind') == 'vi_du']
+            if nums and len(nums) == len(set(nums)):
+                added = _fill_missing_examples(merged_sections, reg)
+                if added:
+                    print(f'[9Router Vision] AI bỏ sót ví dụ {", ".join(added)} → bù từ lớp chữ',
+                          flush=True)
+        except Exception as e:
+            print(f'[bù ví dụ] {e!r}', flush=True)
     if doc_dedupe == 'last' and merged_sections and not _counts_match(merged_sections, text_runs):
         notes.append(_count_warning(merged_sections, text_runs))
     if not merged_sections:
@@ -2841,7 +3256,7 @@ MARKDOWN_JSON_PROMPT = (
     "  hình nằm trong phương án → để trong phương án đó (\"A. {{IMG_3}}\"), hình của đề → để\n"
     "  trong \"text\". TUYỆT ĐỐI KHÔNG bỏ, KHÔNG gộp, KHÔNG đổi số n.\n"
     "Bỏ qua: header trường, tên đề, mã đề, ngày tháng\n\n"
-    + _SHARED_STEM_RULE +
+    + _EXAMPLE_RULE + _SHARED_STEM_RULE +
     "Nội dung Markdown:\n"
 )
 
@@ -2868,7 +3283,8 @@ def _call_gemini_text_json(md_content: str, gemini_key: str) -> str:
                 cfg = {'max_output_tokens': 32768, 'temperature': 0.1}
                 if use_mime:
                     cfg['response_mime_type'] = 'application/json'
-                resp = model.generate_content(prompt, generation_config=cfg)
+                resp = model.generate_content(prompt, generation_config=cfg,
+                                              request_options={'timeout': 300})
                 text = resp.text
                 if text and len(text.strip()) > 10:
                     return text

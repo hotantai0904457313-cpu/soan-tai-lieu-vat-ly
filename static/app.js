@@ -32,6 +32,10 @@ const el = (tag, cls, html) => {
   if (html !== undefined) e.innerHTML = html;
   return e;
 };
+// Biểu tượng nét của app (static/icons.svg). ic('luu') → chuỗi <svg> để gán vào innerHTML.
+function ic(name, extra) {
+  return '<svg class="ic' + (extra ? ' ' + extra : '') + '" aria-hidden="true"><use href="/static/icons.svg#i-' + name + '"></use></svg>';
+}
 
 // ── Init ──────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
@@ -42,8 +46,17 @@ document.addEventListener('DOMContentLoaded', () => {
   // Disable "Thông tin" khi chưa có tài liệu
   const btnInfo = $('btn-doc-info');
   if (btnInfo) btnInfo.disabled = true;
-  // Đóng export menu khi click ra ngoài
-  document.addEventListener('click', closeAllExportMenus);
+  // Đóng bảng Công cụ của cột trái khi bấm ra ngoài / nhấn Esc
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#rail-menu') && !e.target.closest('#rail-cong-cu')) closeRailMenu();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRailMenu(); });
+  updateTopbarDoc();
+  // File gốc mặc định ẩn; Thầy đã mở ở lần trước thì mở lại
+  try { if (localStorage.getItem('file_goc_mo') === '1') toggleLeftPanel(); } catch { /* bỏ qua */ }
+  // Thanh định dạng chỉ "sáng" khi con trỏ đang ở trong một ô chữ
+  document.addEventListener('focusin', ctxFormatState);
+  document.addEventListener('focusout', () => setTimeout(ctxFormatState, 0));
 });
 
 // Chặn đóng tab / F5 khi còn thay đổi chưa lưu
@@ -84,7 +97,10 @@ async function checkStatus() {
 // ── Toast ─────────────────────────────────────────────────────────
 function showToast(msg, type = 'info', duration = 3000) {
   const container = $('toast-container');
-  const toast = el('div', `toast ${type}`, msg);
+  const icon = { success: 'duyet', error: 'canh-bao', warning: 'canh-bao' }[type] || 'thong-tin';
+  const toast = el('div', `toast ${type}`, ic(icon) + '<span></span>');
+  toast.lastChild.innerHTML = msg;
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
   container.appendChild(toast);
   setTimeout(() => toast.remove(), duration);
 }
@@ -102,6 +118,42 @@ function hideLoading() {
 function triggerImportImg()  { $('file-img').click(); }
 function triggerImportPdf()  { $('file-pdf').click(); }
 function triggerImportWord() { $('file-word').click(); }
+// Nút "Nhập đề" ở cột trái: một ô chọn file, tự nhận ảnh / PDF / Word theo đuôi file
+function triggerImportAny()  { $('file-any').click(); }
+
+// Màn hình bắt đầu: kéo-thả một file Word / PDF / ảnh vào để nhập
+function startDragOver(e) { e.preventDefault(); e.currentTarget.classList.add('drag'); }
+function startDragLeave(e) { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drag'); }
+async function startDrop(e) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag');
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!file) return;
+  const kind = fileKind(file);
+  if (!kind) { showToast('Không nhận ra loại file. Nhập đề nhận Word (.docx), PDF và ảnh (JPG, PNG…).', 'warning', 5000); return; }
+  await beginImport(file, kind);
+}
+function openLibrary() { if (!state.isSidebarOpen) toggleSidebar(); }
+
+function fileKind(file) {
+  const name = (file.name || '').toLowerCase();
+  if (name.endsWith('.pdf') || file.type === 'application/pdf') return 'pdf';
+  if (/\.(docx|doc)$/.test(name)) return 'word';
+  if ((file.type || '').startsWith('image/') || /\.(jpe?g|png|gif|webp|tiff?|bmp)$/.test(name)) return 'image';
+  return '';
+}
+
+async function onFileSelectedAuto(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const kind = fileKind(file);
+  if (!kind) {
+    input.value = '';
+    showToast('Không nhận ra loại file. Nhập đề nhận Word (.docx), PDF và ảnh (JPG, PNG…).', 'warning', 5000);
+    return;
+  }
+  await onFileSelectedAny(input, kind);
+}
 
 let pendingPdfFile = null;   // file PDF đang chờ chọn trang
 
@@ -109,6 +161,11 @@ async function onFileSelectedAny(input, fileType) {
   const file = input.files[0];
   if (!file) return;
   input.value = '';
+  await beginImport(file, fileType);
+}
+
+// Bắt đầu nhập một file đã biết loại (từ ô chọn file hoặc kéo-thả ở màn hình bắt đầu)
+async function beginImport(file, fileType) {
   // PDF → mở modal chọn trang trước khi import
   if (fileType === 'pdf') {
     pendingPdfFile = file;
@@ -243,7 +300,7 @@ function renderOriginalPanel(file, doc, originalFile, originalExt) {
     // Hiển thị ảnh JSZip trích xuất (DOCX→HTML)
     if (state.clientImages && originalExt === 'html') {
       const imgBar = el('div', 'client-images-bar');
-      imgBar.appendChild(el('span', '', '📎 Ảnh trong file:'));
+      imgBar.appendChild(el('span', '', ic('kep') + ' Ảnh trong file:'));
       Object.entries(state.clientImages).forEach(([name, url]) => {
         const thumb = document.createElement('img');
         thumb.src = url;
@@ -266,7 +323,7 @@ function renderOriginalPanel(file, doc, originalFile, originalExt) {
       );
       if (pdfImages.length > 0) {
         const imgBar = el('div', 'client-images-bar');
-        imgBar.appendChild(el('span', '', `📎 Ảnh trong PDF (${pdfImages.length}):`));
+        imgBar.appendChild(el('span', '', ic('kep') + ` Ảnh trong PDF (${pdfImages.length}):`));
         pdfImages.forEach(fname => {
           const thumb = document.createElement('img');
           thumb.src = `/api/images/${encodeURIComponent(fname)}`;
@@ -294,7 +351,7 @@ function renderOriginalPanel(file, doc, originalFile, originalExt) {
     }
     if (sec.intro) {
       const intro = el('p', '', sec.intro);
-      intro.style.cssText = 'margin-bottom:8px;font-family:var(--font-doc);font-size:14pt;';
+      intro.style.cssText = 'margin-bottom:8px;font-family:var(--font-doc);font-size:var(--doc-fs);';
       body.appendChild(intro);
     }
     (sec.questions || []).forEach(q => {
@@ -348,9 +405,13 @@ function renderEditorPanel(doc, opts = {}) {
 
   if (!opts.preserveUnsaved) {
     state.hasUnsavedChanges = false;
+    state.lastSavedAt = null;  // tài liệu khác → giờ lưu của tài liệu cũ không còn đúng
+    state.selQid = null;       // tài liệu khác → bỏ câu đang chọn ở ngăn phải
     updateUnsavedIndicator();
+    tlReset();                 // tài liệu khác → bỏ bản soát số dòng / mức độ của tài liệu cũ
   }
   updateDocInfoBadge();
+  updateTopbarDoc();
   loadCurriculum().then(updateScopeChip);   // chip phạm vi theo tài liệu đang mở
 
   // Bật nút "Thông tin" khi có tài liệu
@@ -382,7 +443,7 @@ function renderEditorPanel(doc, opts = {}) {
     // Theory block — giữ nguyên
     if (sec.is_theory && sec.intro) {
       const theory = el('div', 'theory-block');
-      theory.innerHTML = `<div class="theory-badge">📖 Lý thuyết (giữ nguyên)</div>${escHtml(sec.intro)}`;
+      theory.innerHTML = `<div class="theory-badge">${ic('sach')} Lý thuyết (giữ nguyên)</div>${escHtml(sec.intro)}`;
       theory.querySelector('.theory-badge').style.pointerEvents = 'none';
       const textDiv = el('div');
       textDiv.contentEditable = 'false';
@@ -394,13 +455,35 @@ function renderEditorPanel(doc, opts = {}) {
     } else if (sec.intro) {
       const intro = el('div');
       intro.contentEditable = 'true';
-      intro.style.cssText = 'margin-bottom:10px;font-family:var(--font-doc);font-size:14pt;outline:none;padding:4px;border-radius:4px;';
+      intro.style.cssText = 'margin-bottom:10px;font-family:var(--font-doc);font-size:var(--doc-fs);outline:none;padding:4px;border-radius:4px;';
       intro.textContent = sec.intro;
       intro.addEventListener('input', () => {
         state.currentDoc.sections[secIdx].intro = intro.textContent;
       });
       content.appendChild(intro);
     }
+
+    // Hình của lời dẫn / phần kiến thức (đứng trước câu đầu tiên, không thuộc câu nào)
+    (sec.images || []).forEach(img => {
+      const wrap = el('div');
+      wrap.style.cssText = 'position:relative;display:inline-block;margin:4px 8px 8px 0;max-width:100%;';
+      const imgEl = document.createElement('img');
+      imgEl.src = `/api/images/${img.filename}`;
+      imgEl.style.cssText = 'max-width:100%;border-radius:4px;cursor:zoom-in;display:block;';
+      imgEl.addEventListener('click', () => zoomImage(imgEl.src));
+      const del = el('button', '', ic('dong'));
+      del.title = 'Xóa hình này'; del.setAttribute('aria-label', del.title);
+      del.style.cssText = 'position:absolute;top:4px;right:4px;background:rgba(0,0,0,0.6);color:#fff;border:none;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px;padding:0;';
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const k = sec.images.indexOf(img);
+        if (k >= 0) sec.images.splice(k, 1);
+        markUnsaved();
+        renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+      });
+      wrap.appendChild(imgEl); wrap.appendChild(del);
+      content.appendChild(wrap);
+    });
 
     // Câu hỏi — câu ghép: khối dữ liệu chung đứng ngay trên câu đầu nhóm
     (sec.questions || []).forEach((q, qIdx) => {
@@ -411,7 +494,7 @@ function renderEditorPanel(doc, opts = {}) {
 
     // Phần chưa có câu nào (nhận diện làm rơi cả phần) → nút chèn câu đầu tiên
     if (!sec.is_theory && !(sec.questions || []).length) {
-      const btnAdd = el('button', 'q-edit-btn section-add-q', '＋ Thêm câu vào phần này');
+      const btnAdd = el('button', 'q-edit-btn section-add-q', ic('them') + ' Thêm câu vào phần này');
       btnAdd.addEventListener('click', () => insertQuestion(secIdx, 0, null));
       content.appendChild(btnAdd);
     }
@@ -427,6 +510,11 @@ function renderEditorPanel(doc, opts = {}) {
 
   // Khôi phục vị trí cuộn (tránh nhảy về đầu trang khi vẽ lại giữa phiên sửa)
   if (opts.preserveScroll) content.scrollTop = prevScroll;
+  ctxRender();               // ngăn phải: chọn lại câu đang chọn (thẻ vừa được dựng lại)
+
+  // Ô số dòng + mức độ trên thẻ câu: vẽ ngay bằng bản soát đang có, rồi soát lại với máy chủ
+  tlPaintBar();
+  tlSchedule(opts.preserveUnsaved ? 400 : 0);
 }
 
 // Dán (Ctrl+V) vào ô đề / phương án / dữ liệu chung:
@@ -543,11 +631,11 @@ function buildSharedBlock(g) {
   const box = el('div', 'shared-block');
   const head = el('div', 'shared-head');
   head.appendChild(el('span', 'shared-title',
-    '📎 Dữ liệu dùng chung cho Câu ' + g.members.map(m => m.number).join(', ')));
+    ic('kep') + ' Dữ liệu dùng chung cho Câu ' + g.members.map(m => m.number).join(', ')));
   const acts = el('div', 'shared-acts');
 
-  const btnImg = el('button', 'q-act-btn', '🖼');
-  btnImg.title = 'Thêm hình/đồ thị chung cho cả nhóm';
+  const btnImg = el('button', 'q-act-btn', ic('hinh'));
+  btnImg.title = 'Thêm hình/đồ thị chung cho cả nhóm'; btnImg.setAttribute('aria-label', btnImg.title);
   btnImg.addEventListener('click', () => {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = 'image/*';
@@ -555,7 +643,7 @@ function buildSharedBlock(g) {
     inp.click();
   });
 
-  const btnUn = el('button', 'q-act-btn', '✕ Bỏ ghép');
+  const btnUn = el('button', 'q-act-btn', ic('dong') + ' Bỏ ghép');
   btnUn.title = 'Bỏ nhóm — đoạn dữ liệu chung trả về đầu đề câu ' + leader.number;
   btnUn.addEventListener('click', () => {
     if (!confirm('Bỏ ghép nhóm? Đoạn dữ liệu chung sẽ chuyển vào đầu đề Câu ' + leader.number + '.')) return;
@@ -593,7 +681,7 @@ function buildSharedBlock(g) {
     imgEl.style.cssText = 'max-width:100%;border-radius:4px;cursor:zoom-in;display:block;';
     imgEl.addEventListener('click', () => zoomImage(imgEl.src));
     const del = document.createElement('button');
-    del.textContent = '✕'; del.title = 'Xóa hình chung này';
+    del.innerHTML = ic('dong'); del.title = 'Xóa hình chung này'; del.setAttribute('aria-label', del.title);
     del.style.cssText = 'position:absolute;top:4px;right:4px;background:rgba(0,0,0,0.6);color:#fff;border:none;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px;padding:0;';
     del.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -738,6 +826,7 @@ function insertQuestion(secIdx, pos, ref) {
   nq.number = prev ? qNum(prev) + 1 : (next ? Math.max(1, qNum(next) - 1) : 1);
   // Chèn GIỮA 2 câu của cùng một nhóm câu ghép → câu mới cũng dùng dữ liệu chung
   if (prev && next && prev.group_id && prev.group_id === next.group_id) nq.group_id = prev.group_id;
+  if ((prev || next) && (prev || next).kind === 'vi_du') nq.kind = 'vi_du';   // chèn giữa các ví dụ → ví dụ
   qs.splice(pos, 0, nq);
   for (let j = pos + 1; j < qs.length; j++) {
     if (qNum(qs[j]) > qNum(qs[j - 1])) break;
@@ -779,6 +868,13 @@ function deleteQuestion(secIdx, qIdx) {
   afterStructureEdit();
 }
 
+// Ví dụ / bài mẫu ↔ câu hỏi (core/question_kind.py): chỉ đổi nhãn in ra khi xuất
+function toggleExample(q) {
+  q.kind = q.kind === 'vi_du' ? '' : 'vi_du';
+  markUnsaved();
+  renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+}
+
 function buildEditBar(q, secIdx, qIdx) {
   const sec = state.currentDoc.sections[secIdx];
   const bar = el('div', 'q-edit-bar');
@@ -792,11 +888,15 @@ function buildEditBar(q, secIdx, qIdx) {
   const kind = questionKind(sec, null);
   const showOpt = nOpt ? nOpt < MAX_CHOICES : (!nSub && kind !== 'ds');
   const showSub = nSub ? nSub < MAX_CHOICES : (!nOpt && kind !== 'mc');
-  if (showOpt) add('＋ Phương án ' + getLetter(nOpt), 'Thêm phương án trắc nghiệm bị thiếu', () => addOption(q));
-  if (showSub) add('＋ Ý ' + String.fromCharCode(97 + nSub) + ')', 'Thêm ý Đúng-Sai bị thiếu', () => addSubItem(q));
-  add('＋ Câu phía trên', 'Chèn một câu trống ngay trên câu này', () => insertQuestion(secIdx, qIdx, q));
-  add('＋ Câu phía dưới', 'Chèn một câu trống ngay dưới câu này', () => insertQuestion(secIdx, qIdx + 1, q));
-  add('🗑 Xoá câu', 'Xoá câu này (câu nhận diện sai / bị tách thừa)', () => deleteQuestion(secIdx, qIdx), 'danger');
+  if (showOpt) add(ic('them') + ' Phương án ' + getLetter(nOpt), 'Thêm phương án trắc nghiệm bị thiếu', () => addOption(q));
+  if (showSub) add(ic('them') + ' Ý ' + String.fromCharCode(97 + nSub) + ')', 'Thêm ý Đúng-Sai bị thiếu', () => addSubItem(q));
+  add(ic('them') + ' Câu phía trên', 'Chèn một câu trống ngay trên câu này', () => insertQuestion(secIdx, qIdx, q));
+  add(ic('them') + ' Câu phía dưới', 'Chèn một câu trống ngay dưới câu này', () => insertQuestion(secIdx, qIdx + 1, q));
+  add(q.kind === 'vi_du' ? ic('doi') + ' Đổi thành Câu' : ic('doi') + ' Đổi thành Ví dụ',
+      q.kind === 'vi_du' ? 'Mục này là câu hỏi / bài tập (xuất Word: "Câu n.")'
+                         : 'Mục này là ví dụ / bài mẫu (xuất Word: "Ví dụ n.")',
+      () => toggleExample(q));
+  add(ic('xoa') + ' Xoá câu', 'Xoá câu này (câu nhận diện sai / bị tách thừa)', () => deleteQuestion(secIdx, qIdx), 'danger');
   return bar;
 }
 
@@ -804,10 +904,16 @@ function buildQuestionCard(q, secIdx, qIdx) {
   const card = el('div', 'question-card' + (q.group_id ? ' in-group' : ''));
   card.id = `card-${q.id}`;
   card.dataset.qid = q.id;
+  // Ngăn phải "Câu đang chọn": bấm hoặc đặt con trỏ vào thẻ nào thì chọn câu đó
+  card.addEventListener('pointerdown', () => ctxSelect(q.id));
+  card.addEventListener('focusin', () => ctxSelect(q.id));
 
   const head = el('div', 'question-head');
 
-  const num = el('div', 'q-number', q.number);
+  const num = el('div', 'q-number' + (q.kind === 'vi_du' ? ' is-example' : ''),
+                 q.kind === 'vi_du' ? 'VD ' + q.number : q.number);
+  num.title = q.kind === 'vi_du' ? 'Ví dụ ' + q.number + ' (xuất Word: "Ví dụ ' + q.number + '.")'
+                                 : 'Câu ' + q.number;
 
   const textDiv = el('div', 'q-text');
   textDiv.contentEditable = 'true';
@@ -824,13 +930,13 @@ function buildQuestionCard(q, secIdx, qIdx) {
   const actions = el('div', 'q-actions');
 
   // Nút giải lại câu này
-  const btnSolve = el('button', 'q-act-btn q-solve-btn', '🤖');
-  btnSolve.title = 'Giải lại câu này bằng AI';
+  const btnSolve = el('button', 'q-act-btn q-solve-btn', ic('giai-lai'));
+  btnSolve.title = 'Giải lại câu này bằng AI'; btnSolve.setAttribute('aria-label', btnSolve.title);
   btnSolve.addEventListener('click', () => solveOne(q, card, btnSolve));
 
   // Nút thêm ảnh (chọn file) — ảnh sẽ được AI đọc khi giải
-  const btnImg = el('button', 'q-act-btn', '🖼');
-  btnImg.title = 'Thêm ảnh/đồ thị vào câu (AI sẽ đọc ảnh khi giải)';
+  const btnImg = el('button', 'q-act-btn q-img-btn', ic('hinh'));
+  btnImg.title = 'Thêm ảnh/đồ thị vào câu (AI sẽ đọc ảnh khi giải)'; btnImg.setAttribute('aria-label', btnImg.title);
   btnImg.addEventListener('click', () => {
     const inp = document.createElement('input');
     inp.type = 'file';
@@ -841,13 +947,13 @@ function buildQuestionCard(q, secIdx, qIdx) {
     inp.click();
   });
 
-  const btnToggle = el('button', 'q-act-btn q-toggle-btn', q.show_solution ? '👁' : '🙈');
-  btnToggle.title = 'Ẩn/hiện lời giải';
+  const btnToggle = el('button', 'q-act-btn q-toggle-btn', ic(q.show_solution ? 'mat' : 'mat-tat'));
+  btnToggle.title = 'Ẩn/hiện lời giải'; btnToggle.setAttribute('aria-label', btnToggle.title);
   btnToggle.addEventListener('click', () => toggleSolution(q, btnToggle, card));
 
   // Nút tách phương án A/B/C/D đang dính trong đề ra thành danh sách riêng
-  const btnSplit = el('button', 'q-act-btn', '⤴');
-  btnSplit.title = 'Tách phương án A/B/C/D đang nằm trong đề';
+  const btnSplit = el('button', 'q-act-btn', ic('tach'));
+  btnSplit.title = 'Tách phương án A/B/C/D đang nằm trong đề'; btnSplit.setAttribute('aria-label', btnSplit.title);
   btnSplit.addEventListener('click', () => {
     const r = splitOptionsFromText(q.text, q.options);
     if (!r) { showToast('Không thấy khối A./B./C./D. trong đề (hoặc câu đã có phương án)'); return; }
@@ -857,10 +963,10 @@ function buildQuestionCard(q, secIdx, qIdx) {
   });
 
   // Ghép đề chung (câu ghép) — khi tự nhận diện bỏ sót
-  const btnGroup = el('button', 'q-act-btn', '🔗');
+  const btnGroup = el('button', 'q-act-btn', ic('ghep'));
   btnGroup.title = q.group_id ? 'Câu này dùng đoạn dữ liệu chung của nhóm'
                               : 'Ghép đề chung: câu này và các câu ngay sau dùng chung 1 đoạn dữ liệu';
-  btnGroup.addEventListener('click', () => groupFromQuestion(q, secIdx, qIdx));
+  btnGroup.setAttribute('aria-label', btnGroup.title); btnGroup.addEventListener('click', () => groupFromQuestion(q, secIdx, qIdx));
 
   actions.appendChild(btnSolve);
   actions.appendChild(btnImg);
@@ -920,8 +1026,8 @@ function buildQuestionCard(q, secIdx, qIdx) {
         im.src = `/api/images/${img.filename}`;
         im.title = 'Hình của phương án ' + getLetter(idx) + ' — bấm để phóng to';
         im.addEventListener('click', () => zoomImage(im.src));
-        const x = el('button', 'q-opt-img-x', '✕');
-        x.title = 'Bỏ hình này';
+        const x = el('button', 'q-opt-img-x', ic('dong'));
+        x.title = 'Bỏ hình này'; x.setAttribute('aria-label', x.title);
         x.addEventListener('click', (e) => {
           e.stopPropagation();
           q.option_images[idx].splice(j, 1);
@@ -930,8 +1036,8 @@ function buildQuestionCard(q, secIdx, qIdx) {
         });
         w.appendChild(im); w.appendChild(x); optImgs.appendChild(w);
       });
-      const addImg = el('button', 'q-opt-img-add', '🖼');
-      addImg.title = 'Thêm hình cho phương án ' + getLetter(idx);
+      const addImg = el('button', 'q-opt-img-add', ic('hinh'));
+      addImg.title = 'Thêm hình cho phương án ' + getLetter(idx); addImg.setAttribute('aria-label', addImg.title);
       addImg.addEventListener('click', () => {
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = 'image/*';
@@ -942,8 +1048,8 @@ function buildQuestionCard(q, secIdx, qIdx) {
       });
       optImgs.appendChild(addImg);
 
-      const del = el('button', 'q-opt-del', '✕');
-      del.title = 'Xoá phương án ' + getLetter(idx);
+      const del = el('button', 'q-opt-del', ic('dong'));
+      del.title = 'Xoá phương án ' + getLetter(idx); del.setAttribute('aria-label', del.title);
       del.addEventListener('click', () => removeOption(q, idx));
 
       row.appendChild(marker);
@@ -976,8 +1082,8 @@ function buildQuestionCard(q, secIdx, qIdx) {
       });
       textDiv.addEventListener('blur', () => rerenderMath(textDiv));
       textDiv.addEventListener('paste', (e) => handleSmartPaste(e, blob => addImageToQuestion(q, blob)));
-      const del = el('button', 'q-sub-del', '✕');
-      del.title = 'Xoá ý ' + String.fromCharCode(97 + idx) + ')';
+      const del = el('button', 'q-sub-del', ic('dong'));
+      del.title = 'Xoá ý ' + String.fromCharCode(97 + idx) + ')'; del.setAttribute('aria-label', del.title);
       del.addEventListener('click', () => removeSubItem(q, idx));
       row.appendChild(label);
       row.appendChild(textDiv);
@@ -999,8 +1105,8 @@ function buildQuestionCard(q, secIdx, qIdx) {
       imgEl.addEventListener('click', () => zoomImage(imgEl.src));
 
       const delBtn = document.createElement('button');
-      delBtn.textContent = '✕';
-      delBtn.title = 'Xóa hình này';
+      delBtn.innerHTML = ic('dong');
+      delBtn.title = 'Xóa hình này'; delBtn.setAttribute('aria-label', delBtn.title);
       delBtn.style.cssText = 'position:absolute;top:4px;right:4px;background:rgba(0,0,0,0.6);color:#fff;border:none;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center;padding:0;';
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1019,6 +1125,9 @@ function buildQuestionCard(q, secIdx, qIdx) {
     });
   }
 
+  // Tài liệu bài tập: số dòng kẻ làm bài + mức độ nhận thức của câu
+  card.appendChild(buildMetaBar(q));
+
   // Bù phần nhận diện bị rơi: thêm phương án / ý, chèn câu, xoá câu thừa
   card.appendChild(buildEditBar(q, secIdx, qIdx));
 
@@ -1032,11 +1141,11 @@ function buildQuestionCard(q, secIdx, qIdx) {
 function buildSolutionBox(q) {
   const box = el('div', `solution-box${q.show_solution ? '' : ' hidden'}`);
   box.id = `sol-${q.id}`;
-  const label = el('div', 'sol-label', '🤖 Lời giải AI');
+  const label = el('div', 'sol-label', ic('ai') + ' Lời giải AI');
   const text = el('div', 'sol-text');
   text.contentEditable = 'true';
   text.textContent = q.ai_solution || '(Chưa có lời giải — bấm Giải toàn đề)';
-  text.style.color = q.ai_solution ? '#1e3a6e' : '#9ca3af';
+  text.style.color = q.ai_solution ? 'var(--text)' : 'var(--text-faint)';
   if (q.ai_solution) rerenderMath(text);
   text.addEventListener('input', () => { q.ai_solution = text.textContent; markUnsaved(); });
   box.appendChild(label);
@@ -1046,41 +1155,71 @@ function buildSolutionBox(q) {
 
 function toggleSolution(q, btn, card) {
   q.show_solution = !q.show_solution;
-  btn.textContent = q.show_solution ? '👁' : '🙈';
+  btn.innerHTML = ic(q.show_solution ? 'mat' : 'mat-tat');
   const box = card.querySelector('.solution-box');
   if (box) box.classList.toggle('hidden', !q.show_solution);
+  ctxStatusSoon();           // ngăn phải: dòng "Lời giải: có · đang ẩn"
 }
 
 // ── Ẩn/Hiện tất cả ───────────────────────────────────────────────
 function toggleAllSolutions(show) {
   state.showAllSolutions = show;
+  const bHien = $('sol-seg-hien'), bAn = $('sol-seg-an');
+  if (bHien && bAn) {
+    bHien.classList.toggle('on', !!show);  bHien.setAttribute('aria-pressed', show ? 'true' : 'false');
+    bAn.classList.toggle('on', !show);     bAn.setAttribute('aria-pressed', show ? 'false' : 'true');
+  }
   if (!state.currentDoc) return;
   state.currentDoc.sections?.forEach(sec => {
     sec.questions?.forEach(q => {
       q.show_solution = show;
       const card = document.getElementById(`card-${q.id}`);
       if (!card) return;
-      // :not(.q-solve-btn) — nút đầu tiên là nút Giải 🤖, không được đổi icon nó
+      // :not(.q-solve-btn) — nút đầu tiên là nút Giải lại, không được đổi icon nó
       const btn = card.querySelector('.q-toggle-btn');
-      if (btn) btn.textContent = show ? '👁' : '🙈';
+      if (btn) btn.innerHTML = ic(show ? 'mat' : 'mat-tat');
       const box = card.querySelector('.solution-box');
       if (box) box.classList.toggle('hidden', !show);
     });
   });
+  ctxStatusSoon();
 }
 
 // ── Unsaved changes indicator ─────────────────────────────────────
 function markUnsaved() {
   state.hasUnsavedChanges = true;
   updateUnsavedIndicator();
+  tlSchedule();              // đề / lời giải vừa đổi → soát lại số dòng + mức độ trên thẻ câu
+  ctxStatusSoon();           // ngăn phải: đáp án / lời giải / hình của câu đang chọn
+}
+
+// Thanh trên: tên tài liệu đang mở + "Chưa lưu" / "Đã lưu lúc …"
+function updateTopbarDoc() {
+  const name = $('tb-doc-name'), st = $('tb-save-state');
+  if (!name || !st) return;
+  const doc = state.currentDoc;
+  name.textContent = doc ? ((doc.title || '').trim() || 'Tài liệu chưa đặt tên') : 'Chưa mở tài liệu';
+  let text = '', cls = '';
+  if (doc) {
+    if (!state.savedDocId) { text = 'Chưa lưu vào Thư viện'; cls = 'warn'; }
+    else if (state.hasUnsavedChanges) { text = 'Có thay đổi chưa lưu'; cls = 'warn'; }
+    else if (state.lastSavedAt) {
+      const d = state.lastSavedAt;
+      text = 'Đã lưu lúc ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      cls = 'ok';
+    } else { text = 'Đã lưu'; cls = 'ok'; }
+  }
+  st.textContent = text;
+  st.className = cls;
 }
 
 function updateUnsavedIndicator() {
+  updateTopbarDoc();
   const btn = document.querySelector('.tb-btn[onclick="saveDocument()"]');
   if (!btn) return;
   if (state.hasUnsavedChanges) {
     btn.style.background = 'rgba(251,191,36,.25)';
-    btn.style.borderColor = '#fbbf24';
+    btn.style.borderColor = 'var(--amber-line)';
     btn.title = 'Có thay đổi chưa lưu — bấm để lưu (Ctrl+S)';
   } else {
     btn.style.background = '';
@@ -1109,7 +1248,7 @@ function openSaveModal(forEdit = false) {
   $('smeta-chapter').value  = state.currentDoc.chapter  || '';
   $('smeta-semester').value = state.currentDoc.semester || '';
   // Nút confirm: nếu đang edit thông tin (doc đã có ID) chỉ cập nhật metadata
-  $('smeta-confirm-btn').textContent = forEdit ? '💾 Cập nhật thông tin' : '💾 Lưu tài liệu';
+  $('smeta-confirm-btn').innerHTML = ic('luu') + (forEdit ? ' Cập nhật thông tin' : ' Lưu tài liệu');
   $('smeta-confirm-btn').dataset.mode = forEdit ? 'edit' : 'save';
   $('save-meta-modal').classList.add('show');
 }
@@ -1160,6 +1299,7 @@ async function doSave(silent = false) {
       state.currentDoc.id = data.id;
     }
     state.hasUnsavedChanges = false;
+    state.lastSavedAt = new Date();
     updateUnsavedIndicator();
     updateDocInfoBadge();
     if (!silent) showToast('Đã lưu tài liệu!', 'success');
@@ -1218,8 +1358,8 @@ function renderDocList(docs) {
       startRename(nameEl, doc);
     });
 
-    const delBtn = el('button', 'doc-del-btn', '✕');
-    delBtn.title = 'Xóa tài liệu này';
+    const delBtn = el('button', 'doc-del-btn', ic('dong'));
+    delBtn.title = 'Xóa tài liệu này'; delBtn.setAttribute('aria-label', delBtn.title);
     delBtn.addEventListener('click', (e) => confirmDeleteDoc(e, doc.id));
 
     row.appendChild(nameEl);
@@ -1269,6 +1409,7 @@ function startRename(nameEl, doc) {
         state.currentDoc.title = newTitle;
         const titleInput = document.querySelector('.doc-title-input');
         if (titleInput) titleInput.value = newTitle;
+        updateTopbarDoc();
       }
       showToast('Đã đổi tên', 'success', 2000);
     } catch (e) {
@@ -1295,6 +1436,10 @@ async function confirmDeleteDoc(e, docId) {
       $('editor-content').innerHTML = '';
       const badge = $('q-count-badge');
       if (badge) badge.textContent = '0 câu';
+      state.hasUnsavedChanges = false;
+      updateUnsavedIndicator();          // thanh trên về "Chưa mở tài liệu"
+      const btnInfo = $('btn-doc-info');
+      if (btnInfo) btnInfo.disabled = true;
     }
     showToast('Đã xóa tài liệu', 'success');
     loadDocumentList();
@@ -1351,11 +1496,11 @@ function updateScopeChip() {
     const ch = g && g.chuong.find(c => c.id === s.chapter_id);
     label = 'Lớp ' + s.grade + (ch ? ' · ' + (s.cumulative === false ? 'chỉ ' : '') + ch.ten : '');
   }
-  chip.textContent = '⚙ Phạm vi: ' + label;
+  chip.innerHTML = ic('cai-dat') + ' Phạm vi: ' + escHtml(label); chip.dataset.label = label;
   const on = s.mode === 'chuong_trinh' || s.mode === 'tuy_chinh';
-  chip.style.background = on ? '#0f766e' : '';
+  chip.style.background = on ? 'var(--navy)' : '';
   chip.style.color = on ? '#fff' : '';
-  chip.style.borderColor = on ? '#0f766e' : '';
+  chip.style.borderColor = on ? 'var(--navy)' : '';
 }
 
 async function loadCurriculum() {
@@ -1470,7 +1615,7 @@ function scopeSave() {
   markUnsaved();
   updateScopeChip();
   closeModal('scope-modal');
-  showToast('Đã áp dụng phạm vi: ' + $('scope-chip').textContent.replace('⚙ Phạm vi: ', ''),
+  showToast('Đã áp dụng phạm vi: ' + ($('scope-chip').dataset.label || ''),
             'success');
 }
 
@@ -1515,7 +1660,7 @@ async function solveAll() {
               const textEl = box.querySelector('.sol-text');
               if (textEl) {
                 textEl.textContent = q.ai_solution;
-                textEl.style.color = '#1e3a6e';
+                textEl.style.color = 'var(--text)';
                 rerenderMath(textEl);
               }
             }
@@ -1549,7 +1694,7 @@ async function solveAll() {
 
         } else if (event.type === 'done') {
           const cnt = applySolutions(event.solutions || {});
-          showToast(`AI đã giải ${cnt} câu! Bấm "📤 Xuất đề Azota" để ra file form Azota.`, 'success', 5000);
+          showToast(`AI đã giải ${cnt} câu! Bấm Xuất → Đề Azota để ra file form Azota.`, 'success', 5000);
           showAIStatus('');
 
         } else if (event.type === 'error') {
@@ -1603,8 +1748,8 @@ async function solveOne(q, card, btn) {
   if (!state.isOnline) { showToast('Không có kết nối internet', 'error'); return; }
 
   // Spinner trên nút
-  const origText = btn.textContent;
-  btn.textContent = '⏳';
+  const origHtml = btn.innerHTML;
+  btn.innerHTML = ic('dong-ho');
   btn.disabled = true;
 
   // Câu ghép: câu sau trong nhóm không tự mang đoạn dữ liệu chung → gửi kèm,
@@ -1640,18 +1785,18 @@ async function solveOne(q, card, btn) {
       if (box) {
         box.classList.remove('hidden');
         const textEl = box.querySelector('.sol-text');
-        if (textEl) { textEl.textContent = sol; textEl.style.color = '#1e3a6e'; rerenderMath(textEl); }
+        if (textEl) { textEl.textContent = sol; textEl.style.color = 'var(--text)'; rerenderMath(textEl); }
       }
       // Cập nhật nút ẩn/hiện
       const btnToggle = card.querySelector('.q-toggle-btn');
-      if (btnToggle) btnToggle.textContent = '👁';
+      if (btnToggle) btnToggle.innerHTML = ic('mat');
       markUnsaved();
       showToast('Đã giải xong câu ' + q.number, 'success', 2000);
     }
   } catch (e) {
     showToast('Lỗi AI: ' + e.message, 'error');
   } finally {
-    btn.textContent = origText;
+    btn.innerHTML = origHtml;
     btn.disabled = false;
   }
 }
@@ -1671,7 +1816,6 @@ function showAIReview(text, type = '') {
 // ── Xuất file — 2 chế độ ─────────────────────────────────────────
 async function exportAs(mode, fmt) {
   if (!state.currentDoc) { showToast('Chưa có tài liệu để xuất', 'warning'); return; }
-  closeAllExportMenus();
   await doExportWith(fmt, mode === 'answer');
 }
 
@@ -1719,29 +1863,89 @@ function savedDirsText(r) {
   return labels.length ? `\nĐã lưu vào: ${labels.join(', ')}` : '';
 }
 
-function toggleExportMenu(mode) {
-  const menu = $(`export-menu-${mode}`);
-  const wasShown = menu?.classList.contains('show');
-  closeAllExportMenus();
-  if (menu && !wasShown) menu.classList.add('show');
-}
+// ── Hộp thoại Xuất: một cửa cho 5 kiểu xuất ──────────────────────
+// Hai kiểu đầu xuất ngay; Tài liệu bài tập và Đề Azota mở tiếp bảng soát riêng của chúng.
+const XUAT_KIEU = {
+  student: { ten: 'Đề cho học sinh', fmt: true,
+             note: 'Chỉ có đề, không có lời giải — để in hoặc gửi học sinh.' },
+  answer:  { ten: 'Bản đáp án', fmt: true,
+             note: 'Đề kèm lời giải sau từng câu.' },
+  tailieu: { ten: 'Tài liệu bài tập', nut: 'Tiếp tục',
+             note: 'Bước kế mở bảng soát của Tài liệu bài tập: số dòng kẻ, cách đánh số câu, mức độ, chọn Bản gốc / Bản HS / Bản GV.' },
+  azota:   { ten: 'Đề Azota', nut: 'Tiếp tục',
+             note: 'Bước kế mở bảng soát đáp án và mức độ nhận thức, rồi xuất file Word theo form Azota.' },
+  bang:    { ten: 'Bảng đáp án', nut: 'Xuất Excel',
+             note: 'File Excel chỉ gồm số câu và đáp án, không có lời giải dài.' },
+};
+const xuatState = { kieu: 'answer', fmt: 'pdf' };
+try {
+  const k = localStorage.getItem('xuat_kieu'), f = localStorage.getItem('xuat_fmt');
+  if (k && XUAT_KIEU[k]) xuatState.kieu = k;
+  if (f === 'pdf' || f === 'word') xuatState.fmt = f;
+} catch { /* trình duyệt chặn localStorage → dùng mặc định */ }
 
-function closeAllExportMenus() {
-  document.querySelectorAll('.export-menu').forEach(m => m.classList.remove('show'));
-}
-
-// Backward-compat: export modal vẫn còn trong HTML
-function showExportDialog() {
+function openXuat() {
   if (!state.currentDoc) { showToast('Chưa có tài liệu để xuất', 'warning'); return; }
-  $('export-modal').classList.add('show');
+  xuatRender();
+  $('xuat-modal').classList.add('show');
 }
 
-async function doExport() {
-  const fmt     = $('export-format').value;
-  const showSol = $('export-show-sol').checked;
-  if (!state.currentDoc) return;
-  $('export-modal').classList.remove('show');
-  await doExportWith(fmt, showSol);
+function xuatChon(kieu) {
+  if (!XUAT_KIEU[kieu]) return;
+  xuatState.kieu = kieu;
+  try { localStorage.setItem('xuat_kieu', kieu); } catch { /* bỏ qua */ }
+  xuatRender();
+}
+
+function xuatDinhDang(fmt) {
+  xuatState.fmt = fmt === 'word' ? 'word' : 'pdf';
+  try { localStorage.setItem('xuat_fmt', xuatState.fmt); } catch { /* bỏ qua */ }
+  xuatRender();
+}
+
+function xuatRender() {
+  const k = xuatState.kieu, cfg = XUAT_KIEU[k];
+  Object.keys(XUAT_KIEU).forEach(key => {
+    const b = $('xuat-k-' + key);
+    if (!b) return;
+    b.classList.toggle('on', key === k);
+    b.setAttribute('aria-checked', key === k ? 'true' : 'false');
+  });
+  $('xuat-opt-title').textContent = 'Tuỳ chọn của “' + cfg.ten + '”';
+  $('xuat-fmt-row').style.display = cfg.fmt ? '' : 'none';
+  ['pdf', 'word'].forEach(f => {
+    const b = $('xuat-fmt-' + f);
+    b.classList.toggle('on', f === xuatState.fmt);
+    b.setAttribute('aria-pressed', f === xuatState.fmt ? 'true' : 'false');
+  });
+  let note = cfg.note;
+  if (cfg.fmt && xuatState.fmt === 'word') {
+    note += ' Công thức trong file Word ở dạng $…$ — Thầy chạy AIOMT hoặc VPT để thành công thức.';
+  }
+  $('xuat-note').textContent = note;
+
+  // Dòng số liệu của tài liệu đang mở
+  let tong = 0, coGiai = 0;
+  (state.currentDoc?.sections || []).forEach(sec => (sec.questions || []).forEach(q => {
+    tong++;
+    if ((q.ai_solution || '').trim()) coGiai++;
+  }));
+  const info = $('xuat-info');
+  info.textContent = tong + ' câu · ' + coGiai + ' câu đã có lời giải';
+  info.classList.toggle('warn', k === 'answer' && tong > 0 && coGiai === 0);
+  if (k === 'answer' && tong > 0 && coGiai === 0) {
+    info.textContent += ' — chưa câu nào có lời giải, bản đáp án sẽ giống bản học sinh.';
+  }
+  $('xuat-go').innerHTML = ic('xuat') + ' ' + (cfg.nut || (xuatState.fmt === 'word' ? 'Xuất Word' : 'Xuất PDF'));
+}
+
+async function doXuat() {
+  const k = xuatState.kieu;
+  closeModal('xuat-modal');
+  if (k === 'student' || k === 'answer') return exportAs(k, xuatState.fmt);
+  if (k === 'tailieu') return openTL();
+  if (k === 'azota') return openAzota();
+  if (k === 'bang') return exportAnswerTable();
 }
 
 async function exportAnswerTable() {
@@ -1807,9 +2011,19 @@ async function openAzota() {
     return;
   }
   azotaChanged = false;
+  azotaOpen.clear();
+  azotaUndo = null;
   $('az-title').value = azotaData.title_default || '';
   $('az-header').value = (azotaData.header_default || []).join('\n');
   $('az-with-sol').checked = azotaData.with_solutions_default !== false;
+  $('az-lv-tag').checked = azotaData.level_tags_default !== false;
+  $('az-lv-tf').checked = !!azotaData.tf_item_tags_default;
+  $('az-lv-note').value = state.currentDoc.level_note || '';
+  $('az-lv-note').onchange = () => {
+    state.currentDoc.level_note = $('az-lv-note').value.trim();
+    azotaChanged = true;
+    markUnsaved();
+  };
   renderAzotaTable();
   $('azota-modal').classList.add('show');
 }
@@ -1847,7 +2061,7 @@ function azotaAnswerCell(row) {
   if (row.kind === 'mcq') {
     'ABCD'.split('').forEach((L, i) => {
       const b = el('button', 'az-opt' + (row.answer === L ? ' on' : ''));
-      b.textContent = L;
+      b.textContent = L; b.dataset.lv = L;
       b.disabled = i >= row.n_items;
       // Bấm lại đáp án Thầy đã chọn → bỏ chọn, quay về đáp án AI
       b.onclick = () => azotaSetAnswer(row.id, row.source === 'thay' && row.answer === L ? '' : L);
@@ -1883,6 +2097,269 @@ function azotaAnswerCell(row) {
   return cell;
 }
 
+// ── Mức độ nhận thức (core/muc_do.py · docs/QUY-TAC-MUC-DO-NHAN-THUC.md) ──
+// AI chỉ đề xuất → q.level_ai. Thầy duyệt → q.levels[ý] = {level, hash}: hash = băm bản đề lúc
+// duyệt; sửa đề → server báo mức đó là "cũ" và không ghi vào file nữa.
+const LV_CODES = ['B', 'H', 'VD', 'VDC'];
+const LV_NAME = { B: 'Biết', H: 'Hiểu', VD: 'Vận dụng', VDC: 'Vận dụng cao' };
+const LV_STATUS = { proposed: '', needs_review: 'cần xem', insufficient_data: 'thiếu dữ liệu', loi: 'AI lỗi' };
+const LV_CTX = { abstract_model: 'mô hình', experiment: 'thí nghiệm', real_world: 'thực tế',
+                 mixed: 'hỗn hợp', unspecified: '' };
+const azotaOpen = new Set();          // câu đang mở dòng "căn cứ AI"
+let azotaUndo = null;                  // {q.id: q.levels cũ} trước lần "Duyệt tất cả" gần nhất
+const SRC_TO_LV = { NB: 'B', TH: 'H', VD: 'VD', VDC: 'VDC' };
+
+function azotaSetLevels(row, changes) {
+  const q = azotaFindQ(row.id);
+  if (!q) return;
+  azotaUndo = null;                    // Thầy sửa tay sau khi duyệt hàng loạt → không hoàn tác đè lên
+  if (!q.levels || typeof q.levels !== 'object') q.levels = {};
+  Object.entries(changes).forEach(([id, L]) => {
+    if (L) q.levels[id] = { level: L, hash: row.lv.hash };
+    else delete q.levels[id];
+  });
+  azotaChanged = true;
+  markUnsaved();
+  azotaRefresh();
+}
+
+function azotaAiItems(row) {
+  const by = {};
+  if (row.lv.ai_fresh) (row.lv.ai.items || []).forEach(x => { by[x.item] = x; });
+  return by;
+}
+
+// Nhãn gốc trong đề ("Câu 3 (TH).") khác mức AI đề xuất / Thầy duyệt → nên xem (R13, T14)
+function azotaSrcConflict(row) {
+  const src = SRC_TO_LV[row.src_level];
+  if (!src || row.kind === 'tf') return false;
+  const cur = row.lv.approved.chung || (azotaAiItems(row).chung || {}).level;
+  return !!cur && cur !== src;
+}
+
+// Câu cần Thầy liếc lại: còn ý chưa duyệt, AI ghi cần xem / thiếu dữ liệu / lỗi, khác nhãn gốc
+function azotaNeedsLook(row) {
+  const ai = azotaAiItems(row);
+  return row.lv.ids.some(id => !row.lv.approved[id] ||
+                               (ai[id] && ['needs_review', 'insufficient_data', 'loi'].includes(ai[id].status)))
+    || azotaSrcConflict(row);
+}
+
+// Ý có đề xuất AI (đúng bản đề hiện tại, có mức) mà Thầy chưa duyệt
+function azotaPendingAI() {
+  const out = [];
+  azotaData.parts.forEach(p => p.questions.forEach(row => {
+    const ai = azotaAiItems(row);
+    row.lv.ids.forEach(id => {
+      if (!row.lv.approved[id] && ai[id] && ai[id].level)
+        out.push({ row, id, level: ai[id].level, status: ai[id].status, roman: p.roman });
+    });
+  }));
+  return out;
+}
+
+const azotaItemLabel = (roman, row, id) => `P.${roman} câu ${row.n}${id !== 'chung' ? ' ' + id + ')' : ''}`;
+
+function azotaApproveAll() {
+  const todo = azotaPendingAI();
+  if (!todo.length) {
+    showToast(azotaData.levels && azotaData.levels.n_ai ? 'Mọi đề xuất AI đã được duyệt'
+      : 'Chưa có đề xuất AI — bấm "AI nhận diện mức độ" trước', 'warning');
+    return;
+  }
+  const snap = {};
+  todo.forEach(t => {
+    const q = azotaFindQ(t.row.id);
+    if (!q) return;
+    if (!(t.row.id in snap)) snap[t.row.id] = JSON.parse(JSON.stringify(q.levels || {}));
+    if (!q.levels || typeof q.levels !== 'object') q.levels = {};
+    q.levels[t.id] = { level: t.level, hash: t.row.lv.hash };   // Thầy duyệt — chỉ ý CHƯA duyệt
+  });
+  azotaUndo = snap;
+  azotaChanged = true;
+  markUnsaved();
+  // Ý không có mức (thiếu dữ liệu / AI lỗi / chưa phân tích) → phải chọn tay
+  const miss = [];
+  azotaData.parts.forEach(p => p.questions.forEach(row => {
+    const ai = azotaAiItems(row);
+    row.lv.ids.forEach(id => {
+      if (!row.lv.approved[id] && !(ai[id] && ai[id].level)) miss.push(azotaItemLabel(p.roman, row, id));
+    });
+  }));
+  const look = todo.filter(t => t.status === 'needs_review').map(t => azotaItemLabel(t.roman, t.row, t.id));
+  const cut = a => a.slice(0, 8).join(', ') + (a.length > 8 ? `… (+${a.length - 8})` : '');
+  let msg = `Đã duyệt ${todo.length} ý theo AI (mức Thầy đã chọn tay giữ nguyên).`;
+  if (look.length) msg += `\nAI còn phân vân ${look.length} ý — nên liếc lại: ${cut(look)}.`;
+  if (miss.length) msg += `\n${miss.length} ý chưa có mức, cần chọn tay: ${cut(miss)}.`;
+  if (look.length || miss.length) msg += '\nTick "Chỉ hiện câu cần xem" để soát nhanh. Lỡ tay thì bấm ↶ Hoàn tác.';
+  showToast(msg, look.length || miss.length ? 'warning' : 'success', 12000);
+  azotaRefresh();
+}
+
+function azotaUndoApprove() {
+  if (!azotaUndo) return;
+  Object.entries(azotaUndo).forEach(([qid, lv]) => {
+    const q = azotaFindQ(qid);
+    if (q) q.levels = lv;
+  });
+  azotaUndo = null;
+  azotaChanged = true;
+  markUnsaved();
+  showToast('Đã hoàn tác lần duyệt tất cả', 'info');
+  azotaRefresh();
+}
+
+function renderLevelActions() {
+  const n = azotaPendingAI().length;
+  const b = $('az-lv-all');
+  b.disabled = !n;
+  b.innerHTML = ic('duyet') + (n ? ` Duyệt tất cả theo AI (${n} ý)` : ' Duyệt tất cả theo AI');
+  $('az-lv-undo').style.display = azotaUndo ? '' : 'none';
+}
+
+function azotaLevelCell(row) {
+  const lv = row.lv, ai = azotaAiItems(row);
+  const cell = el('td', 'az-lv');
+  lv.ids.forEach(id => {
+    const line = el('div', 'az-lv-line');
+    if (id !== 'chung') line.appendChild(el('span', 'az-lv-id', id + ')'));
+    const appr = lv.approved[id], old = lv.stale[id], a = ai[id];
+    LV_CODES.forEach(L => {
+      const b = el('button', 'az-lv-btn');
+      b.textContent = L; b.dataset.lv = L;
+      if (appr === L) b.classList.add('on');
+      else if (!appr && a && a.level === L) b.classList.add('ai');
+      if (!appr && old === L) b.classList.add('old');
+      b.title = appr === L ? 'Thầy đã duyệt — bấm lại để bỏ duyệt'
+        : (a && a.level === L ? `AI đề xuất ${LV_NAME[L]} — bấm để duyệt` : `Duyệt mức ${LV_NAME[L]}`) +
+          (old === L ? ' (đã duyệt ở bản đề cũ)' : '');
+      b.onclick = () => azotaSetLevels(row, { [id]: appr === L ? '' : L });
+      line.appendChild(b);
+    });
+    // Đã duyệt theo AI mà AI ghi "cần xem" → vẫn hiện cờ (mờ) để Thầy biết chỗ AI phân vân
+    if (a && LV_STATUS[a.status] && (!appr || (a.status === 'needs_review' && appr === a.level)))
+      line.appendChild(el('span', 'az-lv-flag ' + a.status + (appr ? ' muted' : ''), LV_STATUS[a.status]));
+    cell.appendChild(line);
+  });
+  if (azotaSrcConflict(row)) {
+    const f = el('div', 'az-lv-line');
+    f.appendChild(el('span', 'az-lv-flag needs_review', `≠ nhãn gốc ${escHtml(row.src_level)}`));
+    cell.appendChild(f);
+  }
+  const acts = el('div', 'az-lv-acts');
+  const accept = {};
+  lv.ids.forEach(id => { if (!lv.approved[id] && ai[id] && ai[id].level) accept[id] = ai[id].level; });
+  if (Object.keys(accept).length) {
+    const b = el('button', 'az-lv-ok', ic('duyet') + ' Theo AI');
+    b.title = 'Duyệt các ý chưa duyệt theo đề xuất của AI (đọc căn cứ ⓘ trước)';
+    b.onclick = () => azotaSetLevels(row, accept);
+    acts.appendChild(b);
+  }
+  if (lv.ai) {
+    const b = el('button', 'az-lv-info' + (azotaOpen.has(row.id) ? ' on' : ''), ic('thong-tin'));
+    b.title = 'Xem căn cứ AI đưa ra'; b.setAttribute('aria-label', b.title);
+    b.onclick = () => { azotaOpen.has(row.id) ? azotaOpen.delete(row.id) : azotaOpen.add(row.id); renderAzotaTable(); };
+    acts.appendChild(b);
+  }
+  if (lv.ai && !lv.ai_fresh) acts.appendChild(el('span', 'az-muted', 'đề đã sửa sau lần AI phân tích'));
+  if (row.src_level) acts.appendChild(el('span', 'az-lv-src', 'nhãn gốc: ' + escHtml(row.src_level)));
+  cell.appendChild(acts);
+  return cell;
+}
+
+// Căn cứ AI đưa ra cho một câu — dùng chung cho bảng Azota và thẻ câu trong editor
+function lvDetailHtml(a, fresh, srcLevel) {
+  let h = `<div class="az-muted">AI ${escHtml(a.model || '')} · ${escHtml((a.at || '').replace('T', ' '))}` +
+    (a.solution === 'ai_chua_xac_minh' ? ' · có đọc lời giải AI (chưa xác minh)' : '') +
+    (fresh ? '' : ' · <b>đề đã sửa sau lần phân tích — bấm "AI nhận diện mức độ" để phân tích lại</b>') + '</div>';
+  (a.items || []).forEach(x => {
+    const head = (x.item !== 'chung' ? `<b>${x.item})</b> ` : '') +
+      (x.level ? `<b>${x.level}</b> (${LV_NAME[x.level]})` : '<b>chưa xếp mức</b>') +
+      (LV_STATUS[x.status] ? ` · ${LV_STATUS[x.status]}` : '') +
+      (x.alternative ? ` · mức lân cận: ${x.alternative}` : '') +
+      (x.competencies && x.competencies.length ? ` · năng lực: ${x.competencies.join(', ')}` : '') +
+      (LV_CTX[x.context] ? ` · bối cảnh: ${LV_CTX[x.context]}` : '') +
+      (x.cho_san ? ' · đề cho sẵn cách giải' : '');
+    let body = '';
+    if (x.decisions && x.decisions.length) body += `<div>Quyết định vật lí HS phải tự làm: ${escHtml(x.decisions.join('; '))}</div>`;
+    if (x.high_order && x.high_order.length) body += `<div>Bằng chứng bậc cao: ${escHtml(x.high_order.join('; '))}</div>`;
+    if (x.rationale) body += `<div>Căn cứ: ${escHtml(x.rationale)}</div>`;
+    if (x.issues && x.issues.length) body += `<div class="az-note">Vấn đề: ${escHtml(x.issues.join('; '))}</div>`;
+    h += `<div class="az-lv-why">${head}${body}</div>`;
+  });
+  if (srcLevel) h += `<div class="az-muted">Nhãn gốc trong đề: ${escHtml(srcLevel)} — chỉ để đối chiếu, AI không dùng.</div>`;
+  return h;
+}
+
+function azotaLevelDetail(row, colSpan) {
+  const tr = el('tr', 'az-lv-detail');
+  const td = el('td');
+  td.colSpan = colSpan;
+  td.innerHTML = lvDetailHtml(row.lv.ai, row.lv.ai_fresh, row.src_level);
+  tr.appendChild(td);
+  return tr;
+}
+
+function renderLevelSummary() {
+  const s = azotaData.levels;
+  if (!s) { $('az-lv-summary').innerHTML = ''; return; }
+  const c = s.counts, a = s.azota;
+  const pct = k => s.n_approved ? ` (${Math.round(100 * c[k] / s.n_approved)}%)` : '';
+  let h = `<b>Mức độ</b> — Thầy đã duyệt <b>${s.n_approved}/${s.n_items}</b> ý: ` +
+    LV_CODES.map(k => `${k} ${c[k]}${pct(k)}`).join(' · ') +
+    ` → ghi Azota: NB ${a.NB} · TH ${a.TH} · VD ${a.VD}`;
+  if (s.n_unapproved) h += ` · <span class="az-bad">chưa duyệt ${s.n_unapproved}</span>`;
+  if (s.n_stale) h += ` · <span class="az-bad">${s.n_stale} ý duyệt cho bản đề cũ</span>`;
+  h += `<div class="az-muted">Đếm theo ý (Đúng–Sai đếm từng ý). Phạm vi đã học AI dùng: ` +
+    `${escHtml(azotaData.scope_label || 'Không ràng buộc')}` +
+    (/Không ràng buộc/.test(azotaData.scope_label || 'Không ràng buộc')
+      ? ' — nên chọn "Phạm vi kiến thức" của tài liệu để AI xét đúng mức quen thuộc.' : '') + '</div>';
+  $('az-lv-summary').innerHTML = h;
+}
+
+// Gọi AI đề xuất mức độ (POST /api/ai/levels) rồi ghi q.level_ai — dùng chung cho hộp thoại Azota
+// và thanh tài liệu. → số câu vừa có đề xuất mới.
+async function lvRequestAI(force, hint) {
+  showLoading(force ? 'AI đang phân tích lại mức độ mọi câu...'
+                    : 'AI đang nhận diện mức độ (Biết – Hiểu – Vận dụng – Vận dụng cao)...');
+  let n = 0;
+  try {
+    const r = await fetch('/api/ai/levels', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document: state.currentDoc, force }),
+    });
+    const data = await r.json().catch(() => ({ error: 'Máy chủ trả lời không hợp lệ' }));
+    if (!r.ok || data.error) throw new Error(data.error || 'Lỗi nhận diện mức độ');
+    Object.entries(data.results || {}).forEach(([qid, res]) => {
+      const q = azotaFindQ(qid);
+      if (q) { q.level_ai = res; n++; }
+    });
+    if (n) markUnsaved();
+    (data.notices || []).forEach(t => showToast(t, 'warning', 12000));
+    let msg = n ? `AI đã đề xuất mức độ cho ${n} câu` : 'Mọi câu đã có đề xuất cho đúng bản đề hiện tại';
+    if (n && data.n_skipped) msg += ` (${data.n_skipped} câu chưa sửa giữ đề xuất cũ)`;
+    msg += '. ' + (hint || 'Đây chỉ là đề xuất — Thầy đọc căn cứ (nút thông tin) rồi bấm "Theo AI" hoặc chọn mức để duyệt.');
+    if ((data.errors || []).length) msg += '\nLưu ý: một số câu chưa phân loại được: ' + data.errors[0];
+    showToast(msg, (data.errors || []).length ? 'warning' : 'success', 9000);
+  } catch (e) {
+    showToast(e.message, 'error');
+  } finally {
+    hideLoading();
+  }
+  return n;
+}
+
+async function azotaClassify(force) {
+  if (!state.currentDoc) return;
+  const note = $('az-lv-note').value.trim();
+  if ((state.currentDoc.level_note || '') !== note) {
+    state.currentDoc.level_note = note;
+    markUnsaved();
+  }
+  if (await lvRequestAI(force)) azotaChanged = true;
+  await azotaRefresh();
+}
+
 function renderAzotaTable() {
   const d = azotaData;
   const parts = d.parts.map(p => `Phần ${p.roman}: ${p.questions.length} câu`).join(' · ');
@@ -1890,27 +2367,41 @@ function renderAzotaTable() {
     (d.n_warn ? `<span class="az-bad">${d.n_warn} câu cần xem lại</span>`
               : '<span class="az-good">đủ đáp án, không có ghi chú</span>') +
     (d.skipped || []).map(s => `<div class="az-muted">Bỏ: ${escHtml(s)}</div>`).join('');
+  renderLevelSummary();
+  renderLevelActions();
 
+  const COLS = 5;
+  const onlyLook = $('az-lv-only').checked;
   const tbl = el('table', 'az-tbl');
+  let shown = 0;
   d.parts.forEach(p => {
+    const rows = onlyLook ? p.questions.filter(azotaNeedsLook) : p.questions;
+    if (!rows.length) return;
     const hr = el('tr', 'az-part');
     const th = el('td', '', escHtml(p.title + (p.label ? `  (${p.label})` : '')));
-    th.colSpan = 4;
+    th.colSpan = COLS;
     hr.appendChild(th);
     tbl.appendChild(hr);
-    p.questions.forEach(row => {
+    rows.forEach(row => {
+      shown++;
       const tr = el('tr', row.notes.length ? 'warn' : '');
       tr.appendChild(el('td', 'az-num', `Câu ${row.n}`));
       const pv = el('td', 'az-pv', escHtml(row.preview || '(không có chữ)'));
       pv.title = AZ_KIND[row.kind] || '';
       tr.appendChild(pv);
       tr.appendChild(azotaAnswerCell(row));
-      tr.appendChild(el('td', row.notes.length ? 'az-note' : 'az-good', escHtml(row.notes.join('; ')) || '✓'));
+      tr.appendChild(azotaLevelCell(row));
+      tr.appendChild(el('td', row.notes.length ? 'az-note' : 'az-good', escHtml(row.notes.join('; ')) || ic('duyet')));
       tbl.appendChild(tr);
+      if (row.lv.ai && azotaOpen.has(row.id)) tbl.appendChild(azotaLevelDetail(row, COLS));
     });
   });
   const box = $('az-table');
   box.innerHTML = '';
+  if (onlyLook && !shown) {
+    box.appendChild(el('div', 'az-lv-empty', ic('duyet') + ' Không còn câu nào cần xem — mọi ý đã duyệt, AI không còn phân vân.'));
+    return;
+  }
   box.appendChild(tbl);
 }
 
@@ -1922,7 +2413,9 @@ async function doExportAzota() {
     const r = await fetch('/api/export/azota', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ document: state.currentDoc, title, header,
-                             with_solutions: $('az-with-sol').checked }),
+                             with_solutions: $('az-with-sol').checked,
+                             level_tags: $('az-lv-tag').checked,
+                             tf_item_tags: $('az-lv-tf').checked }),
     });
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
@@ -1943,13 +2436,658 @@ async function doExportAzota() {
     const notes = Number(r.headers.get('X-Azota-Notes') || 0);
     let msg = `Đã xuất đề Azota (${azotaData.n_questions} câu)!` + savedDirsText(r) +
               '\nMở bằng Word, chạy AIOMT rồi mới tải lên Azota.';
-    if (put < want) msg += `\n⚠ ${want - put} hình không đọc được — xem lại trong Word.`;
-    if (notes) msg += `\n⚠ Còn ${notes} ghi chú cần xem (bảng trong hộp thoại).`;
+    if (put < want) msg += `\nLưu ý: ${want - put} hình không đọc được — xem lại trong Word.`;
+    const [lvPut, lvWant] = (r.headers.get('X-Azota-Levels') || '0/0').split('/').map(Number);
+    if ($('az-lv-tag').checked && lvWant)
+      msg += `\nMức độ: đã ghi ${lvPut}/${lvWant} ý` + (lvPut < lvWant ? ' (ý chưa duyệt không ghi)' : '') + '.';
+    if ($('az-lv-tag').checked && !$('az-lv-tf').checked && azotaData.parts.some(p => p.kind === 'tf'))
+      msg += '\nCâu Đúng–Sai chưa ghi mức (chưa bật "ghi theo ý").';
+    if (notes) msg += `\nLưu ý: còn ${notes} ghi chú cần xem (bảng trong hộp thoại).`;
     showToast(msg, put < want || notes ? 'warning' : 'success', 9000);
   } catch (e) {
     showToast('Lỗi: ' + e.message, 'error');
   } finally {
     hideLoading();
+  }
+}
+
+// ── Tài liệu bài tập – đề cương kiểu trung tâm (gói tai_lieu/, docs/KE-HOACH-BO-SKILL-TAI-LIEU.md) ──
+// q.answer_lines = số dòng kẻ làm bài của câu (null = theo mặc định của loại câu);
+// doc.answer_lines_default = {mcq, tf, short, essay, vi_du}. Mức độ: cùng dữ liệu với hộp thoại Azota
+// (q.level_ai = AI đề xuất, q.levels[ý] = {level, hash} = Thầy duyệt cho đúng bản đề có băm đó).
+// Máy chủ (POST /api/export/tailieu/preview) cho biết mỗi câu là loại gì, băm bản đề, mức còn hiệu lực.
+const TL_KINDS = ['mcq', 'tf', 'short', 'essay', 'vi_du'];
+const TL_KIND_NAME = { mcq: 'trắc nghiệm', tf: 'Đúng–Sai', short: 'trả lời ngắn', essay: 'tự luận', vi_du: 'ví dụ' };
+const TL_LV_PRINT = { B: 'NB', H: 'TH', VD: 'VD', VDC: 'VDC' };     // mã in trên tài liệu
+const TL_LV_FULL = { B: 'Nhận biết', H: 'Thông hiểu', VD: 'Vận dụng', VDC: 'Vận dụng cao' };
+const TL_MAX_LINES = 40;
+let tlInfo = null;                 // bản xem trước gần nhất của máy chủ
+let tlById = {};                   // {q.id: dòng 'cau' của bản xem trước}
+let tlTimer = null;
+let tlSeq = 0;
+let tlBusy = null;
+let tlUndo = null;                 // {q.id: q.levels cũ} trước lần "Duyệt theo AI" gần nhất
+const tlOpen = new Set();          // câu đang mở dòng "căn cứ AI" trên thẻ
+
+function tlAllQuestions() {
+  const out = [];
+  (state.currentDoc?.sections || []).forEach(s => (s.questions || []).forEach(q => out.push(q)));
+  return out;
+}
+
+function tlReset() {
+  clearTimeout(tlTimer);
+  tlSeq++;
+  tlInfo = null; tlById = {}; tlUndo = null;
+  tlOpen.clear();
+}
+
+// Soát lại sau khi Thầy ngừng gõ một lúc (đề đổi → băm đổi → mức đã duyệt có thể hết hiệu lực)
+function tlSchedule(ms = 900) {
+  if (!state.currentDoc) return;
+  clearTimeout(tlTimer);
+  tlTimer = setTimeout(tlRefresh, ms);
+}
+
+function tlRefresh() {
+  clearTimeout(tlTimer);
+  if (!state.currentDoc) return Promise.resolve(false);
+  const seq = ++tlSeq;
+  const p = (async () => {
+    try {
+      const r = await fetch('/api/export/tailieu/preview', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ document: state.currentDoc }),
+      });
+      const data = await r.json().catch(() => null);
+      if (seq !== tlSeq) return tlBusy;              // đã có lượt soát mới hơn — chờ lượt đó
+      if (!r.ok || !data || data.error) throw new Error((data && data.error) || 'Lỗi soát tài liệu');
+      tlInfo = data;
+      tlById = {};
+      (data.cau || []).forEach(c => { tlById[c.id] = c; });
+      tlPaintAll();
+      return true;
+    } catch (e) {
+      console.warn('[tài liệu] không soát được:', e);
+      return false;
+    }
+  })();
+  tlBusy = p;
+  return p;
+}
+
+function tlDefaults() {
+  return { ...((tlInfo && tlInfo.so_dong_mac_dinh) || {}), ...((state.currentDoc && state.currentDoc.answer_lines_default) || {}) };
+}
+function tlOwn(q) { return q.answer_lines !== null && q.answer_lines !== undefined && q.answer_lines !== ''; }
+function tlKindKey(info) { return info.vi_du ? 'vi_du' : info.kind; }
+function tlLinesOf(q, info) {
+  if (tlOwn(q)) return Math.max(0, Math.min(TL_MAX_LINES, parseInt(q.answer_lines, 10) || 0));
+  return info ? (tlDefaults()[tlKindKey(info)] ?? 0) : 0;
+}
+
+function tlPaintAll() {
+  tlAllQuestions().forEach(q => tlPaintMeta(q));
+  tlPaintBar();
+}
+
+// ── Thẻ câu: ô số dòng + mức độ ──
+function buildMetaBar(q) {
+  const bar = el('div', 'q-meta');
+  bar.id = 'meta-' + q.id;
+  tlFillMeta(bar, q, true);
+  return bar;
+}
+
+function tlPaintMeta(q, force) {
+  const bar = $('meta-' + q.id);
+  if (bar) tlFillMeta(bar, q, force);
+  // bản đầy đủ của câu đang chọn ở ngăn phải
+  if (state.selQid === q.id) { const cb = $('ctx-meta'); if (cb) tlFillMeta(cb, q, force); }
+}
+
+function tlFillMeta(bar, q, force) {
+  // Đang gõ trong ô số dòng của chính thẻ này → không vẽ lại (mất con trỏ)
+  const act = document.activeElement;
+  if (!force && act && act.tagName === 'INPUT' && bar.contains(act)) return;
+  bar.innerHTML = '';
+  const info = tlById[q.id];
+  if (!info) return;                                  // chưa soát xong / câu không vào tài liệu
+
+  const own = tlOwn(q), n = tlLinesOf(q, info);
+  const box = el('span', 'q-lines ' + (own ? 'own' : 'auto'));
+  box.title = 'Số dòng kẻ cho học sinh làm bài dưới câu này ở Bản HS (0 = không có dòng). Bản GV in lời giải ở chỗ đó.';
+  box.appendChild(el('span', '', ic('but')));
+  const minus = el('button', '', '−');
+  minus.title = 'Bớt 1 dòng';
+  minus.onclick = () => tlSetLines(q, n - 1);
+  const inp = el('input');
+  inp.type = 'number'; inp.min = 0; inp.max = TL_MAX_LINES; inp.value = n;
+  inp.onchange = () => tlSetLines(q, inp.value === '' ? null : inp.value);
+  inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
+  const plus = el('button', '', '+');
+  plus.title = 'Thêm 1 dòng';
+  plus.onclick = () => tlSetLines(q, n + 1);
+  box.appendChild(minus); box.appendChild(inp); box.appendChild(plus);
+  box.appendChild(el('span', '', 'dòng kẻ'));
+  if (own) {
+    const rs = el('button', 'q-lines-reset', ic('hoan-tac') + ' mặc định');
+    rs.title = `Bỏ số đặt riêng — theo mặc định của câu ${TL_KIND_NAME[tlKindKey(info)]}`;
+    rs.onclick = () => tlSetLines(q, null);
+    box.appendChild(rs);
+  } else {
+    box.appendChild(el('span', 'az-muted', `(mặc định câu ${TL_KIND_NAME[tlKindKey(info)]})`));
+  }
+  // Gợi ý theo lời giải — không gợi ý cho loại câu Thầy đang đặt 0 dòng (vd trắc nghiệm) trừ khi câu đã đặt riêng
+  if (info.co_loi_giai && info.uoc && info.uoc !== n && (own || tlDefaults()[tlKindKey(info)] > 0)) {
+    const u = el('button', 'q-lines-reset', `≈ ${info.uoc}`);
+    u.title = `Ước theo lời giải: ${info.uoc} dòng (số dòng lời giải × 1,7 cho chữ viết tay) — bấm để dùng`;
+    u.onclick = () => tlSetLines(q, info.uoc);
+    box.appendChild(u);
+  }
+  bar.appendChild(box);
+
+  if (info.lv) {
+    bar.appendChild(tlLevelBox(q, info));
+    if (info.lv.ai && tlOpen.has(q.id)) {
+      const why = el('div', 'q-lv-why', lvDetailHtml(info.lv.ai, info.lv.ai_fresh, info.nhan_goc));
+      why.style.cssText = 'margin:0;flex-basis:100%;';
+      bar.appendChild(why);
+    }
+  }
+}
+
+function tlSetLines(q, v) {
+  if (v === null) q.answer_lines = null;
+  else q.answer_lines = Math.max(0, Math.min(TL_MAX_LINES, parseInt(v, 10) || 0));
+  markUnsaved();
+  tlPaintMeta(q, true);
+  tlPaintBar();
+}
+
+function tlAiItems(info) {
+  const by = {}, lv = info && info.lv;
+  if (lv && lv.ai_fresh && lv.ai) (lv.ai.items || []).forEach(x => { by[x.item] = x; });
+  return by;
+}
+
+function tlLevelBox(q, info) {
+  const lv = info.lv, ai = tlAiItems(info);
+  const box = el('span', 'q-lv');
+  const t = el('span', '', ic('muc-do'));
+  t.title = 'Mức độ nhận thức in trên câu này (cả Bản HS và Bản GV). Nền xanh đậm = Thầy đã duyệt; viền đứt = AI đề xuất.';
+  box.appendChild(t);
+  lv.ids.forEach(id => {
+    const it = el('span', 'q-lv-item');
+    if (id !== 'chung') it.appendChild(el('span', 'az-lv-id', id + ')'));
+    const appr = lv.approved[id], old = lv.stale[id], a = ai[id];
+    LV_CODES.forEach(L => {
+      const b = el('button', 'az-lv-btn');
+      b.textContent = TL_LV_PRINT[L]; b.dataset.lv = L;
+      if (appr === L) b.classList.add('on');
+      else if (!appr && a && a.level === L) b.classList.add('ai');
+      if (!appr && old === L) b.classList.add('old');
+      b.title = appr === L ? `Thầy đã duyệt ${TL_LV_FULL[L]} — bấm lại để bỏ duyệt`
+        : (a && a.level === L ? `AI đề xuất ${TL_LV_FULL[L]} — bấm để duyệt` : `Duyệt mức ${TL_LV_FULL[L]}`) +
+          (old === L ? ' (đã duyệt ở bản đề cũ — đề đã sửa nên phải duyệt lại)' : '');
+      b.onclick = () => tlSetLevels(q, { [id]: appr === L ? '' : L });
+      it.appendChild(b);
+    });
+    if (a && LV_STATUS[a.status] && (!appr || (a.status === 'needs_review' && appr === a.level)))
+      it.appendChild(el('span', 'az-lv-flag ' + a.status + (appr ? ' muted' : ''), LV_STATUS[a.status]));
+    if (!appr && old) it.appendChild(el('span', 'az-lv-flag needs_review', 'đề đã sửa — duyệt lại'));
+    box.appendChild(it);
+  });
+  const src = SRC_TO_LV[info.nhan_goc];
+  const cur = lv.approved.chung || (ai.chung || {}).level;
+  if (src && cur && cur !== src && lv.ids.length === 1)
+    box.appendChild(el('span', 'az-lv-flag needs_review', `≠ nhãn gốc ${escHtml(info.nhan_goc)}`));
+  const accept = {};
+  lv.ids.forEach(id => { if (!lv.approved[id] && ai[id] && ai[id].level) accept[id] = ai[id].level; });
+  if (Object.keys(accept).length) {
+    const b = el('button', 'az-lv-ok', ic('duyet') + ' Theo AI');
+    b.title = 'Duyệt các ý chưa duyệt theo đề xuất của AI (đọc căn cứ ⓘ trước)';
+    b.onclick = () => tlSetLevels(q, accept);
+    box.appendChild(b);
+  }
+  if (lv.ai) {
+    const b = el('button', 'az-lv-info' + (tlOpen.has(q.id) ? ' on' : ''), ic('thong-tin'));
+    b.title = 'Xem căn cứ AI đưa ra'; b.setAttribute('aria-label', b.title);
+    b.onclick = () => { tlOpen.has(q.id) ? tlOpen.delete(q.id) : tlOpen.add(q.id); tlPaintMeta(q, true); };
+    box.appendChild(b);
+    if (!lv.ai_fresh) box.appendChild(el('span', 'az-muted', 'đề đã sửa sau lần AI phân tích'));
+  }
+  if (info.nhan_goc) box.appendChild(el('span', 'az-lv-src', 'nhãn gốc: ' + escHtml(info.nhan_goc)));
+  return box;
+}
+
+// Thầy duyệt / bỏ duyệt: lấy băm của ĐÚNG bản đề hiện tại (đề có thể vừa sửa xong) rồi mới ghi
+async function tlSetLevels(q, changes) {
+  await tlRefresh();
+  const info = tlById[q.id];
+  if (!info || !info.lv) { showToast('Chưa soát được câu này — thử lại sau giây lát', 'warning'); return; }
+  tlUndo = null;
+  if (!q.levels || typeof q.levels !== 'object' || Array.isArray(q.levels)) q.levels = {};
+  Object.entries(changes).forEach(([id, L]) => {
+    if (L) {
+      q.levels[id] = { level: L, hash: info.lv.hash };
+      info.lv.approved[id] = L;
+      delete info.lv.stale[id];
+    } else {
+      delete q.levels[id];
+      delete info.lv.approved[id];
+    }
+  });
+  markUnsaved();
+  tlPaintMeta(q, true);
+  tlPaintBar();
+}
+
+function tlPendingAI() {
+  const out = [];
+  tlAllQuestions().forEach(q => {
+    const info = tlById[q.id];
+    if (!info || !info.lv) return;
+    const ai = tlAiItems(info);
+    info.lv.ids.forEach(id => {
+      if (!info.lv.approved[id] && ai[id] && ai[id].level)
+        out.push({ q, info, id, level: ai[id].level, status: ai[id].status });
+    });
+  });
+  return out;
+}
+
+const tlItemLabel = (info, id) => info.nhan + (id !== 'chung' ? ' ' + id + ')' : '');
+
+async function tlApproveAll() {
+  if (!state.currentDoc) return;
+  await tlRefresh();
+  const todo = tlPendingAI();
+  if (!todo.length) {
+    showToast('Không có đề xuất AI nào đang chờ duyệt — bấm "AI nhận diện" ở tab Cả tài liệu trước, hoặc chọn mức ở tab Câu đang chọn', 'warning', 6000);
+    return;
+  }
+  const snap = {};
+  todo.forEach(t => {
+    if (!(t.q.id in snap)) snap[t.q.id] = JSON.parse(JSON.stringify(t.q.levels || {}));
+    if (!t.q.levels || typeof t.q.levels !== 'object' || Array.isArray(t.q.levels)) t.q.levels = {};
+    t.q.levels[t.id] = { level: t.level, hash: t.info.lv.hash };      // chỉ ý CHƯA duyệt
+    t.info.lv.approved[t.id] = t.level;
+    delete t.info.lv.stale[t.id];
+  });
+  tlUndo = snap;
+  markUnsaved();
+  const miss = [];
+  tlAllQuestions().forEach(q => {
+    const info = tlById[q.id];
+    if (info && info.lv) info.lv.ids.forEach(id => { if (!info.lv.approved[id]) miss.push(tlItemLabel(info, id)); });
+  });
+  const look = todo.filter(t => t.status === 'needs_review').map(t => tlItemLabel(t.info, t.id));
+  const cut = a => a.slice(0, 8).join(', ') + (a.length > 8 ? `… (+${a.length - 8})` : '');
+  let msg = `Đã duyệt ${todo.length} ý theo AI (mức Thầy đã chọn tay giữ nguyên).`;
+  if (look.length) msg += `\nAI còn phân vân ${look.length} ý — nên liếc lại: ${cut(look)}.`;
+  if (miss.length) msg += `\n${miss.length} ý chưa có mức, cần chọn tay: ${cut(miss)}.`;
+  if (look.length || miss.length) msg += '\nLỡ tay thì bấm ↶ Hoàn tác.';
+  showToast(msg, look.length || miss.length ? 'warning' : 'success', 12000);
+  tlPaintAll();
+}
+
+function tlUndoApprove() {
+  if (!tlUndo) return;
+  Object.entries(tlUndo).forEach(([qid, lv]) => {
+    const q = azotaFindQ(qid);
+    if (q) q.levels = lv;
+  });
+  tlUndo = null;
+  markUnsaved();
+  showToast('Đã hoàn tác lần duyệt theo AI', 'info');
+  tlRefresh();
+}
+
+async function tlClassify(force) {
+  if (!state.currentDoc) { showToast('Chưa có tài liệu', 'warning'); return; }
+  await lvRequestAI(force, 'Đây chỉ là đề xuất — Thầy chọn câu, bấm nút thông tin ở ngăn phải để đọc căn cứ, rồi bấm "Theo AI" hoặc chọn mức để duyệt.');
+  await tlRefresh();
+}
+
+// ── Thanh đặt đồng loạt ──
+function tlSetDefault(kind, value) {
+  if (!state.currentDoc || !TL_KINDS.includes(kind)) return;
+  const n = Math.max(0, Math.min(TL_MAX_LINES, parseInt(value, 10) || 0));
+  state.currentDoc.answer_lines_default = { ...tlDefaults(), [kind]: n };
+  if (tlInfo) tlInfo.so_dong_mac_dinh = { ...(tlInfo.so_dong_mac_dinh || {}), [kind]: n };
+  markUnsaved();
+  tlPaintAll();
+}
+
+function tlApplyAll() {
+  const own = tlAllQuestions().filter(tlOwn);
+  if (!own.length) { showToast('Mọi câu đang theo số dòng mặc định rồi', 'info'); return; }
+  if (!confirm(`Bỏ số dòng đặt riêng của ${own.length} câu?\nMọi câu sẽ theo số mặc định của loại câu (thanh "Dòng kẻ").`)) return;
+  own.forEach(q => { q.answer_lines = null; });
+  markUnsaved();
+  tlPaintAll();
+  showToast(`Đã áp số dòng mặc định cho mọi câu (bỏ ${own.length} số đặt riêng)`, 'success');
+}
+
+async function tlEstimate() {
+  if (!state.currentDoc) return;
+  await tlRefresh();
+  const d = tlDefaults();
+  let n = 0, skip = 0, none = 0;
+  tlAllQuestions().forEach(q => {
+    const info = tlById[q.id];
+    if (!info) return;
+    if (!info.co_loi_giai) { none++; return; }
+    if (!(d[tlKindKey(info)] > 0)) { skip++; return; }       // loại câu Thầy đặt 0 dòng → giữ 0
+    q.answer_lines = info.uoc;
+    n++;
+  });
+  if (!n) {
+    showToast(none ? 'Chưa câu nào có lời giải để ước số dòng — bấm "Giải toàn đề" trước' : 'Không có câu nào để ước', 'warning', 5000);
+    return;
+  }
+  markUnsaved();
+  tlPaintAll();
+  let msg = `Đã ước số dòng cho ${n} câu theo độ dài lời giải.`;
+  if (skip) msg += `\nBỏ qua ${skip} câu thuộc loại đang đặt 0 dòng.`;
+  if (none) msg += `\n${none} câu chưa có lời giải giữ nguyên.`;
+  showToast(msg, 'success', 7000);
+}
+
+function tlClearLines() {
+  if (!state.currentDoc) return;
+  if (!confirm('Xoá hết dòng kẻ làm bài?\nMọi loại câu về 0 dòng và bỏ số đặt riêng của từng câu.')) return;
+  const z = {};
+  TL_KINDS.forEach(k => { z[k] = 0; });
+  state.currentDoc.answer_lines_default = z;
+  if (tlInfo) tlInfo.so_dong_mac_dinh = { ...z };
+  tlAllQuestions().forEach(q => { q.answer_lines = null; });
+  markUnsaved();
+  tlPaintAll();
+}
+
+function tlClearSolutions() {
+  if (!state.currentDoc) return;
+  const has = tlAllQuestions().filter(q => (q.ai_solution || '').trim());
+  if (!has.length) { showToast('Chưa câu nào có lời giải', 'info'); return; }
+  if (!confirm(`Xoá lời giải của ${has.length} câu?\nKhông hoàn tác được (trừ khi mở lại bản đã lưu).`)) return;
+  has.forEach(q => { q.ai_solution = ''; });
+  markUnsaved();
+  renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
+  showToast(`Đã xoá lời giải của ${has.length} câu`, 'success');
+}
+
+function tlLevelStats() {
+  const s = { dem: { B: 0, H: 0, VD: 0, VDC: 0 }, so_y: 0, da_duyet: 0, cu: 0, cho: 0 };
+  tlAllQuestions().forEach(q => {
+    const info = tlById[q.id];
+    if (!info || !info.lv) return;
+    const ai = tlAiItems(info);
+    info.lv.ids.forEach(id => {
+      s.so_y++;
+      const L = info.lv.approved[id];
+      if (L && s.dem[L] !== undefined) { s.dem[L]++; s.da_duyet++; }
+      else {
+        if (info.lv.stale[id]) s.cu++;
+        if (ai[id] && ai[id].level) s.cho++;
+      }
+    });
+  });
+  return s;
+}
+
+// Thu gọn / mở hàng thứ hai của thanh tài liệu (nhớ lựa chọn trên máy này)
+function tlToggleBar(open) {
+  const bar = $('tl-bar');
+  const closed = open === undefined ? !bar.classList.contains('closed') : !open;
+  bar.classList.toggle('closed', closed);
+  $('tl-toggle').innerHTML = ic('sach') + ' Tài liệu bài tập ' + (closed ? ic('xuong').replace('<svg ', '<svg style="transform:rotate(-90deg)" ') : ic('xuong'));
+  try { localStorage.setItem('tl_bar_closed', closed ? '1' : '0'); } catch (_) {}
+}
+document.addEventListener('DOMContentLoaded', () => {
+  let closed = false;
+  try { closed = localStorage.getItem('tl_bar_closed') === '1'; } catch (_) {}
+  tlToggleBar(!closed);
+});
+
+function tlPaintBar() {
+  const bar = $('tl-bar');
+  if (!bar) return;
+  bar.classList.toggle('no-doc', !state.currentDoc);
+  const d = tlDefaults();
+  const act = document.activeElement;
+  TL_KINDS.forEach(k => ['tl-d-', 'tl-m-'].forEach(pre => {
+    const inp = $(pre + k);
+    if (inp && inp !== act) inp.value = d[k] ?? '';
+  }));
+  let lines = 0, own = 0, nq = 0;
+  tlAllQuestions().forEach(q => {
+    const info = tlById[q.id];
+    if (!info) return;
+    nq++;
+    lines += tlLinesOf(q, info);
+    if (tlOwn(q)) own++;
+  });
+  $('tl-sum-lines').innerHTML = tlInfo ? `${ic('but')} <b>${lines}</b> dòng kẻ` + (own ? ` (${own} câu đặt riêng)` : '') : '';
+  const s = tlLevelStats();
+  let h = '';
+  if (tlInfo) {
+    if (!s.so_y) h = 'chưa có câu nào để xét mức độ';
+    else {
+      h = `đã duyệt <b>${s.da_duyet}/${s.so_y}</b> ý` +
+        (s.da_duyet ? ': ' + LV_CODES.filter(k => s.dem[k]).map(k => `${TL_LV_PRINT[k]} ${s.dem[k]}`).join(' · ') : '');
+      if (s.cho) h += ` · AI chờ duyệt ${s.cho}`;
+      if (s.cu) h += ` · <span class="bad">${s.cu} ý duyệt cho bản đề cũ</span>`;
+    }
+  }
+  $('tl-sum-lv').innerHTML = h ? ic('muc-do') + ' ' + h : '';
+  ['tl-sum-lines', 'tl-sum-lv'].forEach(id => { $(id).title = $(id).textContent.trim(); });   // hàng hẹp bị cắt → rê chuột đọc đủ
+  ['tl-lv-all', 'tl-m-lv-all'].forEach(id => {
+    const b = $(id);
+    if (!b) return;
+    b.disabled = !s.cho;
+    b.innerHTML = ic('duyet') + (id === 'tl-lv-all' ? ' Duyệt theo AI' : ' Duyệt tất cả theo AI') + (s.cho ? ` (${s.cho} ý)` : '');
+  });
+  $('tl-lv-undo').style.display = tlUndo ? '' : 'none';
+  if ($('tl-m-lv')) $('tl-m-lv').innerHTML = h ? 'Mức độ: ' + h : '';
+  tlPaintSummary(lines, own, nq);
+}
+
+function tlPaintSummary(lines, own, nq) {
+  const box = $('tl-summary');
+  if (!box || !tlInfo) return;
+  const t = tlInfo;
+  let h = `<b>${t.so_cau} câu</b>` + (t.so_vi_du ? ` + ${t.so_vi_du} ví dụ` : '') +
+    ` · <b>${lines}</b> dòng kẻ ở Bản HS` + (own ? ` (${own} câu đặt riêng)` : '') +
+    ` · lời giải ${t.co_loi_giai}/${t.so_cau} câu · đáp án ${t.co_dap_an}/${t.can_dap_an} câu`;
+  if (t.co_loi_giai < t.so_cau)
+    h += ` <span class="az-bad">— ${t.so_cau - t.co_loi_giai} câu chưa có lời giải (Bản GV sẽ trống ở các câu đó)</span>`;
+  (t.ghi_chu || []).slice(0, 6).forEach(g => { h += `<div class="az-note">${ic('canh-bao')} ${escHtml(g)}</div>`; });
+  if ((t.ghi_chu || []).length > 6) h += `<div class="az-muted">… và ${t.ghi_chu.length - 6} ghi chú khác</div>`;
+  box.innerHTML = h;
+}
+
+// ── Hộp thoại Xuất tài liệu ──
+async function openTL() {
+  if (!state.currentDoc) { showToast('Chưa có tài liệu để xuất', 'warning'); return; }
+  showLoading('Đang soát tài liệu...');
+  const ok = await tlRefresh();
+  hideLoading();
+  if (!ok || !tlInfo) { showToast('Không soát được tài liệu — xem lại kết nối tới ứng dụng', 'error'); return; }
+  const o = tlInfo.tuy_chon || {};
+  $('tl-title').value = tlInfo.tieu_de_mac_dinh || '';
+  const k = tlInfo.khoi_mac_dinh;
+  $('tl-khoi').options[0].textContent = k ? `Theo tài liệu (Vật lí ${k})` : 'Theo tài liệu (chưa ghi lớp → chỉ "VẬT LÍ")';
+  $('tl-khoi').value = '';
+  $('tl-danh-so').value = o.danh_so || 'giu';
+  $('tl-muc-do').value = o.muc_do || 'duyet';
+  $('tl-logo').checked = o.logo_chim !== false;
+  $('tl-bang').checked = o.bang_dap_an !== false;
+  ['goc', 'hs', 'gv'].forEach(b => { $('tl-ban-' + b).checked = !o.ban || !o.ban.length || o.ban.includes(b); });
+  $('tl-result').style.display = 'none';
+  $('tl-result').innerHTML = '';
+  tlPaintBar();
+  $('tl-modal').classList.add('show');
+}
+
+function tlDownloadBtn(label, name) {
+  const row = el('div', 'tl-file');
+  const b = el('button', 'p2w-dl', ic('nhap') + ' ' + escHtml(label));
+  b.onclick = () => {
+    const a = document.createElement('a');
+    a.href = '/api/tailieu/tai/' + encodeURIComponent(name);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  row.appendChild(b);
+  row.appendChild(el('span', 'az-muted', escHtml(name)));
+  return row;
+}
+
+async function doExportTL() {
+  if (!state.currentDoc) return;
+  const ban = ['goc', 'hs', 'gv'].filter(b => $('tl-ban-' + b).checked);
+  if (!ban.length) { showToast('Chọn ít nhất một bản để xuất', 'warning'); return; }
+  const box = $('tl-result');
+  showLoading('Đang dựng tài liệu (bản gốc → Bản HS → Bản GV) và soát...');
+  try {
+    const r = await fetch('/api/export/tailieu', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        document: state.currentDoc, tieu_de: $('tl-title').value.trim(), khoi: $('tl-khoi').value,
+        danh_so: $('tl-danh-so').value, muc_do: $('tl-muc-do').value,
+        bang_dap_an: $('tl-bang').checked, logo_chim: $('tl-logo').checked, ban,
+      }),
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || d.error) { showToast((d && d.error) || `Lỗi xuất tài liệu (${r.status})`, 'error', 8000); return; }
+    const warn = (d.soat || []).length || (d.ghi_chu || []).length || d.hinh_co < d.hinh_can;
+    box.className = warn ? 'warn' : '';
+    box.style.display = 'block';
+    box.innerHTML = '';
+    const md = Object.entries(d.muc_do || {}).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ');
+    box.appendChild(el('div', 'tl-kq-ok',
+      ic('duyet') + ` Đã xuất ${d.files.length} file — ${d.so_cau} câu` + (d.so_vi_du ? ` + ${d.so_vi_du} ví dụ` : '') +
+      ` · ${d.dong_cham} dòng kẻ · ${d.co_loi_giai} lời giải` + (md ? ` · mức độ: ${md}` : '')));
+    d.files.forEach(f => box.appendChild(tlDownloadBtn(f.ten_ban, f.name)));
+    if ((d.saved_to || []).length)
+      box.appendChild(el('div', 'az-muted', 'Đã lưu sẵn vào: ' + escHtml(d.saved_to.join(' · '))));
+    if ($('tl-muc-do').value !== 'khong' && d.chua_co_muc)
+      box.appendChild(el('div', 'tl-kq-warn', ic('canh-bao') + ` ${d.chua_co_muc} ý chưa có mức độ được in (chưa duyệt, hoặc đề đã sửa sau khi duyệt).`));
+    if (d.hinh_co < d.hinh_can)
+      box.appendChild(el('div', 'tl-kq-warn', ic('canh-bao') + ` ${d.hinh_can - d.hinh_co} hình không đọc được — xem lại trong Word.`));
+    (d.ghi_chu || []).slice(0, 6).forEach(g => box.appendChild(el('div', 'tl-kq-warn', ic('canh-bao') + ' ' + escHtml(g))));
+    if ((d.soat || []).length) {
+      box.appendChild(el('div', 'tl-kq-bad', ic('tim') + ` Bộ soát thấy ${d.soat.length} chỗ cần xem:`));
+      d.soat.slice(0, 8).forEach(x => box.appendChild(el('div', 'az-note', escHtml(x))));
+    } else {
+      box.appendChild(el('div', 'az-good', ic('tim') + ' Bộ soát bộ ba (số dòng kẻ, lời giải, mức độ, lề, logo): sạch.'));
+    }
+    if (ban.includes('goc'))
+      box.appendChild(el('div', 'az-muted', 'Bước tiếp: mở Bản gốc bằng Word → chạy VPT → lưu → bấm "' + ic('keo') + ' Tách bản HS / GV…".'));
+    box.scrollIntoView({ block: 'nearest' });
+    showToast(`Đã xuất ${d.files.length} file tài liệu` + ((d.saved_to || []).length ? ' — đã lưu vào ' + d.saved_to.join(', ') : ''),
+              warn ? 'warning' : 'success', 6000);
+  } catch (e) {
+    showToast('Lỗi: ' + e.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+// ── Tách Bản HS / Bản GV từ bản gốc đã chạy VPT ──
+let tachFile = null;
+const TACH_KL = {
+  kieu: ['tl-kq-ok', ic('duyet')], dau_trang: ['tl-kq-warn', ic('canh-bao')], thieu: ['tl-kq-warn', ic('canh-bao')], mat: ['tl-kq-bad', ic('canh-bao')],
+};
+
+function openTach() {
+  tachFile = null;
+  $('tach-name').style.display = 'none';
+  $('tach-status').style.display = 'none';
+  $('tach-status').innerHTML = '';
+  $('tach-start-btn').disabled = true;
+  $('tach-start-btn').innerHTML = ic('keo') + ' Tách bản';
+  $('tach-file').value = '';
+  $('tach-modal').classList.add('show');
+}
+
+function tachDrop(ev) {
+  ev.preventDefault();
+  ev.currentTarget.classList.remove('drag');
+  tachPick(ev.dataTransfer?.files || []);
+}
+
+function tachPick(fileList) {
+  const f = [...fileList].find(x => x.name.toLowerCase().endsWith('.docx'));
+  if (!f) { showToast('Chỉ nhận file Word .docx (bản gốc tài liệu)', 'error'); return; }
+  tachFile = f;
+  $('tach-name').textContent = f.name + '  (' + (f.size / 1024 / 1024).toFixed(1) + ' MB)'; $('tach-name').insertAdjacentHTML('afterbegin', ic('tep') + ' ');
+  $('tach-name').style.display = 'block';
+  $('tach-status').style.display = 'none';
+  $('tach-start-btn').disabled = false;
+  $('tach-start-btn').innerHTML = ic('keo') + ' Tách bản';
+}
+
+function tachKiemHtml(k) {
+  if (!k) return '';
+  const [cls, icon] = TACH_KL[k.cach] || TACH_KL.thieu;
+  let h = `<div class="${cls}">${icon} ${escHtml(k.ket_luan || '')}</div>`;
+  const mong = k.mong && (k.mong.hs !== undefined) ? ` (lúc dựng: HS ${k.mong.hs}, GV ${k.mong.gv})` : '';
+  h += `<div class="az-muted">Số đoạn ${k.so_doan} · đoạn chỉ-HS ${k.chi_hs} · đoạn chỉ-GV ${k.chi_gv}${mong} · ` +
+       `nhận bằng kiểu đoạn ${k.theo_kieu} · chỉ nhờ dấu trang ${k.theo_dau_trang}</div>`;
+  h += `<div class="az-muted">Công thức MathType ${k.cong_thuc_ole} · công thức Word ${k.cong_thuc_word} · dấu $ còn lại ${k.dau_do_la_con}</div>`;
+  if (!k.cong_thuc_ole && !k.cong_thuc_word && k.dau_do_la_con)
+    h += '<div class="tl-kq-warn">File này CHƯA chạy VPT / AIOMT (công thức còn dạng $…$) — vẫn tách được, nhưng hai bản ra cũng chưa có công thức.</div>';
+  return h;
+}
+
+async function tachStart() {
+  if (!tachFile) return;
+  const fd = new FormData();
+  fd.append('file', tachFile);
+  const btn = $('tach-start-btn'), st = $('tach-status');
+  btn.disabled = true;
+  btn.innerHTML = ic('dong-ho') + ' Đang tách...';
+  st.style.display = 'block';
+  st.innerHTML = '<span style="color:var(--navy);">' + ic('dong-ho') + ' Đang soi kiểu đoạn / dấu trang và tách hai bản…</span>';
+  try {
+    const r = await fetch('/api/tailieu/tach-ban', { method: 'POST', body: fd });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || d.error) {
+      st.innerHTML = `<div class="tl-kq-bad">${ic('canh-bao')} ${escHtml((d && d.error) || (r.status === 413 ? 'File quá lớn.' : 'Lỗi máy chủ (' + r.status + ')'))}</div>` +
+        tachKiemHtml(d && d.kiem && d.kiem.cach !== 'mat' ? d.kiem : null);
+      btn.innerHTML = ic('keo') + ' Tách bản';
+      btn.disabled = false;
+      return;
+    }
+    st.innerHTML = tachKiemHtml(d.kiem);
+    d.files.forEach(f => {
+      st.appendChild(tlDownloadBtn(f.ten_ban, f.name));
+      st.lastChild.appendChild(el('span', 'az-muted', `· bỏ ${f.da_xoa} đoạn`));
+    });
+    const to = d.to_dap_an || {};
+    if (to.phuong_an || to.y)
+      st.appendChild(el('div', 'az-muted', `Bản GV đã tô đáp án: ${to.phuong_an || 0} phương án, ${to.y || 0} ý Đúng–Sai.`));
+    if ((d.saved_to || []).length)
+      st.appendChild(el('div', 'az-muted', 'Đã lưu sẵn vào: ' + escHtml(d.saved_to.join(' · '))));
+    if ((d.soat || []).length) {
+      st.appendChild(el('div', 'tl-kq-bad', ic('tim') + ` Bộ soát thấy ${d.soat.length} chỗ cần xem:`));
+      d.soat.slice(0, 8).forEach(x => st.appendChild(el('div', 'az-note', escHtml(x))));
+    } else {
+      st.appendChild(el('div', 'az-good', ic('tim') + ' Bộ soát: Bản HS không còn lời giải / đáp án, Bản GV không còn dòng kẻ, số câu ba bản khớp nhau.'));
+    }
+    showToast('Đã tách Bản HS + Bản GV' + ((d.saved_to || []).length ? ' — đã lưu vào ' + d.saved_to.join(', ') : ''),
+              (d.soat || []).length || d.kiem.cach !== 'kieu' ? 'warning' : 'success', 6000);
+    btn.innerHTML = ic('keo') + ' Tách file khác';
+    btn.disabled = false;
+  } catch (e) {
+    st.innerHTML = '<div class="tl-kq-bad">' + ic('canh-bao') + ' Lỗi kết nối: ' + escHtml(e.message) + '</div>';
+    btn.innerHTML = ic('keo') + ' Tách bản';
+    btn.disabled = false;
   }
 }
 
@@ -1969,14 +3107,14 @@ function buildPreviewHTML(doc, showSol) {
     if (sec.label) html += `<h3 style="color:var(--navy);font-size:13pt;margin:14px 0 8px;">${escHtml(sec.label)}</h3>`;
     if (sec.intro) html += `<p style="margin-bottom:8px;">${escHtml(sec.intro)}</p>`;
     (sec.questions || []).forEach(q => {
-      html += `<p style="margin-bottom:6px;"><strong>Câu ${q.number}.</strong> ${escHtml(q.text)}</p>`;
+      html += `<p style="margin-bottom:6px;"><strong>${q.kind === 'vi_du' ? 'Ví dụ' : 'Câu'} ${q.number}.</strong> ${escHtml(q.text)}</p>`;
       if (q.options?.length) {
         html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;margin-left:20px;margin-bottom:6px;">';
         q.options.forEach(o => html += `<span>${escHtml(o)}</span>`);
         html += '</div>';
       }
       if (showSol && q.show_solution && q.ai_solution) {
-        html += `<div style="background:#EBF4FF;border-left:3px solid #93C5FD;padding:6px 10px;margin:4px 0 10px 20px;font-size:12pt;color:#1e3a6e;"><em>Lời giải:</em> ${escHtml(q.ai_solution)}</div>`;
+        html += `<div style="background:var(--sol-bg);border-left:3px solid var(--sol-border);padding:6px 10px;margin:4px 0 10px 20px;font-size:12pt;color:var(--text);"><em>Lời giải:</em> ${escHtml(q.ai_solution)}</div>`;
       }
     });
   });
@@ -2007,17 +3145,17 @@ async function checkPandocStatus() {
   const msg = $('pandoc-msg');
   const btn = $('pandoc-install-btn');
   if (!dot) return;
-  dot.style.background = '#facc15';
+  dot.style.background = 'var(--amber-line)';
   msg.textContent = 'Đang kiểm tra...';
   try {
     const r = await fetch('/api/check-pandoc');
     const d = await r.json();
     if (d.available) {
-      dot.style.background = '#22c55e';
+      dot.style.background = 'var(--green-line)';
       msg.textContent = d.version + ' — Sẵn sàng import Word giữ nguyên công thức';
       btn.style.display = 'none';
     } else {
-      dot.style.background = '#ef4444';
+      dot.style.background = 'var(--red)';
       msg.textContent = 'Chưa cài Pandoc — Import Word sẽ dùng Gemini Vision (công thức có thể bị lỗi)';
       btn.style.display = 'inline-block';
     }
@@ -2082,28 +3220,28 @@ async function testAPIKey(type) {
 async function checkNinerRouter() {
   const badge = $('niner-status-badge');
   badge.textContent = 'Đang kiểm tra...';
-  badge.style.background = '#fef3c7';
-  badge.style.color = '#92400e';
+  badge.style.background = 'var(--amber-bg)';
+  badge.style.color = 'var(--amber-fg)';
   try {
     const r = await fetch('/api/check-9router');
     const d = await r.json();
     if (d.running) {
       badge.textContent = 'Đang chạy';
-      badge.style.background = '#d1fae5';
-      badge.style.color = '#065f46';
+      badge.style.background = 'var(--green-bg)';
+      badge.style.color = 'var(--green)';
       const list = (d.models || []).slice(0, 5).join(', ');
       if (list) showToast('9Router OK — Models: ' + list, 'success', 4000);
       else showToast('9Router đang chạy', 'success');
     } else {
       badge.textContent = 'Chưa chạy';
-      badge.style.background = '#fee2e2';
-      badge.style.color = '#991b1b';
+      badge.style.background = 'var(--red-bg)';
+      badge.style.color = 'var(--red)';
       showToast('9Router chưa khởi động. Vào thư mục 9router-master → npm run dev', 'warning', 6000);
     }
   } catch {
     badge.textContent = 'Lỗi';
-    badge.style.background = '#fee2e2';
-    badge.style.color = '#991b1b';
+    badge.style.background = 'var(--red-bg)';
+    badge.style.color = 'var(--red)';
   }
 }
 
@@ -2127,7 +3265,33 @@ async function onLogoSelected(input) {
 function toggleSidebar() {
   state.isSidebarOpen = !state.isSidebarOpen;
   $('sidebar').classList.toggle('hidden', !state.isSidebarOpen);
+  const rb = $('rail-thu-vien');
+  if (rb) { rb.classList.toggle('on', state.isSidebarOpen); rb.setAttribute('aria-pressed', state.isSidebarOpen ? 'true' : 'false'); }
   if (state.isSidebarOpen) loadDocumentList();
+}
+
+// ── Cột trái: bảng Công cụ ────────────────────────────────────────
+function toggleRailMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = $('rail-menu'), btn = $('rail-cong-cu');
+  if (!menu || !btn) return;
+  const open = !menu.classList.contains('show');
+  if (open) {
+    const r = btn.getBoundingClientRect();
+    menu.style.top = Math.max(8, r.top) + 'px';
+    menu.style.left = (r.right + 6) + 'px';
+  }
+  menu.classList.toggle('show', open);
+  btn.classList.toggle('on', open);
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) menu.querySelector('button')?.focus();
+}
+
+function closeRailMenu() {
+  const menu = $('rail-menu'), btn = $('rail-cong-cu');
+  if (!menu || !menu.classList.contains('show')) return;
+  menu.classList.remove('show');
+  if (btn) { btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
 }
 
 function setSidebarFilter(grade, btn) {
@@ -2196,9 +3360,9 @@ function formatDate(iso) {
 function buildEmptyState() {
   const div = el('div', 'empty-state');
   div.innerHTML = `
-    <div class="empty-icon">📄</div>
+    <div class="empty-icon">${ic('tep', 'ic-lg')}</div>
     <h3>Chưa có tài liệu</h3>
-    <p>Bấm <strong>Nhập file</strong> ở trên để import file PDF hoặc Word,<br>hoặc mở tài liệu đã lưu từ Thư viện.</p>`;
+    <p>Bấm <strong>Nhập đề</strong> ở cột trái để nhập file Word, PDF hoặc ảnh,<br>hoặc mở tài liệu đã lưu từ Thư viện.</p>`;
   return div;
 }
 
@@ -2208,7 +3372,115 @@ function toggleAIPanel() {
 }
 
 function toggleLeftPanel() {
-  $('panel-left').classList.toggle('collapsed');
+  const an = $('panel-left').classList.toggle('collapsed');
+  try { localStorage.setItem('file_goc_mo', an ? '0' : '1'); } catch { /* bỏ qua */ }   // nhớ lựa chọn của Thầy
+  const b = $('btn-doi-chieu');   // nút "File gốc" ở đầu ngăn soạn: mở lại được khi ngăn trái đã thu về 0
+  if (b) { b.classList.toggle('on', !an); b.setAttribute('aria-pressed', an ? 'false' : 'true'); }
+}
+
+// ── Ngăn phải theo ngữ cảnh (đợt 3): tab "Câu đang chọn" + "Cả tài liệu" ──────────
+// Thẻ câu chỉ còn dòng trạng thái; các ô chỉnh (số dòng kẻ, mức độ, thêm / đổi / xoá câu) nằm ở đây.
+// Dùng lại đúng các hàm vẽ cũ (tlFillMeta, buildEditBar) — không viết lại logic.
+let ctxTimer = null;
+
+function ctxTab(t) {
+  ['cau', 'doc'].forEach(k => {
+    const on = k === t, body = $('ctx-' + k), tab = $('ctx-tab-' + k);
+    if (!body || !tab) return;
+    body.hidden = !on;
+    tab.classList.toggle('on', on);
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+}
+
+function ctxFind(qid) {
+  const secs = (state.currentDoc && state.currentDoc.sections) || [];
+  for (let s = 0; s < secs.length; s++) {
+    const qs = secs[s].questions || [];
+    for (let i = 0; i < qs.length; i++) if (qs[i].id === qid) return { q: qs[i], sec: secs[s], secIdx: s, qIdx: i };
+  }
+  return null;
+}
+
+function ctxSelect(qid) {
+  if (state.selQid === qid) return;
+  state.selQid = qid;
+  ctxRender();
+  ctxTab('cau');
+}
+
+// Bấm hộ một nút trên thẻ của câu đang chọn (giải lại, thêm hình, ẩn / hiện lời giải)
+function ctxClick(sel) {
+  const card = state.selQid && $('card-' + state.selQid);
+  const b = card && card.querySelector(sel);
+  if (b) b.click();
+}
+
+function ctxStatusHtml(q) {
+  const coGiai = !!(q.ai_solution || '').trim();
+  const nHinh = (q.images || []).length + (q.option_images || []).reduce((a, x) => a + ((x || []).length), 0);
+  const dapAn = String(q.correct_answer || '').trim();
+  const row = (k, v, cls) => `<div class="ctx-row"><span>${k}</span><b class="${cls}">${v}</b></div>`;
+  return row('Đáp án Thầy chọn', dapAn ? escHtml(dapAn) : 'chưa chọn', dapAn ? 'ok' : 'muted')
+       + row('Lời giải', coGiai ? (q.show_solution === false ? 'có · đang ẩn' : 'có') : 'chưa có', coGiai ? 'ok' : 'muted')
+       + row('Hình', nHinh ? nHinh + ' hình' : 'không có', nHinh ? '' : 'muted');
+}
+
+function ctxStatus() {
+  const f = state.selQid ? ctxFind(state.selQid) : null, box = $('ctx-status');
+  if (f && box) box.innerHTML = ctxStatusHtml(f.q);
+}
+function ctxStatusSoon() { clearTimeout(ctxTimer); ctxTimer = setTimeout(ctxStatus, 400); }
+
+function ctxRender() {
+  const body = $('ctx-cau-body'), empty = $('ctx-cau-empty');
+  if (!body || !empty) return;
+  document.querySelectorAll('.question-card.sel').forEach(c => c.classList.remove('sel'));
+  const f = state.selQid ? ctxFind(state.selQid) : null;
+  body.innerHTML = '';
+  if (!f) { state.selQid = null; empty.hidden = false; return; }
+  empty.hidden = true;
+  const q = f.q, vd = q.kind === 'vi_du';
+  const card = $('card-' + q.id);
+  if (card) card.classList.add('sel');
+
+  body.appendChild(el('div', 'ctx-h',
+    `<span class="q-number${vd ? ' is-example' : ''}">${vd ? 'VD ' : ''}${escHtml(String(q.number))}</span>` +
+    `<div><b>${vd ? 'Ví dụ' : 'Câu'} ${escHtml(String(q.number))}</b><small>${escHtml(f.sec.label || '')}</small></div>`));
+
+  body.appendChild(el('div', 'ctx-sec', 'Trạng thái'));
+  const st = el('div', 'ctx-status', ctxStatusHtml(q));
+  st.id = 'ctx-status';
+  body.appendChild(st);
+
+  const quick = el('div', 'ctx-quick');
+  const qb = (html, title, sel, cls) => {
+    const b = el('button', 'tl-btn' + (cls ? ' ' + cls : ''), html);
+    b.title = title;
+    b.onclick = () => ctxClick(sel);
+    quick.appendChild(b);
+  };
+  qb(ic('giai-lai') + ' Giải lại', 'Giải lại câu này bằng AI', '.q-solve-btn', 'nhom-ai');
+  qb(ic('hinh') + ' Thêm hình', 'Thêm ảnh / đồ thị vào câu (AI sẽ đọc ảnh khi giải)', '.q-img-btn');
+  qb(ic('mat') + ' Ẩn / hiện lời giải', 'Ẩn hoặc hiện lời giải của câu này', '.q-toggle-btn');
+  body.appendChild(quick);
+
+  body.appendChild(el('div', 'ctx-sec', 'Dòng kẻ và mức độ'));
+  const meta = el('div', 'q-meta');
+  meta.id = 'ctx-meta';
+  tlFillMeta(meta, q, true);
+  body.appendChild(meta);
+
+  body.appendChild(el('div', 'ctx-sec', 'Thêm, đổi, xoá'));
+  body.appendChild(buildEditBar(q, f.secIdx, f.qIdx));
+}
+
+// Thanh định dạng: mờ khi con trỏ không nằm trong một ô chữ của vùng soạn
+function ctxFormatState() {
+  const tb = $('editor-toolbar'), a = document.activeElement;
+  if (!tb) return;
+  const on = !!(a && ((a.isContentEditable && a.closest('#editor-content')) || a.closest('#editor-toolbar') || a.closest('#math-panel')));
+  tb.classList.toggle('idle', !on);
 }
 
 function closeModal(id) {
@@ -2244,13 +3516,13 @@ async function openP2W() {
     ]);
     const d = await r.json();
     const sd = await sr.json();
-    const hasGeminiKey = sd.gemini_api_key && sd.gemini_api_key !== '' && sd.gemini_api_key !== '***';
+    const hasGeminiKey = !!(sd.gemini_api_key || sd.niner_router_key);   // '***' = khóa đã lưu (máy chủ che); 9Router cũng đủ
 
     // Che do lai dung Gemini Vision (Gemini API key) cho trang phuc tap
     const noteEl = $('p2w-no-key-note');
     if (noteEl) {
       if (!hasGeminiKey) {
-        noteEl.innerHTML = '&#8505; Chua co Gemini API key &mdash; trang phuc tap (nhieu cong thuc/hinh/bang) se dung ODL, co the kem chinh xac. Vao <b>Cai dat</b> de them key.';
+        noteEl.innerHTML = ic('thong-tin') + ' Chưa có khóa AI (Gemini hoặc 9Router) &mdash; trang phức tạp (nhiều công thức / hình / bảng) sẽ dùng ODL, có thể kém chính xác. Vào <b>Cài đặt</b> để thêm khóa.';
         noteEl.style.display = 'block';
       } else {
         noteEl.style.display = 'none';
@@ -2259,8 +3531,8 @@ async function openP2W() {
     // Hien thi model dang dung
     const modelInfoEl = $('p2w-model-info');
     if (modelInfoEl) {
-      if (hasGeminiKey) modelInfoEl.textContent = 'Trang phuc tap: Gemini Vision (gemini-2.5-flash) — chay song song';
-      else modelInfoEl.textContent = 'Chua co Gemini key — chi dung ODL (trang phuc tap co the kem chinh xac)';
+      if (hasGeminiKey) modelInfoEl.textContent = 'Trang phức tạp: AI Vision đọc, chạy song song';
+      else modelInfoEl.textContent = 'Chưa có khóa AI — chỉ dùng ODL (trang phức tạp có thể kém chính xác)';
     }
     // Canh bao Java (can cho ODL)
     if (!d.java && $('p2w-java-warn')) {
@@ -2268,7 +3540,7 @@ async function openP2W() {
     }
     // Canh bao Pandoc
     if (!d.pandoc) {
-      warn.innerHTML = '&#9888; Chua co Pandoc - can cai dat de su dung tinh nang nay.';
+      warn.innerHTML = ic('canh-bao') + ' Chưa có Pandoc — cần cài đặt để dùng tính năng này.';
       warn.style.display = 'block';
     }
   } catch (e) { /* bo qua */ }
@@ -2303,9 +3575,9 @@ function p2wRenderPending() {
   p2wPending.forEach((f, i) => {
     const row = el('div', 'p2w-row');
     row.innerHTML =
-      `<span class="p2w-name">📄 ${f.name}</span>` +
+      `<span class="p2w-name">${ic('tep')} ${f.name}</span>` +
       `<span class="p2w-status">${(f.size / 1024 / 1024).toFixed(1)} MB</span>` +
-      `<button class="p2w-x" title="Bỏ" onclick="p2wRemove(${i})">✕</button>`;
+      `<button class="p2w-x" title="Bỏ" aria-label="Bỏ" onclick="p2wRemove(${i})">${ic('dong')}</button>`;
     list.appendChild(row);
   });
 }
@@ -2332,7 +3604,7 @@ async function p2wStart() {
     if (pages.trim()) fd.append('page_range', pages.trim());
   }
   $('p2w-start-btn').disabled = true;
-  $('p2w-start-btn').textContent = '⏳ Đang gửi...';
+  $('p2w-start-btn').innerHTML = ic('dong-ho') + ' Đang gửi...';
   try {
     const r = await fetch('/api/pdf-to-word', { method: 'POST', body: fd });
     let d = null;
@@ -2373,7 +3645,7 @@ function p2wShowLargeWarn(warns) {
   const box = $('p2w-large-warn');
   if (!box) return;
   box.innerHTML = '';
-  box.appendChild(el('div', 'p2w-lw-title', '⚠️ Tài liệu scan lớn — sẽ mất nhiều thời gian'));
+  box.appendChild(el('div', 'p2w-lw-title', ic('canh-bao') + ' Tài liệu scan lớn — sẽ mất nhiều thời gian'));
   warns.forEach(w => {
     const line = el('div', 'p2w-lw-line');
     line.textContent = `${w.name}: ${w.scan_pages}/${w.pages} trang là bản scan, AI phải đọc `
@@ -2420,14 +3692,14 @@ function p2wPickRange(rg, chip) {
   document.querySelectorAll('.p2w-lw-chip.picked').forEach(c => c.classList.remove('picked'));
   if (chip) chip.classList.add('picked', 'used');
   $('p2w-start-btn').disabled = false;
-  $('p2w-start-btn').textContent = '🚀 Bắt đầu chuyển';
+  $('p2w-start-btn').innerHTML = ic('chay') + ' Bắt đầu chuyển';
   showToast('Đã điền dải ' + rg + ' — bấm "Bắt đầu chuyển". Xong dải này thì bấm dải tiếp theo.',
             'info', 6000);
 }
 
 function p2wResetBtn() {
   $('p2w-start-btn').disabled = p2wPending.length === 0;
-  $('p2w-start-btn').textContent = '🚀 Bắt đầu chuyển';
+  $('p2w-start-btn').innerHTML = ic('chay') + ' Bắt đầu chuyển';
 }
 
 async function p2wPoll() {
@@ -2443,7 +3715,7 @@ async function p2wPoll() {
       const err = d.files.filter(f => f.status === 'error').length;
       showToast(`Hoàn tất: ${ok} file thành công` + (err ? `, ${err} lỗi` : ''),
                 err ? 'info' : 'success', 5000);
-      $('p2w-start-btn').textContent = '🚀 Chuyển thêm';
+      $('p2w-start-btn').innerHTML = ic('chay') + ' Chuyển thêm';
       $('p2w-start-btn').disabled = false;
       p2wPending = [];
     }
@@ -2455,15 +3727,15 @@ function p2wRenderStatus(files) {
   list.innerHTML = '';
   files.forEach(f => {
     const row = el('div', 'p2w-row');
-    let icon = '⏳', cls = '';
-    if (f.status === 'processing') { icon = '🔄'; cls = 'proc'; }
-    else if (f.status === 'done')  { icon = '✅'; cls = 'done'; }
-    else if (f.status === 'error') { icon = '❌'; cls = 'err'; }
+    let icon = ic('dong-ho'), cls = '';
+    if (f.status === 'processing') { icon = ic('giai-lai'); cls = 'proc'; }
+    else if (f.status === 'done')  { icon = ic('duyet'); cls = 'done'; }
+    else if (f.status === 'error') { icon = ic('canh-bao'); cls = 'err'; }
     let right;
     if (f.status === 'done') {
       const nScan = (f.scan_pages || []).length;
       const ocr = nScan ? ` · đã OCR ${nScan} trang scan` : ' · nhanh';
-      right = `<button class="p2w-dl" onclick="p2wDownload(${f.index},'${(f.out_name||'').replace(/'/g,'')}')">⬇ Tải Word</button>`
+      right = `<button class="p2w-dl" onclick="p2wDownload(${f.index},'${(f.out_name||'').replace(/'/g,'')}')">${ic('nhap')} Tải Word</button>`
             + `<span class="p2w-status">${f.seconds || ''}s${ocr}</span>`;
     } else {
       right = `<span class="p2w-status">${f.message || ''}</span>`;
@@ -2474,10 +3746,23 @@ function p2wRenderStatus(files) {
     const fp = f.failed_pages || [];
     if (f.status === 'done' && fp.length) {
       const warn = el('div', 'p2w-warn');
-      warn.textContent = `⚠️ ${fp.length} trang không đọc được chữ (trang `
+      warn.textContent = `${fp.length} trang không đọc được chữ (trang `
         + `${fp.slice(0, 12).join(', ')}${fp.length > 12 ? '…' : ''}) — `
-        + `Word đã chèn ảnh trang gốc ở đó, nên chuyển lại riêng những trang này.`;
+        + `Word đã chèn ảnh trang gốc ở đó, nên chuyển lại riêng những trang này.`; warn.insertAdjacentHTML('afterbegin', ic('canh-bao') + ' ');
       list.appendChild(warn);
+    }
+    // Máy tự soát file Word vừa dựng: chỉ đích danh câu còn nghi lỗi
+    const rv = f.review || [];
+    if (f.status === 'done' && rv.length) {
+      const warn = el('div', 'p2w-warn');
+      warn.style.whiteSpace = 'pre-line';
+      warn.textContent = `Máy soát thấy ${rv.length} chỗ cần Thầy xem lại:\n• `
+        + rv.slice(0, 8).join('\n• ') + (rv.length > 8 ? `\n… và ${rv.length - 8} chỗ khác` : ''); warn.insertAdjacentHTML('afterbegin', ic('tim') + ' ');
+      list.appendChild(warn);
+    } else if (f.status === 'done' && !fp.length) {
+      const ok = el('div', 'p2w-status');
+      ok.innerHTML = ic('duyet') + ' Máy đã soát công thức: không thấy lỗi';
+      list.appendChild(ok);
     }
   });
 }
@@ -2501,7 +3786,7 @@ function openDocxImg() {
   $('docximg-status').style.display = 'none';
   $('docximg-status').innerHTML = '';
   $('docximg-start-btn').disabled = true;
-  $('docximg-start-btn').textContent = '🚀 Bắt đầu tách hình';
+  $('docximg-start-btn').innerHTML = ic('chay') + ' Bắt đầu tách hình';
   const inp = $('docximg-file');
   if (inp) inp.value = '';
   $('docximg-modal').classList.add('show');
@@ -2521,7 +3806,7 @@ function docxImgPick(fileList) {
   }
   docxImgFile = f;
   const nameEl = $('docximg-name');
-  nameEl.textContent = '📄 ' + f.name + '  (' + (f.size / 1024 / 1024).toFixed(1) + ' MB)';
+  nameEl.textContent = f.name + '  (' + (f.size / 1024 / 1024).toFixed(1) + ' MB)'; nameEl.insertAdjacentHTML('afterbegin', ic('tep') + ' ');
   nameEl.style.display = 'block';
   $('docximg-start-btn').disabled = false;
 }
@@ -2535,9 +3820,9 @@ async function docxImgStart() {
   const btn = $('docximg-start-btn');
   const st = $('docximg-status');
   btn.disabled = true;
-  btn.textContent = '⏳ Đang xử lý...';
+  btn.innerHTML = ic('dong-ho') + ' Đang xử lý...';
   st.style.display = 'block';
-  st.innerHTML = '<span style="color:var(--navy);">🔄 Đang trích hình, gán số câu và làm nét…</span>';
+  st.innerHTML = '<span style="color:var(--navy);">' + ic('dong-ho') + ' Đang trích hình, gán số câu và làm nét…</span>';
 
   try {
     const r = await fetch('/api/docx-images', { method: 'POST', body: fd });
@@ -2547,28 +3832,28 @@ async function docxImgStart() {
       const msg = (d && d.error) || (r.status === 413
         ? 'File quá lớn — hãy tách nhỏ rồi thử lại.'
         : 'Lỗi server (' + r.status + ')');
-      st.innerHTML = '<span style="color:#c0392b;">❌ ' + msg + '</span>';
+      st.innerHTML = '<span style="color:var(--red);">' + ic('canh-bao') + ' ' + msg + '</span>';
       btn.disabled = false;
-      btn.textContent = '🚀 Bắt đầu tách hình';
+      btn.innerHTML = ic('chay') + ' Bắt đầu tách hình';
       return;
     }
     const cach = d.phuong_phap === 'ai' ? 'AI gán số câu' : 'nhận diện cục bộ (AI không dùng được)';
-    let html = `<div style="color:#1e7e34;font-weight:600;">✅ Xong: ${d.so_cau} câu · ${d.so_hinh} hình (${cach})</div>`;
+    let html = `<div style="color:var(--green);font-weight:600;">${ic('duyet')} Xong: ${d.so_cau} câu · ${d.so_hinh} hình (${cach})</div>`;
     if (d.hinh_trong_bang)
-      html += `<div style="color:#9a5b00;margin-top:6px;">⚠ Có ${d.hinh_trong_bang} hình nằm trong bảng — chưa lấy theo cài đặt hiện tại.</div>`;
+      html += `<div style="color:var(--amber-fg);margin-top:6px;">${ic('canh-bao')} Có ${d.hinh_trong_bang} hình nằm trong bảng — chưa lấy theo cài đặt hiện tại.</div>`;
     if (d.hinh_loi)
-      html += `<div style="color:#9a5b00;margin-top:6px;">⚠ ${d.hinh_loi} hình không đọc được (định dạng EMF/WMF của Word).</div>`;
+      html += `<div style="color:var(--amber-fg);margin-top:6px;">${ic('canh-bao')} ${d.hinh_loi} hình không đọc được (định dạng EMF/WMF của Word).</div>`;
     if (d.saved_to && d.saved_to.length)
       html += `<div style="color:var(--text-muted);margin-top:6px;font-size:12px;">Đã lưu vào: ${d.saved_to.join(' · ')}</div>`;
-    html += `<button class="btn btn-primary" style="margin-top:10px;" onclick="docxImgDownload('${d.filename.replace(/'/g, '')}')">⬇ Tải file Word</button>`;
+    html += `<button class="btn btn-primary" style="margin-top:10px;" onclick="docxImgDownload('${d.filename.replace(/'/g, '')}')">${ic('nhap')} Tải file Word</button>`;
     st.innerHTML = html;
     showToast(`Đã tách ${d.so_hinh} hình của ${d.so_cau} câu`, 'success', 4000);
-    btn.textContent = '🚀 Tách file khác';
+    btn.innerHTML = ic('chay') + ' Tách file khác';
     btn.disabled = false;
   } catch (e) {
-    st.innerHTML = '<span style="color:#c0392b;">❌ Lỗi kết nối: ' + e.message + '</span>';
+    st.innerHTML = '<span style="color:var(--red);">' + ic('canh-bao') + ' Lỗi kết nối: ' + e.message + '</span>';
     btn.disabled = false;
-    btn.textContent = '🚀 Bắt đầu tách hình';
+    btn.innerHTML = ic('chay') + ' Bắt đầu tách hình';
   }
 }
 
@@ -2593,7 +3878,7 @@ async function openP2MD() {
   if (p2mdPollTimer) { clearInterval(p2mdPollTimer); p2mdPollTimer = null; }
   $('p2md-list').innerHTML = '';
   $('p2md-start-btn').disabled = true;
-  $('p2md-start-btn').textContent = '🚀 Bắt đầu OCR';
+  $('p2md-start-btn').innerHTML = ic('chay') + ' Bắt đầu OCR';
   $('p2md-ready-warn').style.display = 'none';
   if ($('p2md-no-key-note')) $('p2md-no-key-note').style.display = 'none';
   if ($('p2md-bigfile-warn')) $('p2md-bigfile-warn').style.display = 'none';
@@ -2601,8 +3886,7 @@ async function openP2MD() {
   try {
     const sr = await fetch('/api/settings');
     const sd = await sr.json();
-    const hasKey = (sd.gemini_api_key && sd.gemini_api_key.length > 5)
-                || (sd.niner_router_key && sd.niner_router_key.length > 5);
+    const hasKey = !!(sd.gemini_api_key || sd.niner_router_key);   // máy chủ che khóa đã lưu thành '***' (3 ký tự) — không so độ dài
     if (!hasKey && $('p2md-no-key-note')) $('p2md-no-key-note').style.display = 'block';
   } catch (e) { /* bo qua */ }
 }
@@ -2637,9 +3921,9 @@ function p2mdRenderPending() {
   p2mdPending.forEach((f, i) => {
     const row = el('div', 'p2w-row');
     row.innerHTML =
-      `<span class="p2w-name">📄 ${f.name}</span>` +
+      `<span class="p2w-name">${ic('tep')} ${f.name}</span>` +
       `<span class="p2w-status">${(f.size / 1024 / 1024).toFixed(1)} MB</span>` +
-      `<button class="p2w-x" title="Bỏ" onclick="p2mdRemove(${i})">✕</button>`;
+      `<button class="p2w-x" title="Bỏ" aria-label="Bỏ" onclick="p2mdRemove(${i})">${ic('dong')}</button>`;
     list.appendChild(row);
   });
 }
@@ -2663,7 +3947,7 @@ async function p2mdStart() {
     if (pages.trim()) fd.append('page_range', pages.trim());
   }
   $('p2md-start-btn').disabled = true;
-  $('p2md-start-btn').textContent = '⏳ Đang gửi...';
+  $('p2md-start-btn').innerHTML = ic('dong-ho') + ' Đang gửi...';
   try {
     const r = await fetch('/api/pdf-to-word', { method: 'POST', body: fd });
     let d = null;
@@ -2687,7 +3971,7 @@ async function p2mdStart() {
 
 function p2mdResetBtn() {
   $('p2md-start-btn').disabled = p2mdPending.length === 0;
-  $('p2md-start-btn').textContent = '🚀 Bắt đầu OCR';
+  $('p2md-start-btn').innerHTML = ic('chay') + ' Bắt đầu OCR';
 }
 
 async function p2mdPoll() {
@@ -2703,7 +3987,7 @@ async function p2mdPoll() {
       const err = d.files.filter(f => f.status === 'error').length;
       showToast(`Hoàn tất: ${ok} file` + (err ? `, ${err} lỗi` : ''),
                 err ? 'info' : 'success', 5000);
-      $('p2md-start-btn').textContent = '🚀 OCR thêm';
+      $('p2md-start-btn').innerHTML = ic('chay') + ' OCR thêm';
       $('p2md-start-btn').disabled = false;
       p2mdPending = [];
     }
@@ -2715,13 +3999,13 @@ function p2mdRenderStatus(files) {
   list.innerHTML = '';
   files.forEach(f => {
     const row = el('div', 'p2w-row');
-    let icon = '⏳', cls = '';
-    if (f.status === 'processing') { icon = '🔄'; cls = 'proc'; }
-    else if (f.status === 'done')  { icon = '✅'; cls = 'done'; }
-    else if (f.status === 'error') { icon = '❌'; cls = 'err'; }
+    let icon = ic('dong-ho'), cls = '';
+    if (f.status === 'processing') { icon = ic('giai-lai'); cls = 'proc'; }
+    else if (f.status === 'done')  { icon = ic('duyet'); cls = 'done'; }
+    else if (f.status === 'error') { icon = ic('canh-bao'); cls = 'err'; }
     let right;
     if (f.status === 'done') {
-      right = `<button class="p2w-dl" onclick="p2mdDownload(${f.index},'${(f.out_name||'').replace(/'/g,'')}')">⬇ Tải Markdown</button>`
+      right = `<button class="p2w-dl" onclick="p2mdDownload(${f.index},'${(f.out_name||'').replace(/'/g,'')}')">${ic('nhap')} Tải Markdown</button>`
             + `<span class="p2w-status">${f.seconds || ''}s</span>`;
     } else {
       right = `<span class="p2w-status">${f.message || ''}</span>`;

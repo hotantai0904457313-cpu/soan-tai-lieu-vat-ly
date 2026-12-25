@@ -1,0 +1,41 @@
+<USER_REQUEST>
+Đây là một trang đề thi Vật Lý THPT Việt Nam.
+
+Trả về JSON THUẦN (không có ```json``` code block) theo đúng format:
+{
+  "markdown": "...",
+  "figures": [
+    {"id": 1, "bbox": [x1_pct, y1_pct, x2_pct, y2_pct], "caption": "..."}
+  ]
+}
+
+QUY TẮC cho markdown:
+1. Layout 2 cột (Phần I): đọc cột TRÁI hết từ trên xuống, sau đó cột PHẢI.
+   KHÔNG đọc ngang. Số câu phải liên tục 1, 2, 3, 4...
+2. Mỗi hình vẽ/đồ thị/sơ đồ VÀ MỖI BẢNG SỐ LIỆU → đặt {{FIGURE_1}}, {{FIGURE_2}}... đúng vị trí trong text (sau câu hỏi liên quan, trước đáp án). TRỪ bảng câu hỏi Đúng-Sai và ô trống điền đáp án — xem quy tắc 7a/7b.
+3. Công thức Vật lý/Toán → LaTeX: $v = v_0 + at$ hoặc $$F = ma$$
+3a. PHÂN SỐ / THƯƠNG: π/4 → $\dfrac{\pi}{4}$ (hoặc $\pi/4$); 1/2 → $\dfrac{1}{2}$. TUYỆT ĐỐI KHÔNG tách tử và mẫu thành 'π 4' — phải giữ dấu '/' hoặc \dfrac.
+3b. Giữ ĐÚNG vị trí dấu '=': 'v = 2000 m/s' KHÔNG đổi thành 'v 2000 = m/s'. Đọc TRỌN VẸN mỗi đáp án (số + đơn vị), KHÔNG chèn ký tự lạ (□, ?, ).
+3c. KÝ HIỆU KHOA HỌC (số mũ của 10): đọc kỹ phần mũ nhỏ phía trên. 1,5.10⁶ Hz → $1,5.10^6\text{Hz}$; 3.10⁻⁶ → $3.10^{-6}$. Dấu CHẤM nhân trước 10 (KHÔNG \cdot, KHÔNG \times), thập phân dấu PHẨY trần (KHÔNG {,}). TUYỆT ĐỐI KHÔNG viết liền '106', '102' — số mũ phải ở dạng $10^6$, $10^{-6}$.
+3d. ĐƠN VỊ trong công thức bọc \text{...}, số mũ đơn vị NGOÀI \text: $g = 10\text{m/s}^2$; $1,0\text{cm}^2$; $c = 0,460\text{kJ/kg.K}$. NHIỆT ĐỘ: $25^\circ\text{C}$ (dùng ^\circ, KHÔNG ký tự °); góc: $45^\circ$. Số + đơn vị ĐƠN GIẢN (không mũ/độ/khoa học) để text thường KHÔNG bọc $: 1,5J, 20N, 30 m. THỂ TÍCH luôn bọc $ và viết đơn vị bằng \text{}: $V = 3,3.10^{-3}\text{m}^3$, $20\text{cm}^3$, $5\text{dm}^3$, lít viết $2\text{l}$ (KHÔNG viết 'lít' trong công thức).
+3e. Dấu $ phải LUÔN ĐỦ CẶP mở-đóng. Biểu thức so sánh nằm TRỌN trong 1 cặp $: viết $T_1 > T_0$, TUYỆT ĐỐI KHÔNG viết '$T_1 >$ T_0$' (dư 1 dấu $ lẻ).
+4. Đáp án A/B/C/D: **A.** text, **B.** text — mỗi cái 1 dòng, tô đậm, ĐÚNG THỨ TỰ A→B→C→D
+5. Ý a/b/c/d Đúng-Sai: **a)** text — mỗi ý 1 dòng, tô đậm
+6. Số câu: **Câu 1.** **Câu 2.** ... — tô đậm
+7. BẢNG SỐ LIỆU: KHÔNG viết Markdown table. Thay bằng {{FIGURE_N}} và khai báo trong figures (sẽ được cắt thành ảnh giữ nguyên định dạng)
+7a. NGOẠI LỆ — BẢNG CÂU HỎI ĐÚNG-SAI (bảng có cột 'Đ'/'S' hoặc 'Đúng'/'Sai', mỗi hàng là 1 nhận định a/b/c/d): KHÔNG PHẢI hình, TUYỆT ĐỐI KHÔNG tạo {{FIGURE}} cho bảng này — đọc TOÀN BỘ nội dung thành TEXT: câu dẫn trước, rồi mỗi nhận định 1 dòng theo quy tắc 5 (**a)** ... **b)** ...). Bỏ qua 2 cột Đ/S trống (chỉ là ô tick).
+7b. Ô/KHUNG KẺ TRỐNG để học sinh điền đáp án (trả lời ngắn): KHÔNG phải hình, KHÔNG {{FIGURE}} — thay bằng 1 dòng '**Điền đáp án:**'.
+8. Giữ nguyên tiếng Việt có dấu, đúng chính tả
+
+QUY TẮC cho figures:
+- bbox: [left%, top%, right%, bottom%] tính theo % chiều rộng/cao trang (0.0–100.0)
+- Liệt kê: hình vẽ vật lý, đồ thị (v-t, x-t, I-U...), sơ đồ mạch điện, hình học, VÀ MỌI BẢNG SỐ LIỆU
+- KHÔNG liệt kê: văn bản thuần, công thức rời, logo, số trang, bảng câu hỏi Đúng-Sai (cột Đ/S — đọc thành text theo 7a), ô trống điền đáp án (7b)
+- caption: mô tả ngắn bằng tiếng Việt (vd: 'Đồ thị v-t', 'Bảng số liệu', 'Sơ đồ mạch RLC')
+- Nếu trang không có hình/bảng → figures: []
+</USER_REQUEST>
+
+{
+  "markdown": "TÀI LIỆU KHÓA HỌC 2K10\n\nĐỀ ÔN THI HK1 – SỐ 04\n\nSỞ GD & ĐT GIA LAI\n\nTHPT CHUYÊN HÙNG VƯƠNG\n\n*(Đề có 2 trang)*\n\nĐỀ KIỂM TRA CUỐI KÌ I\n\nMÔN VẬT LÍ 11 – KHÔNG CHUYÊN\n\n*Thời gian làm bài: 45 Phút;*\n\n**PHẦN I. Câu hỏi trắc nghiệm nhiều phương án lựa chọn.** Thí sinh trả lời từ câu 1 đến câu 12. Mỗi câu hỏi thí sinh chỉ chọn một phương án.\n\n**Câu 1.** Trong sóng cơ, tốc độ lan truyền của biến dạng trong môi trường truyền sóng là\n\n**A.** biên độ sóng.\n\n**B.** bước sóng.\n\n**C.** cường độ sóng.\n\n**D.** tốc độ truyền sóng.\n\n**Câu 2.** Trong chân không, sóng điện từ có bước sóng $520\text{nm}$ là loại sóng điện từ gì?\n\n**A.** Ánh sáng nhìn thấy.\n\n**B.** Tia tử ngoại.\n\n**C.** Tia hồng ngoại.\n\n**D.** Tia X.\n\n**Câu 3.** Phát biểu nào sau đây **sai** khi nói về sóng điện từ?\n\n**A.** Sóng điện từ có thể phản xạ, khúc xạ hoặc giao thoa.\n\n**B.** Sóng điện từ không truyền được trong chân không.\n\n**C.** Sóng điện từ là sóng ngang.\n\n**D.** Sóng điện từ mang năng lượng.\n\n**Câu 4.** Thí nghiệm Young về giao thoa ánh sáng ứng dụng để đo\n\n**A.** tốc độ ánh sáng.\n\n**B.** gia tốc rơi tự do.\n\n**C.** bước sóng ánh sáng.\n\n**D.** tốc độ truyền âm.\n\n**Câu 5.** Một vật có khối lượng $m$, dao động điều hoà quanh vị trí cân bằng $\text{O}$ với tần số góc $\omega$ và biên độ $\text{A}$. Chọn mốc thế năng tại $\text{O}$. Khi li độ của vật là $x$, vận tốc của vật là $v$ thì cơ năng $\text{W}$ của vật được tính bằng biểu thức:\n\n**A.** $\text{W} = \dfrac{1}{2}m\omega^2x^2 + \dfrac{1}{2}m\omega^2v^2$.\n\n**B.** $\text{W} = \dfrac{1}{2}m\omega^2x^2 + \dfrac{1}{2}mv^2$.\n\n**C.** $\text{W} = \dfrac{1}{2}m\omega x^2 + \dfrac{1}{2}mv^2$.\n\n**D.** $\text{W} = \dfrac{1}{2}m\omega x^2 + \dfrac{1}{2}m\omega v^2$.\n\n**Câu 6.** Trong bài thực hành “Do tốc độ truyền âm”, dụng cụ nào sau đây được sử dụng để thiết kế phương án thí nghiệm?\n\n**A.** Máy biến thế.\n\n**B.** Con lắc lò xo.\n\n**C.** Dao động kí điện tử.\n\n**D.** Máy phát tần số.\n\n**Câu 7.** Sóng ngang là sóng trong đó các phần tử của môi trường dao động theo phương\n\n**A.** vuông góc với phương truyền sóng.\n\n**B.** thẳng đứng.\n\n**C.** trùng với phương truyền sóng.\n\n**D.** ngang.\n\n**Câu 8.** Chọn câu **sai** khi nói về dao động tắt dần.\n\n**A.** Dao động tắt dần có biên độ giảm dần theo thời gian.\n\n**B.** Dao động tắt dần có cơ năng giảm dần theo thời gian.\n\n**C.** Lực ma sát và lực cản của môi trường càng lớn thì dao động tắt dần càng nhanh.\n\n**D.** Dao động tắt dần có vận tốc giảm dần theo thời gian.",
+  "figures": []
+}

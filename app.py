@@ -282,6 +282,14 @@ def api_import():
             else:
                 doc = import_file(tmp_path)
 
+        # Ví dụ / bài mẫu ≠ câu hỏi (in "Ví dụ n." thay "Câu n.", không khử trùng lẫn nhau)
+        from core.question_kind import regroup as _regroup_examples
+        _regroup_examples(doc)
+
+        # Bảng Đúng-Sai bị chép thành bảng → các ý a)–d) văn bản thuần (không dựng khung bảng)
+        from core.importer import plain_ds_tables
+        plain_ds_tables(doc)
+
         # Câu ghép (1 đoạn dữ liệu cho 2–3 câu) — chốt chung cho MỌI đường nhập:
         # tách đoạn dữ liệu khỏi câu trước, gắn nhóm để câu sau không thiếu đề
         from core.shared_stem import link_shared_stems
@@ -796,6 +804,8 @@ def api_export_pdf():
     show_sol = data.get('show_solutions', True)
     settings = get_settings()
     doc = Document.from_dict(data['document'])
+    from core.importer import plain_ds_tables
+    plain_ds_tables(doc)        # bảng Đúng-Sai → ý a)–d) văn bản thuần (tài liệu nhập trước 14/11)
     suffix = '_DapAn' if show_sol else '_HocSinh'
     safe = ''.join(c for c in (doc.title or 'TaiLieu') if c.isalnum() or c in ' _-')[:50].strip() or 'TaiLieu'
     out_name = f'{safe}{suffix}.pdf'
@@ -836,6 +846,8 @@ def api_export_word():
     show_sol = data.get('show_solutions', True)
     settings = get_settings()
     doc = Document.from_dict(data['document'])
+    from core.importer import plain_ds_tables
+    plain_ds_tables(doc)        # bảng Đúng-Sai → ý a)–d) văn bản thuần (tài liệu nhập trước 14/11)
     safe_title = ''.join(c for c in doc.title if c.isalnum() or c in ' _-').strip()[:50] or 'TaiLieu'
     out_path = os.path.join(EXPORT_DIR, f'{safe_title}.docx')
     try:
@@ -863,7 +875,37 @@ def api_export_azota_preview():
     out['title_default'] = default_title(doc)
     out['header_default'] = saved.split('\n') if saved is not None else DEFAULT_HEADER
     out['with_solutions_default'] = s.get('azota_with_solutions', '1') != '0'
+    from core.chuong_trinh import describe_scope
+    out['scope_label'] = describe_scope(doc.ai_scope)   # phạm vi AI dùng khi xét mức độ
+    out['level_tags_default'] = s.get('azota_level_tags', '1') != '0'
+    out['tf_item_tags_default'] = s.get('azota_tf_item_tags', '0') == '1'
     return jsonify(out)
+
+
+@app.route('/api/ai/levels', methods=['POST'])
+def api_ai_levels():
+    """AI ĐỀ XUẤT mức độ nhận thức (Biết–Hiểu–VD–VDC) cho các câu sẽ xuất Azota —
+    core/muc_do.py. Chỉ trả đề xuất (level_ai); mức chính thức do Thầy duyệt trên giao diện."""
+    data = request.get_json(force=True, silent=True)
+    if not data or 'document' not in data:
+        return jsonify({'error': 'Thiếu dữ liệu'}), 400
+    if not check_internet():
+        return jsonify({'error': 'Không có kết nối internet — tính năng AI tạm dừng.'}), 503
+    settings = get_settings()
+    keys = (settings.get('gemini_api_key', ''), settings.get('claude_api_key', ''),
+            settings.get('niner_router_key', ''))
+    if not any(keys):
+        return jsonify({'error': 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.'}), 400
+    from core.muc_do import classify_document
+    doc = Document.from_dict(data['document'])
+    try:
+        res = classify_document(
+            doc, *keys, niner_url=settings.get('niner_router_url', 'http://localhost:20128/v1'),
+            model=settings.get('model_exercise', config.VISION_MODELS[0]),
+            only_ids=data.get('only_ids') or None, force=bool(data.get('force')))
+    except RuntimeError as e:
+        return jsonify({'error': f'AI không phân loại được: {e}'}), 502
+    return jsonify(res)
 
 
 @app.route('/api/export/azota', methods=['POST'])
@@ -875,8 +917,12 @@ def api_export_azota():
     doc = Document.from_dict(data['document'])
     header = [str(x) for x in (data.get('header') or [])]
     with_sol = bool(data.get('with_solutions', True))
+    level_tags = bool(data.get('level_tags', True))
+    tf_item_tags = bool(data.get('tf_item_tags', False))
     update_settings({'azota_header': '\n'.join(h.strip() for h in header if h.strip()),
-                     'azota_with_solutions': '1' if with_sol else '0'})
+                     'azota_with_solutions': '1' if with_sol else '0',
+                     'azota_level_tags': '1' if level_tags else '0',
+                     'azota_tf_item_tags': '1' if tf_item_tags else '0'})
     settings = get_settings()
     title = (data.get('title') or '').strip()
     safe = ''.join(c for c in (title or doc.title or '') if c.isalnum() or c in ' _-').strip()[:50]
@@ -885,19 +931,193 @@ def api_export_azota():
     try:
         from core.azota_export import export_azota
         rep = export_azota(doc, out_path, title=title or None, header=header,
-                           with_solutions=with_sol)
+                           with_solutions=with_sol, level_tags=level_tags,
+                           tf_item_tags=tf_item_tags)
         saved_to = copy_to_destinations(out_path, settings)
         resp = send_file(out_path, as_attachment=True, download_name=out_name,
                          mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
         resp.headers['X-Saved-Dirs'] = '|'.join(saved_to)
         resp.headers['X-Azota-Notes'] = str(len(rep['notes']))
         resp.headers['X-Azota-Pics'] = f"{rep['pics_put']}/{rep['pics_want']}"
+        resp.headers['X-Azota-Levels'] = f"{rep['lv_put']}/{rep['lv_want']}"
         return resp
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         import traceback; traceback.print_exc()
         return jsonify({'error': f'Lỗi xuất đề Azota: {e}'}), 500
+
+
+# ── Tài liệu bài tập – đề cương kiểu trung tâm (gói tai_lieu/, docs/KE-HOACH-BO-SKILL-TAI-LIEU.md) ──
+# Bản gốc 2-trong-1 (lời giải + dòng kẻ) → Thầy chạy VPT → tách Bản HS / Bản GV. Không gọi AI.
+
+_TL_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+_TL_BAN = ('goc', 'hs', 'gv')
+_TL_TEN_BAN = {'goc': 'Bản gốc (để chạy VPT)', 'hs': 'Bản học sinh', 'gv': 'Bản giáo viên'}
+
+
+def _tl_options(data: dict, doc: Document) -> tuple:
+    """Tuỳ chọn hộp thoại Xuất tài liệu → (tham số cho tai_lieu.dung_bo_ba, danh sách bản cần giao)."""
+    kw = {}
+    td = (data.get('tieu_de') or '').strip()
+    if td:
+        kw['tieu_de'] = td
+    khoi = data.get('khoi')
+    if khoi in ('khong', 0, '0'):
+        doc.grade = None                    # không ghi lớp: đầu trang chỉ "VẬT LÍ"
+    elif str(khoi) in ('10', '11', '12'):
+        kw['khoi'] = int(khoi)
+    if isinstance(data.get('so_dong'), dict):
+        from core.document_model import clean_answer_lines_default
+        kw['so_dong'] = clean_answer_lines_default(data['so_dong'])
+    if data.get('danh_so') in ('giu', 'theo_phan', 'lien_tuc'):
+        kw['danh_so'] = data['danh_so']
+    kw['muc_do'] = data.get('muc_do') if data.get('muc_do') in ('duyet', 'ca_ai', 'khong') else 'duyet'
+    kw['bang_dap_an'] = bool(data.get('bang_dap_an', True))
+    kw['logo_chim'] = bool(data.get('logo_chim', True))
+    ban = [b for b in _TL_BAN if b in (data.get('ban') or _TL_BAN)]
+    return kw, ban or list(_TL_BAN)
+
+
+def _tl_giao(src: str, settings: dict) -> dict:
+    """Đưa một file vừa dựng vào data/exports rồi chép sang Downloads / OneDrive như Xuất Word."""
+    name = os.path.basename(src)
+    dst = os.path.join(EXPORT_DIR, name)
+    try:
+        shutil.copyfile(src, dst)
+    except PermissionError:
+        raise ValueError(f'Không ghi được "{name}" — file cùng tên đang mở trong Word? '
+                         'Đóng file đó rồi xuất lại.')
+    return {'name': name, 'saved_to': copy_to_destinations(dst, settings)}
+
+
+@app.route('/api/export/tailieu/preview', methods=['POST'])
+def api_export_tailieu_preview():
+    """Xem trước tài liệu bài tập: nhãn câu, số dòng kẻ, đáp án, mức độ từng câu (không ghi file).
+    Editor cũng dùng điểm cuối này để vẽ ô số dòng + mức độ trên thẻ câu."""
+    data = request.get_json(silent=True)
+    if not data or 'document' not in data:
+        return jsonify({'error': 'Thiếu dữ liệu'}), 400
+    from tai_lieu import xem_truoc, khoi_cua, tieu_de_cua
+    doc = Document.from_dict(data['document'])
+    kw, _ = _tl_options(data, doc)
+    try:
+        out = xem_truoc(doc, so_dong=kw.get('so_dong'), danh_so=kw.get('danh_so'), muc_do=kw['muc_do'])
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({'error': f'Lỗi soát tài liệu: {e}'}), 500
+    s = get_settings()
+    out['tieu_de_mac_dinh'] = tieu_de_cua(doc)
+    out['khoi_mac_dinh'] = khoi_cua(doc)
+    out['tuy_chon'] = {'muc_do': s.get('tl_muc_do', 'duyet'),
+                       'bang_dap_an': s.get('tl_bang_dap_an', '1') != '0',
+                       'logo_chim': s.get('tl_logo_chim', '1') != '0',
+                       'danh_so': out['danh_so'],      # luôn về mặc định của mẫu (giữ số tài liệu gốc) — không nhớ lần trước
+                       'ban': [b for b in (s.get('tl_ban') or 'goc,hs,gv').split(',') if b in _TL_BAN]}
+    return jsonify(out)
+
+
+@app.route('/api/export/tailieu', methods=['POST'])
+def api_export_tailieu():
+    """Dựng bản gốc 2-trong-1 + Bản HS + Bản GV (tai_lieu.dung_bo_ba), soát bộ ba, giao các bản Thầy chọn."""
+    data = request.get_json(silent=True)
+    if not data or 'document' not in data:
+        return jsonify({'error': 'Thiếu dữ liệu'}), 400
+    import tempfile
+    from tai_lieu import dung_bo_ba, soat_bo_ba
+    doc = Document.from_dict(data['document'])
+    kw, ban = _tl_options(data, doc)
+    update_settings({'tl_muc_do': kw['muc_do'], 'tl_bang_dap_an': '1' if kw['bang_dap_an'] else '0',
+                     'tl_logo_chim': '1' if kw['logo_chim'] else '0', 'tl_ban': ','.join(ban)})
+    settings = get_settings()
+    tmp = tempfile.mkdtemp(prefix='_tl_', dir=EXPORT_DIR)
+    try:
+        bc = dung_bo_ba(doc, tmp, **kw)
+        try:
+            soat = soat_bo_ba(bc['goc'], bc['hs'], bc['gv'], bc['chi_tiet'])
+        except Exception as e:                      # bộ soát hỏng không được chặn việc giao file
+            soat = [f'Không chạy được bộ soát: {e!r}']
+        files, saved = [], []
+        for b in ban:
+            g = _tl_giao(bc[b], settings)
+            files.append({'ban': b, 'ten_ban': _TL_TEN_BAN[b], 'name': g['name']})
+            saved += [d for d in g['saved_to'] if d not in saved]
+        return jsonify({
+            'files': files, 'saved_to': saved, 'soat': soat, 'ghi_chu': bc['ghi_chu'],
+            'tieu_de': bc['tieu_de'], 'khoi': bc['khoi'], 'danh_so': bc['danh_so'],
+            'so_cau': bc['so_cau'], 'so_vi_du': bc['so_vi_du'], 'dong_cham': bc['dong_cham'],
+            'co_loi_giai': bc['co_loi_giai'], 'co_dap_an': bc['co_dap_an'],
+            'muc_do': bc['muc_do'], 'chua_co_muc': bc['chua_co_muc'],
+            'hinh_can': bc['hinh_can'], 'hinh_co': bc['hinh_co']})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({'error': f'Lỗi xuất tài liệu: {e}'}), 500
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@app.route('/api/tailieu/tach-ban', methods=['POST'])
+def api_tailieu_tach_ban():
+    """Bản gốc ĐÃ chạy VPT / AIOMT (.docx) → Bản HS + Bản GV (tai_lieu.tach_ban). Trả kèm kết luận
+    của kiem_ban_goc: tách theo kiểu đoạn / nhờ dấu trang / thiếu đoạn / không còn dấu nào."""
+    f = request.files.get('file')
+    if not f or not f.filename:
+        return jsonify({'error': 'Chưa chọn file'}), 400
+    goc_ten = os.path.basename(f.filename.replace('\\', '/'))
+    if not goc_ten.lower().endswith('.docx'):
+        return jsonify({'error': 'Chỉ nhận file Word (.docx) — bản gốc tài liệu đã chạy VPT.'}), 400
+    import tempfile
+    from tai_lieu import tach_ban, kiem_ban_goc, soat_bo_ba, ten_file
+    tmp = tempfile.mkdtemp(prefix='tl_tach_', dir=UPLOAD_DIR)
+    src = os.path.join(tmp, ten_file(os.path.splitext(goc_ten)[0]) + '.docx')
+    try:
+        f.save(src)
+        try:
+            kiem = kiem_ban_goc(src)
+        except Exception as e:
+            print(f'[Tách bản] không đọc được {goc_ten}: {e!r}')
+            return jsonify({'error': 'Không đọc được file Word này — file hỏng hoặc không phải .docx thật '
+                                     '(file .doc cũ: mở Word rồi Lưu thành .docx).'}), 400
+        kiem = {k: v for k, v in kiem.items() if k != 'duong'}
+        kiem['file'] = goc_ten
+        if kiem['cach'] == 'mat':
+            return jsonify({'error': 'File này không phải bản gốc tài liệu do app xuất (không còn kiểu đoạn '
+                                     'TL-* lẫn dấu trang) — không tách được.', 'kiem': kiem}), 400
+        if request.form.get('chi_kiem'):
+            return jsonify({'kiem': kiem})
+        kq = tach_ban(src, tmp)
+        try:
+            soat = soat_bo_ba(src, kq['hs'], kq['gv'], cong_thuc=False)
+        except Exception as e:
+            soat = [f'Không chạy được bộ soát: {e!r}']
+        settings = get_settings()
+        files, saved = [], []
+        for b in ('hs', 'gv'):
+            g = _tl_giao(kq[b], settings)
+            files.append({'ban': b, 'ten_ban': _TL_TEN_BAN[b], 'name': g['name'],
+                          'da_xoa': kq[b + '_bc']['da_xoa']})
+            saved += [d for d in g['saved_to'] if d not in saved]
+        return jsonify({'kiem': kiem, 'files': files, 'saved_to': saved, 'soat': soat,
+                        'to_dap_an': kq['gv_bc'].get('to_dap_an') or {}})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({'error': f'Lỗi tách bản: {e}'}), 500
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@app.route('/api/tailieu/tai/<path:name>', methods=['GET'])
+def api_tailieu_tai(name):
+    """Tải một file tài liệu vừa xuất / vừa tách (tên do 2 điểm cuối trên trả về)."""
+    safe = os.path.basename(name)
+    path = os.path.join(EXPORT_DIR, safe)
+    if not safe.lower().endswith('.docx') or not os.path.isfile(path):
+        return jsonify({'error': 'File không còn trên máy chủ'}), 404
+    return send_file(path, as_attachment=True, download_name=safe, mimetype=_TL_DOCX)
 
 
 @app.route('/api/docx-images', methods=['POST'])
@@ -1094,6 +1314,7 @@ def _p2w_worker_loop():
                     item['failed_pages'] = fp
                     item['scan_pages'] = scan
                     item['truncated_pages'] = result.get('truncated_pages') or []
+                    item['review'] = result.get('review') or []   # chỗ cần Thầy xem lại
                     item['message'] = (
                         f"Xong sau {result['seconds']}s" if not fp
                         else f"Xong sau {result['seconds']}s — {len(fp)} trang "
@@ -1220,6 +1441,7 @@ def api_pdf_to_word_status(job_id):
         'seconds': it.get('seconds'), 'ocr_used': it.get('ocr_used'),
         'out_name': it['out_name'], 'error': it.get('error'),
         'failed_pages': it.get('failed_pages') or [],
+        'review': it.get('review') or [],
         'scan_pages': it.get('scan_pages') or [],
     } for it in job['files']]
     all_done = all(it['status'] in ('done', 'error') for it in job['files'])

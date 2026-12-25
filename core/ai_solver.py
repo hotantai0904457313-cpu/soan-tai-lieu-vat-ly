@@ -179,8 +179,23 @@ def _parse_solutions(text: str, num_to_id: dict) -> dict:
 
 # ── 9Router (ưu tiên — OpenAI-compatible local proxy) ────────────────
 
+def _mm_content(prompt: str, images) -> list:
+    """Nội dung user nhiều phần cho API kiểu OpenAI: chữ + [(nhãn, PNG bytes)]."""
+    import base64
+    content = [{'type': 'text', 'text': prompt}]
+    for label, b in images or []:
+        if label:
+            content.append({'type': 'text', 'text': label})
+        content.append({'type': 'image_url', 'image_url': {
+            'url': 'data:image/png;base64,' + base64.b64encode(b).decode()}})
+    return content
+
+
 def _call_9router(prompt: str, model: str, api_key: str,
-                  base_url: str = 'http://localhost:20128/v1') -> str:
+                  base_url: str = 'http://localhost:20128/v1',
+                  system: str = None, images=None) -> str:
+    """system/images: mặc định là lời giải bài (SYSTEM_PROMPT, chỉ chữ); Nhận diện mức độ
+    (core/muc_do.py) truyền prompt riêng + hình của câu."""
     import requests
     headers = {
         'Authorization': f'Bearer {api_key}',
@@ -189,8 +204,8 @@ def _call_9router(prompt: str, model: str, api_key: str,
     payload = {
         'model': model,
         'messages': [
-            {'role': 'system', 'content': SYSTEM_PROMPT},
-            {'role': 'user',   'content': prompt},
+            {'role': 'system', 'content': system or SYSTEM_PROMPT},
+            {'role': 'user',   'content': _mm_content(prompt, images) if images else prompt},
         ],
         # Model 'thinking' (ag/...) tiêu tốn hạn mức cho cả phần suy nghĩ —
         # 8000 làm đề dài bị cắt giữa chừng, các câu sau mất lời giải
@@ -198,6 +213,7 @@ def _call_9router(prompt: str, model: str, api_key: str,
         'stream': False,
     }
     from core.model_chain import looks_dead, looks_exhausted
+    from core.page_gate import strip_echo       # AI chép lại lời dặn trước lời giải
     for attempt in range(3):
         try:
             r = requests.post(f'{base_url}/chat/completions',
@@ -221,9 +237,10 @@ def _call_9router(prompt: str, model: str, api_key: str,
                                 parts.append(content)
                         except Exception:
                             pass
-                    return ''.join(parts).strip()
+                    return strip_echo(''.join(parts).strip(), prompt)
                 # Standard JSON response
-                return _j.loads(raw)['choices'][0]['message']['content'].strip()
+                return strip_echo(_j.loads(raw)['choices'][0]['message']['content'].strip(),
+                                  prompt)
             elif r.status_code in (429, 503):
                 body = f'9Router lỗi {r.status_code}: {r.text[:300]}'
                 # HẾT LƯỢT ("All accounts unavailable … reset after 2h") / model chết →
@@ -275,17 +292,27 @@ def _stream_9router(prompt: str, model: str, api_key: str,
 # ── Claude ─────────────────────────────────────────────────────────
 
 def _call_claude(prompt: str, model: str, api_key: str,
-                 max_tokens: int = 8192) -> str:
+                 max_tokens: int = 8192, system: str = None, images=None) -> str:
     import anthropic
+    import base64
     client = anthropic.Anthropic(api_key=api_key)
+    content = prompt
+    if images:
+        content = [{'type': 'text', 'text': prompt}]
+        for label, b in images:
+            if label:
+                content.append({'type': 'text', 'text': label})
+            content.append({'type': 'image', 'source': {
+                'type': 'base64', 'media_type': 'image/png',
+                'data': base64.b64encode(b).decode()}})
 
     for attempt in range(4):
         try:
             msg = client.messages.create(
                 model=model,
                 max_tokens=max_tokens,
-                system=SYSTEM_PROMPT,
-                messages=[{'role': 'user', 'content': prompt}]
+                system=system or SYSTEM_PROMPT,
+                messages=[{'role': 'user', 'content': content}]
             )
             return msg.content[0].text.strip()
 
@@ -353,19 +380,30 @@ def _default_9router_model() -> str:
     return primary()
 
 
-def _call_gemini(prompt: str, model: str, api_key: str) -> str:
+def _call_gemini(prompt: str, model: str, api_key: str,
+                 system: str = None, images=None, json_mode: bool = False) -> str:
     import google.generativeai as genai
     genai.configure(api_key=api_key)
+    parts = prompt
+    if images:
+        parts = [prompt]
+        for label, b in images:
+            if label:
+                parts.append(label)
+            parts.append({'mime_type': 'image/png', 'data': b})
+    gen_cfg = {'max_output_tokens': MAX_TOKENS}
+    if json_mode:
+        gen_cfg['response_mime_type'] = 'application/json'
 
     models_to_try = [model] + [m for m in GEMINI_MODELS if m != model]
     last_err = None
     for m in models_to_try:
         try:
             response = genai.GenerativeModel(
-                m, system_instruction=SYSTEM_PROMPT
+                m, system_instruction=system or SYSTEM_PROMPT
             ).generate_content(
-                prompt,
-                generation_config={'max_output_tokens': MAX_TOKENS},
+                parts,
+                generation_config=gen_cfg,
                 request_options={'timeout': 300})
             return response.text.strip()
         except Exception as e:

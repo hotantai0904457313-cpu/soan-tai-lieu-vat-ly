@@ -319,5 +319,66 @@ try:
 except ValueError:
     check('_hedged: lỗi sớm ném ngay', True)
 
+print('== PDF→Word: khóa Gemini trực tiếp có thời hạn + hết hạn mức NGÀY thì bỏ qua (20/12/2026)')
+# Nguyên văn lỗi thật của khóa miễn phí (20 lượt/ngày/model)
+DAY_429 = ('429 You exceeded your current quota, please check your plan and billing details. '
+           '* Quota exceeded for metric: generativelanguage.googleapis.com/'
+           'generate_content_free_tier_requests, limit: 20, model: gemini-3.6-flash, '
+           'description: Generate content requests per day limit exceeded on Free Tier.\n'
+           'Please retry in 55m27.80558629s. [violations { quota_id: '
+           '"GenerateRequestsPerDayPerProjectPerModel-FreeTier" } , retry_delay { seconds: 3327 } ]')
+check('_retry_seconds đọc "55m27.8s"', abs(P._retry_seconds(DAY_429) - 3327.8) < 0.1)
+check('_retry_seconds đọc "23.5s"', P._retry_seconds('429 ... Please retry in 23.5s.') == 23.5)
+check('_retry_seconds không có → 0', P._retry_seconds('503 high demand') == 0)
+check('hết hạn mức NGÀY → nhớ 30 phút (kẹp)', P._direct_quota_cooldown(DAY_429) == MC.QUOTA_TTL_MAX)
+check('giới hạn theo PHÚT → vẫn chờ rồi thử lại',
+      P._direct_quota_cooldown('429 quota exceeded. Please retry in 23.5s.') == 0)
+check('lỗi khác không phải hết hạn mức', P._direct_quota_cooldown('503 high demand') == 0)
+
+import types
+calls = []
+
+
+class _FakeModel:
+    def __init__(self, name):
+        self.name = name
+
+    def generate_content(self, parts, **kw):
+        calls.append((self.name, kw.get('request_options')))
+        raise RuntimeError(DAY_429)
+
+
+_fake = types.ModuleType('google.generativeai')
+_fake.configure = lambda **k: None
+_fake.GenerativeModel = _FakeModel
+import google
+_real_mod = sys.modules.get('google.generativeai')
+_real_attr = getattr(google, 'generativeai', None)
+sys.modules['google.generativeai'] = _fake
+google.generativeai = _fake
+MC.reset()
+try:
+    t = time.time()
+    try:
+        P._vision_call_one('gemini-thu', b'img', 'p', gemini_api_key='AIza', max_retries=2)
+        check('hết hạn mức ngày → báo lỗi', False)
+    except Exception as e:  # noqa: BLE001
+        check('hết hạn mức ngày → báo lỗi NGAY, không ngủ chờ', time.time() - t < 2, time.time() - t)
+    check('chỉ gọi 1 lần, có đặt thời hạn', len(calls) == 1
+          and calls[0][1] == {'timeout': P.GEMINI_DIRECT_TIMEOUT}, calls)
+    check('model hết hạn mức được nhớ lại', MC.is_dead('gemini-thu'))
+    _gdm = P._GEMINI_DIRECT_MODELS
+    P._GEMINI_DIRECT_MODELS = ('gemini-thu', 'gemini-con-luot')
+    check('trang sau bỏ qua model hết hạn mức', P._direct_models() == ['gemini-con-luot'])
+    P._GEMINI_DIRECT_MODELS = _gdm
+finally:
+    if _real_mod is not None:
+        sys.modules['google.generativeai'] = _real_mod
+    else:
+        sys.modules.pop('google.generativeai', None)
+    if _real_attr is not None:
+        google.generativeai = _real_attr
+    MC.reset()
+
 print(f'{ok} PASS, {fail} FAIL')
 sys.exit(1 if fail else 0)

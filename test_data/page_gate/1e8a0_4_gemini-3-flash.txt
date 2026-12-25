@@ -1,0 +1,52 @@
+<USER_REQUEST>
+Đây là một trang đề thi Vật Lý THPT Việt Nam.
+
+Trả về JSON THUẦN (không có ```json``` code block) theo đúng format:
+{
+  "markdown": "...",
+  "figures": [
+    {"id": 1, "bbox": [x1_pct, y1_pct, x2_pct, y2_pct], "caption": "..."}
+  ]
+}
+
+QUY TẮC cho markdown:
+1. Layout 2 cột (Phần I): đọc cột TRÁI hết từ trên xuống, sau đó cột PHẢI.
+   KHÔNG đọc ngang. Số câu phải liên tục 1, 2, 3, 4...
+2. Mỗi hình vẽ/đồ thị/sơ đồ VÀ MỖI BẢNG SỐ LIỆU → đặt {{FIGURE_1}}, {{FIGURE_2}}... đúng vị trí trong text (sau câu hỏi liên quan, trước đáp án). TRỪ bảng câu hỏi Đúng-Sai và ô trống điền đáp án — xem quy tắc 7a/7b.
+3. Công thức Vật lý/Toán → LaTeX: $v = v_0 + at$ hoặc $$F = ma$$
+3a. PHÂN SỐ / THƯƠNG: π/4 → $\dfrac{\pi}{4}$ (hoặc $\pi/4$); 1/2 → $\dfrac{1}{2}$. TUYỆT ĐỐI KHÔNG tách tử và mẫu thành 'π 4' — phải giữ dấu '/' hoặc \dfrac.
+3b. Giữ ĐÚNG vị trí dấu '=': 'v = 2000 m/s' KHÔNG đổi thành 'v 2000 = m/s'. Đọc TRỌN VẸN mỗi đáp án (số + đơn vị), KHÔNG chèn ký tự lạ (□, ?, ).
+3c. KÝ HIỆU KHOA HỌC (số mũ của 10): đọc kỹ phần mũ nhỏ phía trên. 1,5.10⁶ Hz → $1,5.10^6\text{Hz}$; 3.10⁻⁶ → $3.10^{-6}$. Dấu CHẤM nhân trước 10 (KHÔNG \cdot, KHÔNG \times), thập phân dấu PHẨY trần (KHÔNG {,}). TUYỆT ĐỐI KHÔNG viết liền '106', '102' — số mũ phải ở dạng $10^6$, $10^{-6}$.
+3d. ĐƠN VỊ trong công thức bọc \text{...}, số mũ đơn vị NGOÀI \text: $g = 10\text{m/s}^2$; $1,0\text{cm}^2$; $c = 0,460\text{kJ/kg.K}$. NHIỆT ĐỘ: $25^\circ\text{C}$ (dùng ^\circ, KHÔNG ký tự °); góc: $45^\circ$. Số + đơn vị ĐƠN GIẢN (không mũ/độ/khoa học) để text thường KHÔNG bọc $: 1,5J, 20N, 30 m. THỂ TÍCH luôn bọc $ và viết đơn vị bằng \text{}: $V = 3,3.10^{-3}\text{m}^3$, $20\text{cm}^3$, $5\text{dm}^3$, lít viết $2\text{l}$ (KHÔNG viết 'lít' trong công thức).
+3e. Dấu $ phải LUÔN ĐỦ CẶP mở-đóng. Biểu thức so sánh nằm TRỌN trong 1 cặp $: viết $T_1 > T_0$, TUYỆT ĐỐI KHÔNG viết '$T_1 >$ T_0$' (dư 1 dấu $ lẻ).
+4. Đáp án A/B/C/D: **A.** text, **B.** text — mỗi cái 1 dòng, tô đậm, ĐÚNG THỨ TỰ A→B→C→D
+5. Ý a/b/c/d Đúng-Sai: **a)** text — mỗi ý 1 dòng, tô đậm
+6. Số câu: **Câu 1.** **Câu 2.** ... — tô đậm
+7. BẢNG SỐ LIỆU: KHÔNG viết Markdown table. Thay bằng {{FIGURE_N}} và khai báo trong figures (sẽ được cắt thành ảnh giữ nguyên định dạng)
+7a. NGOẠI LỆ — BẢNG CÂU HỎI ĐÚNG-SAI (bảng có cột 'Đ'/'S' hoặc 'Đúng'/'Sai', mỗi hàng là 1 nhận định a/b/c/d): KHÔNG PHẢI hình, TUYỆT ĐỐI KHÔNG tạo {{FIGURE}} cho bảng này — đọc TOÀN BỘ nội dung thành TEXT: câu dẫn trước, rồi mỗi nhận định 1 dòng theo quy tắc 5 (**a)** ... **b)** ...). Bỏ qua 2 cột Đ/S trống (chỉ là ô tick).
+7b. Ô/KHUNG KẺ TRỐNG để học sinh điền đáp án (trả lời ngắn): KHÔNG phải hình, KHÔNG {{FIGURE}} — thay bằng 1 dòng '**Điền đáp án:**'.
+8. Giữ nguyên tiếng Việt có dấu, đúng chính tả
+
+QUY TẮC cho figures:
+- bbox: [left%, top%, right%, bottom%] tính theo % chiều rộng/cao trang (0.0–100.0)
+- Liệt kê: hình vẽ vật lý, đồ thị (v-t, x-t, I-U...), sơ đồ mạch điện, hình học, VÀ MỌI BẢNG SỐ LIỆU
+- KHÔNG liệt kê: văn bản thuần, công thức rời, logo, số trang, bảng câu hỏi Đúng-Sai (cột Đ/S — đọc thành text theo 7a), ô trống điền đáp án (7b)
+- caption: mô tả ngắn bằng tiếng Việt (vd: 'Đồ thị v-t', 'Bảng số liệu', 'Sơ đồ mạch RLC')
+- Nếu trang không có hình/bảng → figures: []
+</USER_REQUEST>
+
+{
+  "markdown": "**Câu 4.** Đồ thị li độ – khoảng cách ($u - x$) của một sóng truyền trên mặt nước được cho bởi như hình bên. {{FIGURE_1}} Xét tính đúng/sai của các phát biểu dưới đây?\n\n**a)** Biên độ sóng là $10\text{cm}$.\n\n**b)** Nếu tần số sóng là $40\text{Hz}$ thì tốc độ truyền sóng trên mặt nước là $36\text{m/s}$.\n\n**c)** Quãng đường mà một điểm trên mặt nước có sóng truyền qua đi được trong một chu kì sóng là $60\text{cm}$.\n\n**d)** Bước sóng là $60\text{cm}$.\n\nPHẦN III. Câu trắc nghiệm trả lời ngắn. Thí sinh trả lời từ câu 1 đến câu 6.\n\n**Câu 1.** Một sóng ngang hình sin truyền theo phương $Ox$ với phương trình: $u = 3\cos\left(\omega t - \dfrac{\pi x}{15}\right)$ (trong đó $u$ và $x$ tính bằng $\text{cm}$). Tỉ số giữa tốc độ cực đại của một phần tử môi trường khi có sóng truyền qua và tốc độ truyền sóng bằng bao nhiêu? (Kết quả làm tròn đến 1 chữ số sau dấu phẩy thập phân)\n\n**Câu 2.** Một người xách một xô nước đi trên đường, mỗi bước đi được $45\text{cm}$. Chu kì dao động riêng của nước trong xô là $1,5\text{s}$. Nước trong xô sóng sánh mạnh nhất khi người đó đi với vận tốc là bao nhiêu $\text{cm/s}$? (Kết quả được lấy đến phần nguyên).\n\n**Câu 3.** Một vật dao động điều hoà trên một quỹ đạo dài $8\text{cm}$ với chu kì dao động bằng $\dfrac{\pi}{2}\text{s}$. Tốc độ cực đại của vật trong quá trình dao động là bao nhiêu $(\text{cm/s})$? (Kết quả được lấy đến phần nguyên).\n\n**Câu 4.** Đồ thị biểu diễn mối quan hệ giữa động năng $W_d$ và thế năng $W_t$ của một vật dao động điều hoà có cơ năng $W_0$ như hình vẽ. Ở thời điểm $t$ nào đó, trạng thái năng lượng của dao động có vị trí M trên đồ thị, lúc này vật đang có li độ dao động $x = 3\text{cm}$. Cho biết chu kì biến thiên của động năng theo thời gian là $T_d = 0,5\text{s}$. Khi vật có trạng thái năng lượng ở vị trí N trên đồ thị thì vật dao động có tốc độ bằng bao nhiêu ($\pi\text{cm/s}$)? (Kết quả được lấy đến phần nguyên). {{FIGURE_2}}\n\n**Câu 5.** Một sóng ngang có tần số $10\text{Hz}$, lan truyền dọc theo một sợi dây đàn hồi rất dài với tốc độ $2\text{m/s}$. Khoảng cách ngắn nhất giữa hai điểm trên sợi dây dao động đồng pha nhau bằng bao nhiêu $(\text{cm})$? (Kết quả quy đổi đến phần nguyên).\n\n**Câu 6.** Trong thí nghiệm Y-âng về giao thoa với ánh sáng đơn sắc, khoảng cách từ mặt phẳng chứa hai khe đến màn quan sát là $1,5\text{m}$. Trên màn quan sát, hai điểm M và N đối xứng qua vân trung tâm có vân vân sáng bậc $4$. Dịch màn ra xa hai khe thêm một đoạn $50\text{cm}$ theo phương vuông góc với mặt phẳng chứa hai khe. So với lúc chưa dịch chuyển màn, số vân sáng trên đoạn MN lúc này giảm đi bao nhiêu vân? (Kết quả được lấy đến phần nguyên).",
+  "figures": [
+    {
+      "id": 1,
+      "bbox": [55.27, 2.37, 93.63, 11.58],
+      "caption": "Đồ thị u-x"
+    },
+    {
+      "id": 2,
+      "bbox": [67.06, 57.34, 93.81, 71.02],
+      "caption": "Đồ thị Wd-Wt"
+    }
+  ]
+}

@@ -73,6 +73,21 @@ CASES = [
     (r'$x_1 \text{ den } x_2$', r'\;\mathrm{den}\;'),          # từ nối: dấu cách = \;
     (r'$\frac{\mathrm{d}x}{\mathrm{d}t}$', r'\frac{\mathrm{d}x}{\mathrm{d}t}'),
     ('Câu 1. Vật chuyển động.', '='),                          # văn xuôi không đụng
+    # 26/11/2026 — đề "Rơi tự do": chỉ số ngang hàng + mũ đơn vị gia tốc tách rời
+    ('Hai vật có khối lượng m 1 < m 2 rơi tự do', '$m_{1} < m_{2}$'),
+    ('vận tốc tương ứng là v 1 và v 2 . Kết luận', '$v_{1}$ và $v_{2}$'),
+    ('Gọi t 1 , t 2 tương ứng là thời gian', '$t_{1}$, $t_{2}$'),
+    ('**A.** t 1 = t 2.', '$t_{1} = t_{2}$'),
+    ('t1 > t2 khi rơi', '$t_{1} > t_{2}$'),
+    ('lấy g = 9,8m/s 2 hoặc g = 10 m/s 2 )', r'$g = 9,8\mathrm{m/s}^2$ hoặc $g = 10\mathrm{m/s}^2$'),
+    ('rơi tự do tại nơi có g = 9,8 m/s 2 . Tính', r'$g = 9,8\mathrm{m/s}^2$'),
+    ('gia tốc 2 m/ s 2 trong 3 s', r'$2\mathrm{m/s}^2$'),
+    ('xe chạy 5 m/s 2 lần liên tiếp', '='),                    # không đủ căn cứ → giữ
+    ('V 2 lít khí ở áp suất', '='),
+    ('câu a 1 điểm; câu b 2 điểm', '='),
+    ('điểm A 1 và B 2', '='),
+    ('Trong 2 s đầu vật đi 5 m, 3 s sau đi 9 m', '='),
+    ('| a 1 | a 2 |', '='),
 ]
 
 # Đơn vị/tên điểm không còn \text{} (VPT); \text chỉ còn khi nội dung có dấu / lệnh lạ

@@ -40,6 +40,8 @@ GẮN HÌNH VÀO CÂU (mốc = dòng "Câu N"/"Bài N" hoặc câu dẫn "Sử d
 """
 from __future__ import annotations
 
+from core.chu_viet import TEXT_ONLY, nfc
+from core import pdf_page_memo as memo
 import re
 import unicodedata
 from typing import List, Optional
@@ -106,7 +108,7 @@ def page_rows(page) -> List[dict]:
     đường Nhập đề dùng hàng của importer._page_text_lines (cùng định dạng)."""
     frags = []
     try:
-        d = page.get_text('dict')
+        d = page.get_text('dict', flags=TEXT_ONLY)
     except Exception:
         return []
     for b in d.get('blocks', []):
@@ -114,7 +116,7 @@ def page_rows(page) -> List[dict]:
             continue
         for ln in b.get('lines', []):
             spans = ln.get('spans', [])
-            t = ''.join(s.get('text', '') for s in spans).strip()
+            t = nfc(''.join(s.get('text', '') for s in spans)).strip()
             if not t:
                 continue
             x0, y0, x1, y1 = ln.get('bbox', (0, 0, 0, 0))
@@ -292,7 +294,7 @@ def _option_labels(page) -> List[dict]:
     chữ) → [{'letter', 'rect'}]. Dòng "A. 2 cm" là phương án chữ — không tính."""
     out = []
     try:
-        d = page.get_text('dict')
+        d = page.get_text('dict', flags=TEXT_ONLY)
     except Exception:
         return out
     for b in d.get('blocks', []):
@@ -302,7 +304,7 @@ def _option_labels(page) -> List[dict]:
             spans = [s for s in ln.get('spans', []) if (s.get('text') or '').strip()]
             if not spans:
                 continue
-            text = ''.join(s.get('text', '') for s in spans)
+            text = nfc(''.join(s.get('text', '') for s in spans))
             rest = _OPT_LABEL_RE.sub('', text)
             if sum(ch.isalnum() for ch in rest) >= 3:
                 continue
@@ -366,12 +368,12 @@ def _lines_in(page, rect, frac: float = 0.6) -> List[str]:
     """Dòng chữ (lớp text) nằm phần lớn trong rect."""
     out = []
     try:
-        d = page.get_text('dict', clip=rect)
+        d = page.get_text('dict', clip=rect, flags=TEXT_ONLY)
     except Exception:
         return out
     for b in d.get('blocks', []):
         for ln in b.get('lines', []):
-            t = ''.join(s.get('text', '') for s in ln.get('spans', [])).strip()
+            t = nfc(''.join(s.get('text', '') for s in ln.get('spans', []))).strip()
             if not t:
                 continue
             lb = fitz.Rect(ln['bbox'])
@@ -384,7 +386,12 @@ def looks_like_ds_region(page, rect) -> bool:
     """Vùng là (một phần) bảng Đúng-Sai: ≥ 2 dòng nhận định a) b)…, hoặc có tiêu
     đề "Phát biểu | Đ | S". Bảng này đã thành các ý a)–d) dạng chữ → không cắt ảnh."""
     lines = _lines_in(page, rect)
-    if sum(1 for t in lines if _SUBITEM_LINE_RE.match(t)) >= 2:
+    subs = [t for t in lines if _SUBITEM_LINE_RE.match(t)]
+    if len(subs) >= 2:
+        return True
+    # Mẩu bảng Đ/S vắt sang trang sau (chỉ còn hàng "d) Mắt chúng ta không thể …"): 1 dòng
+    # nhận định là CÂU VĂN dài — nhãn hình con "a)", "(b) Hình 2" không dài như vậy
+    if any(sum(c.isalpha() for c in t) >= 20 for t in subs):
         return True
     cells = {t.strip() for t in lines}
     has_ds = bool(cells & {'Đ', 'Đúng', 'ĐÚNG'}) and bool(cells & {'S', 'Sai', 'SAI'})
@@ -463,7 +470,7 @@ def first_content_page(doc) -> Optional[int]:
     out = None
     for i in range(doc.page_count):
         try:
-            if _ANCHOR_LINE_RE.search(doc[i].get_text() or ''):
+            if _ANCHOR_LINE_RE.search(nfc(doc[i].get_text())):
                 out = i
                 break
         except Exception:
@@ -495,12 +502,18 @@ def is_blank_page(page) -> bool:
     try:
         if _meaningful_alnum(page) >= BLANK_MAX_ALNUM:
             return False
+        area = page.rect.width * page.rect.height
+        # Ảnh LỚN (≥ 25 % trang) → không phải trang trắng. Xét TRƯỚC bước dưới — cùng một
+        # phép thử với vòng lặp ở cuối, chỉ đưa lên sớm: _raster_rects cần "ảnh trang trí
+        # lặp" của CẢ tài liệu (sách scan 220 trang: 131 s), mà trang scan nào cũng dừng
+        # ở phép thử này.
+        if memo.any_big_image(page, 0.25):
+            return False
         if W._raster_rects(page, [], W._page_lines(page)):
             return False                      # có ảnh nội dung
         decor = W._decor_xrefs(page.parent)
-        area = page.rect.width * page.rect.height
         for im in page.get_images(full=True):
-            for r in page.get_image_rects(im[0]):
+            for r in memo.image_rects(page, im[0]):
                 # Ảnh LỚN → không bao giờ là trang trắng, kể cả ảnh "lặp cùng vị trí":
                 # ảnh nền trang SCAN nằm cùng chỗ trên mọi trang nên bị tính là trang
                 # trí lặp (từng làm cả đề scan bị bỏ là "trang trắng")
@@ -533,9 +546,10 @@ def hide_decor_images(page) -> int:
         if x not in decor:
             continue
         try:
-            rects = page.get_image_rects(x)
+            rects = memo.image_rects(page, x)
             if any(r.width * r.height >= 0.30 * area for r in rects):
                 continue
+            memo.mark_mutated(page.parent)    # từ đây tài liệu này không dùng bản nhớ nữa
             page.delete_image(x)
             n += 1
         except Exception:
@@ -547,17 +561,37 @@ def is_brand_line(text: str) -> bool:
     """Dòng chữ CHỈ là quảng bá ("TAILIEUONTHI.NET", "Tài Liệu Ôn Thi Group",
     "Fanpage: …") — không phải nội dung đề."""
     t = (text or '').strip()
-    if not t or len(t) > 45 or QSTART_RE.match(t) or _PART_HEADER_RE.match(t):
+    # dòng chân/đầu trang ghép nhiều nhãn: "🌐 ipclass.edu.vn | Tài Liệu Ôn Thi Group | …"
+    many = len(t) <= 130 and (t.startswith('🌐') or ('|' in t and len(_BRAND_RE.findall(t)) >= 2))
+    if not t or (len(t) > 45 and not many) or QSTART_RE.match(t) or _PART_HEADER_RE.match(t):
         return False
     if re.match(r'^\s*\(?[A-Da-d]\s*[.)]', t):
         return False                      # phương án / ý
     return bool(_BRAND_RE.search(t))
 
 
+def is_title_banner(page, rect) -> bool:
+    """Dải tiêu đề tài liệu ("LTƯ │ ĐỒ THỊ KHÍ LÍ TƯỞNG CƠ BẢN - BT"): rộng ≥ 50 % trang
+    và chứa dòng chữ IN HOA ≥ 12 chữ cái. Hình vật lý không bao giờ chứa câu in hoa dài
+    — trước đây dải này thành "hình" của Câu 1."""
+    try:
+        if rect.width < 0.5 * page.rect.width:
+            return False
+    except Exception:
+        return False
+    for t in _lines_in(page, rect):
+        letters = [c for c in t if c.isalpha()]
+        if len(letters) >= 12 and sum(c.isupper() for c in letters) >= 0.9 * len(letters):
+            return True
+    return False
+
+
 def not_figure_reason(page, rect) -> str:
     """Lý do một vùng KHÔNG được làm hình (dùng chung Nhập đề + PDF→Word)."""
     if looks_like_ds_region(page, rect):
         return 'bảng Đúng-Sai'
+    if is_title_banner(page, rect):
+        return 'dải tiêu đề'
     return brand_reason(page, rect)
 
 
@@ -596,6 +630,19 @@ def crop_png(page, rect, zoom: float = ZOOM, avoid=()) -> Optional[bytes]:
         return None
 
 
+def text_frame_rects(page) -> list:
+    """Vùng các KHUNG CHỮ của trang (xem pdf_word_figures.is_text_frame_rows)."""
+    from core import pdf_word_figures as W
+    out = []
+    try:
+        for t in memo.tables(page):
+            if not W.is_figure_like_table(t) and W.is_text_frame_table(t):
+                out.append(fitz.Rect(t.bbox))
+    except Exception:
+        pass
+    return out
+
+
 def figure_rects(page, extra_tables=()) -> list:
     """C1–C2: vùng hình (đã gộp mảnh chồng nhau, CHƯA gộp hàng) của 1 trang có lớp
     chữ. extra_tables: vùng bảng mà bên gọi đã cắt riêng (không lấy lại thành hình)."""
@@ -612,9 +659,20 @@ def figure_rects(page, extra_tables=()) -> list:
     H = page.rect.height
     grid = [r for r in grid
             if not (r.y1 < H * W.HEADER_FRAC or r.y0 > H * W.FOOTER_FRAC)
+            # dải tiêu đề đóng khung đầu trang ("Vật lý 11 | GV …") không phải đồ thị
+            and not (r.y0 < 0.05 * H and r.y1 < 0.20 * H)
             and W._text_cover(r, lines) < 0.35]
     all_tabs = list(tabs) + [fitz.Rect(t) for t in extra_tables or ()]
-    raw = W._raster_rects(page, all_tabs, lines) + W._vector_rects(page, all_tabs, lines) + grid
+    # KHUNG CHỮ ("Ví dụ n" / "Câu n" đóng khung viền): NÉT VIỀN của khung không phải
+    # hình. Mảnh vector trùm ≥ 80 % một khung mà bên trong là chữ → bỏ; sơ đồ nằm
+    # TRONG khung (ảnh nhúng / cụm nét riêng) vẫn là hình của ví dụ đó.
+    frames = text_frame_rects(page)
+    vec = W._vector_rects(page, all_tabs, lines)
+    if frames:
+        vec = [v for v in vec
+               if not any((v & f).get_area() >= 0.8 * f.get_area()
+                          and W._text_cover(v, lines) >= 0.15 for f in frames)]
+    raw = W._raster_rects(page, all_tabs, lines) + vec + grid
     raw = [r for r in raw if not W._mostly_inside(r, all_tabs, 0.5)]
     merged = W._merge_overlaps(raw) if raw else []
     out = []

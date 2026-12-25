@@ -45,6 +45,10 @@ _LABEL_RE = re.compile(r'^\s*\*{0,2}\(?\s*([A-Da-d])\s*\*{0,2}\s*\\?[.):]\*{0,2}
 # "Câu 3:", "Câu 3 (TH).", "**Bài 2.**" ở đầu đề — app tự ghi "Câu n."
 _Q_PFX = re.compile(r'^\s*\*{0,2}(?:câu|bài)\s*\d+\s*(?:\((?:NB|TH|VD|VDC|NB-TH)\))?'
                     r'\s*[.:)]?\s*\*{0,2}\s*', re.I)
+# Nhãn mức độ có sẵn trong đề gốc: "Câu 3 (TH).", hoặc "(TH). …" khi bộ nhập đề đã bỏ chữ
+# "Câu 3" — giữ riêng làm NHÃN GỐC để đối chiếu (R13), không đưa vào đề / không gửi AI
+_SRC_LV = re.compile(r'^\s*\*{0,2}(?:(?:câu|bài)\s*\d+\s*)?\(\s*(NB|TH|VD|VDC|NB-TH)\s*\)'
+                     r'\s*[.:)]?\s*\*{0,2}\s*', re.I)
 # Dòng mở đầu bằng nhãn phương án / ý, "Câu n", "PHẦN", "Đáp án:", "Lời giải" — Azota
 # sẽ hiểu nhầm cấu trúc → nối vào dòng trước (chỉ đổi chỗ xuống dòng, không đổi chữ)
 _RISKY_LINE = re.compile(r'^\s*\*{0,3}\s*(?:\(?[A-Da-d]\s*\*{0,2}\s*[.)](?!\d)|câu\s*\d+\s*[.:]'
@@ -141,10 +145,12 @@ def _plan_question(sec, q, kind, n):
     from core.shared_stem import context_for
 
     text, opts = split_options_from_text(q.text, q.options)
-    text = _Q_PFX.sub('', text or '', count=1)
+    m = _SRC_LV.match(text or '')
+    text = _SRC_LV.sub('', text, count=1) if m else _Q_PFX.sub('', text or '', count=1)
     ctx, ctx_imgs, _ = context_for(sec, q)
     it = {'q': q, 'n': n, 'kind': kind, 'ctx': ctx, 'ctx_imgs': ctx_imgs, 'text': text,
-          'items': [], 'answer': None, 'ai_answer': None, 'source': '', 'notes': []}
+          'items': [], 'answer': None, 'ai_answer': None, 'source': '', 'notes': [],
+          'src_level': m.group(1).upper() if m else ''}
     notes = it['notes']
 
     if kind == 'mcq':
@@ -216,6 +222,8 @@ def _plan_question(sec, q, kind, n):
     lost = [im.filename or '?' for im in pics if _img_missing(im)]
     if lost:
         notes.append('thiếu file hình: ' + ', '.join(lost))
+    from core.muc_do import row_info
+    it['lv'] = row_info(it)        # mức độ: Thầy duyệt / AI đề xuất (core/muc_do.py)
     return it
 
 
@@ -255,12 +263,39 @@ def plan_json(plan: dict) -> dict:
             rows.append({'id': it['q'].id, 'n': it['n'], 'kind': it['kind'],
                          'preview': _preview_text(it), 'n_items': len(it['items']),
                          'answer': ans or '', 'ai_answer': ai or '',
-                         'source': it['source'], 'notes': it['notes']})
+                         'source': it['source'], 'notes': it['notes'],
+                         'lv': it['lv'], 'src_level': it['src_level']})
             n_warn += bool(it['notes'])
             n_q += 1
         parts.append({'roman': p['roman'], 'kind': p['kind'], 'title': p['title'],
                       'label': p['label'], 'questions': rows})
-    return {'parts': parts, 'skipped': plan['skipped'], 'n_questions': n_q, 'n_warn': n_warn}
+    return {'parts': parts, 'skipped': plan['skipped'], 'n_questions': n_q, 'n_warn': n_warn,
+            'levels': level_summary(plan)}
+
+
+def level_summary(plan: dict) -> dict:
+    """Phân bố mức THẦY ĐÃ DUYỆT (còn hiệu lực), đếm theo ý (câu Đúng–Sai đếm từng ý). Chỉ
+    để Thầy xem — không bao giờ tự đổi mức cho đủ tỉ lệ (R14)."""
+    from core.muc_do import LEVELS, AZOTA_CODE
+    counts = {k: 0 for k in LEVELS}
+    n_items = n_ai = n_stale = 0
+    for p in plan['parts']:
+        for it in p['items']:
+            lv = it['lv']
+            n_items += len(lv['ids'])
+            for i in lv['ids']:
+                if i in lv['approved']:
+                    counts[lv['approved'][i]] += 1
+                elif i in lv['stale']:
+                    n_stale += 1
+            if lv['ai_fresh']:
+                n_ai += sum(1 for x in lv['ai'].get('items', []) if x.get('level'))
+    azota = {'NB': 0, 'TH': 0, 'VD': 0}
+    for k, v in counts.items():
+        azota[AZOTA_CODE[k]] += v
+    n_ok = sum(counts.values())
+    return {'counts': counts, 'azota': azota, 'n_items': n_items, 'n_approved': n_ok,
+            'n_unapproved': n_items - n_ok, 'n_stale': n_stale, 'n_ai': n_ai}
 
 
 def default_title(doc: Document) -> str:
@@ -309,12 +344,17 @@ def _join_risky(lines: list) -> list:
 
 
 class _Writer:
-    def __init__(self, with_solutions: bool):
+    def __init__(self, with_solutions: bool, level_tags: bool = False,
+                 tf_item_tags: bool = False):
         from docx import Document as DocxDoc
         self.d = DocxDoc()
         self.tmp = tempfile.mkdtemp(prefix='vatly_azota_')
         self.with_sol = with_solutions
+        # Mức Thầy duyệt → "Câu 1 (NB)." (docs.azota.vn). Đúng–Sai: Azota chưa công bố cú pháp
+        # theo ý → chỉ ghi "a) (NB)" khi Thầy bật thử
+        self.level_tags, self.tf_item_tags = level_tags, tf_item_tags
         self.pics_want = self.pics_put = 0
+        self.lv_want = self.lv_put = 0
         self._setup()
 
     # khung trang — đúng azota_build.setup
@@ -447,17 +487,31 @@ class _Writer:
         if sol and sol.strip():
             self.field(sol, lead=p)
 
+    def _level_codes(self, it) -> dict:
+        """{ý: mã Azota} của các ý Thầy đã duyệt (còn hiệu lực) sẽ ghi vào file."""
+        from core.muc_do import azota_code
+        if not self.level_tags or (it['kind'] == 'tf' and not self.tf_item_tags):
+            return {}
+        lv = it['lv']
+        self.lv_want += len(lv['ids'])
+        codes = {i: azota_code(lv['approved'][i]) for i in lv['ids'] if i in lv['approved']}
+        self.lv_put += len(codes)
+        return codes
+
     def question(self, it):
         q, kind = it['q'], it['kind']
+        codes = self._level_codes(it)
         p = self.para()
-        self.bold(p, f'Câu {it["n"]}.')
+        tag = f' ({codes["chung"]})' if kind != 'tf' and codes.get('chung') else ''
+        self.bold(p, f'Câu {it["n"]}{tag}.')
         stem = '\n'.join(x for x in (it['ctx'], it['text']) if x and x.strip())
         self.field(stem, lead=p)
         # Câu ghép: Azota trộn câu khi giao đề → mỗi câu phải tự mang dữ liệu + hình chung
         self.pictures_block(it['ctx_imgs'])
         self.pictures_block(q.images)
         if kind in ('mcq', 'tf'):
-            labels = MCQ_LABELS if kind == 'mcq' else TF_LABELS
+            labels = MCQ_LABELS if kind == 'mcq' else [
+                L + (f' ({codes[L[0]]})' if codes.get(L[0]) else '') for L in TF_LABELS]
             items = it['items'][:4]
             if kind == 'mcq':
                 marked = {'ABCD'.index(it['answer'])} if it['answer'] else set()
@@ -500,14 +554,17 @@ class _Writer:
 
 
 def export_azota(doc: Document, output_path: str, title: str = None, header=None,
-                 with_solutions: bool = True) -> dict:
-    """Ghi file .docx form Azota. Trả báo cáo {parts, notes, pics_want, pics_put}."""
+                 with_solutions: bool = True, level_tags: bool = False,
+                 tf_item_tags: bool = False) -> dict:
+    """Ghi file .docx form Azota. Trả báo cáo {parts, notes, pics_want, pics_put, lv_want,
+    lv_put}. level_tags: ghi mức Thầy đã duyệt "Câu n (NB)." — CHỈ mức đã duyệt cho đúng bản
+    đề hiện tại, không bao giờ ghi đề xuất AI."""
     from docx.shared import Pt
     plan = build_plan(doc)
     if not plan['parts']:
         raise ValueError('Tài liệu không có câu hỏi nào để đưa vào đề Azota')
     header = DEFAULT_HEADER if header is None else [h.strip() for h in header if h and h.strip()]
-    w = _Writer(with_solutions)
+    w = _Writer(with_solutions, level_tags, tf_item_tags)
     try:
         for k, line in enumerate(header):
             w.font(w.para('center').add_run(_clean_ctrl(line)), bold=k > 0)
@@ -533,4 +590,5 @@ def export_azota(doc: Document, output_path: str, title: str = None, header=None
              for p in plan['parts'] for it in p['items'] for n in it['notes']]
     return {'parts': [(p['roman'], p['kind'], len(p['items'])) for p in plan['parts']],
             'notes': notes, 'skipped': plan['skipped'],
-            'pics_want': w.pics_want, 'pics_put': w.pics_put}
+            'pics_want': w.pics_want, 'pics_put': w.pics_put,
+            'lv_want': w.lv_want, 'lv_put': w.lv_put}

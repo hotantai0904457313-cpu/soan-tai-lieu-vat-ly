@@ -5,6 +5,8 @@ Footer: - X -
 """
 import os, re, tempfile, uuid
 from typing import Optional
+from core.question_kind import label_of
+from core.shared_stem import join_wrapped_intro
 from core.document_model import Document, Section, Question
 from config import LOGO_PATH
 
@@ -291,6 +293,15 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                 sec_items.append(Paragraph(_xml(section.label), style_section))
             if section.intro:
                 sec_items.append(Paragraph(_xml(section.intro), style_intro))
+            for img in getattr(section, 'images', None) or []:
+                img_path = _raster_path(os.path.join(IMG_DIR, img.filename), tmp_dir)
+                if img_path:
+                    try:
+                        sec_items.append(RLImage(img_path, kind='proportional',
+                                                 width=min(14*cm, CONTENT_W * 0.9),
+                                                 height=8*cm))
+                    except Exception:
+                        pass
             if sec_items:
                 story.extend(sec_items)
 
@@ -300,7 +311,7 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                 # Câu ghép: đoạn dữ liệu chung in MỘT lần, ngay trước câu đầu nhóm
                 if (q.shared_context or q.shared_images) and q.group_id:
                     if q.shared_context:
-                        story.extend(_math_paragraph(q.shared_context, style_q_math,
+                        story.extend(_math_paragraph(join_wrapped_intro(q.shared_context), style_q_math,
                                                      tmp_dir, fontsize=12))
                     for img in q.shared_images or []:
                         img_path = _raster_path(os.path.join(IMG_DIR, img.filename), tmp_dir)
@@ -314,7 +325,7 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
 
                 # Câu hỏi — LUÔN qua _math_paragraph: LaTeX có thể xuất hiện cả
                 # khi không có dấu $ (AI/file gốc viết \frac, \sqrt trần)
-                q_prefix = f'<b>Câu {q.number}.</b> '
+                q_prefix = f'<b>{label_of(q)} {q.number}.</b> '
                 q_text, q_options = _split_opts(q)
                 q_block.extend(_math_paragraph(q_text, style_q_math, tmp_dir,
                                                fontsize=12, prefix=q_prefix))
@@ -439,7 +450,9 @@ def _split_md_tables(text: str):
             buf_text.clear()
 
     def flush_tbl():
-        if len(buf_tbl) >= 2:
+        # bảng 1 hàng ≥ 3 ô ("| Tia Gamma | Tia X | A | … |" — thang sóng) cũng là bảng,
+        # không in nguyên dấu | ra Word
+        if len(buf_tbl) >= 2 or (len(buf_tbl) == 1 and buf_tbl[0].strip().count('|') >= 4):
             rows = []
             for ln in buf_tbl:
                 if _TABLE_SEP_RE.match(ln) and set(ln.replace('|', '').replace(' ', '')) <= set(':-'):
@@ -514,6 +527,9 @@ def _render_table_png(rows, tmp_dir: str, dpi: int = 160):
 # Tách đáp án A/B/C/D + Câu/Bài/PHẦN xuống dòng (string-based, dùng cho export Word/PDF).
 # Cùng quy tắc với pdf_to_word._apply_bold_formatting nhưng làm trên chuỗi.
 _EX_HEADER = r'(?:C[aâ]u|B[àa]i)\s+\d+\s*[.:]|PH[ẦA]N\b'
+_NO_BREAK_BEFORE_RE = re.compile(
+    r'(?:\bv[àa]|\bho[ặa]c|\bđ[ếe]n|\bt[ớo]i|\bcho|\bt[ừu]|\bv[ớo]i|[,;&\-–])\s*\**$',
+    re.IGNORECASE)
 
 
 def _format_exam_text(text: str) -> str:
@@ -521,8 +537,14 @@ def _format_exam_text(text: str) -> str:
     tô đậm đầu dòng. Trả về chuỗi có '\\n' để emit_field tách thành paragraph."""
     if not text:
         return text
-    # 1) Câu/Bài/PHẦN dính cuối dòng trước → xuống dòng (giữ ** nếu có)
-    text = re.sub(r'(?<=\S)[ \t]+(\*{0,2}(?:' + _EX_HEADER + r'))', r'\n\1', text)
+    # 1) Câu/Bài/PHẦN dính cuối dòng trước → xuống dòng (giữ ** nếu có). TRỪ khi nằm
+    #    trong danh sách số của câu dẫn: "…cho Câu 28 và Câu 29: …" từng bị ngắt thành
+    #    dòng "Câu 29:" đứng TRƯỚC Câu 28 (Thầy báo "thứ tự câu bị đổi")
+    def _brk(m):
+        if _NO_BREAK_BEFORE_RE.search(m.string[max(0, m.start() - 20):m.start()]):
+            return m.group(0)
+        return '\n' + m.group(1)
+    text = re.sub(r'(?<=\S)[ \t]+(\*{0,2}(?:' + _EX_HEADER + r'))', _brk, text)
     # 2) Tách KHỐI đáp án A→B→C→D (đủ 4, đúng thứ tự) — an toàn, không nhầm "vật B."
     _opt = lambda L: r'\*{0,2}\(?' + L + r'\*{0,2}(?:\)|\s*\\?[.):])\*{0,2}[ \t]'
     # [ \t]*\n?[ \t]* : nuốt xuống dòng sẵn có trước A. để không sinh dòng trống
@@ -816,6 +838,13 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
 
         if section.intro:
             emit_field(section.intro, size=12)
+        for img in getattr(section, 'images', None) or []:
+            p_img = _raster_path(os.path.join(IMG_DIR, img.filename), tmp_dir)
+            if p_img:
+                try:
+                    docx.add_paragraph().add_run().add_picture(p_img, width=Cm(14))
+                except Exception:
+                    pass
 
         for q in section.questions:
             # Bản đáp án: xác định phương án ĐÚNG để gạch chân
@@ -845,13 +874,13 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
             if (q.shared_context or q.shared_images) and q.group_id:
                 p_ctx = docx.add_paragraph()
                 p_ctx.paragraph_format.space_before = Pt(6)
-                emit_field(q.shared_context or '', size=12, lead_para=p_ctx)
+                emit_field(join_wrapped_intro(q.shared_context or ''), size=12, lead_para=p_ctx)
                 for img in q.shared_images or []:
                     add_picture_para(docx, img, 8)
 
             p = docx.add_paragraph()
             p.paragraph_format.space_before = Pt(6)   # tách câu, nội dung trong câu sát nhau
-            r_num = p.add_run(f'Câu {q.number}. ')
+            r_num = p.add_run(f'{label_of(q)} {q.number}. ')
             set_font(r_num, bold=True, size=12)
             # Đáp án có thể nằm inline trong q.text → truyền correct để gạch chân
             emit_field(q_text, size=12, lead_para=p,

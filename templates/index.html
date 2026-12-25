@@ -13,93 +13,82 @@
 <body>
 
 <!-- ══ TOOLBAR ══════════════════════════════════════════════════ -->
+<!-- Đợt 2 (25/12/2026): thanh trên chỉ còn tên tài liệu + Xem trước · Lưu · Xuất.
+     Thư viện, Nhập đề, Công cụ, Cài đặt nằm ở cột trái (#rail). -->
 <div id="toolbar">
-  <div class="app-title">⚛ Vật Lý <span>THPT</span></div>
+  <div class="app-title"><i class="app-mark"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nguyen-tu"></use></svg></i>Vật Lý <span>THPT</span></div>
 
-  <button class="tb-btn" onclick="toggleSidebar()" title="Thư viện tài liệu">
-    📚 Thư viện
+  <button class="tb-doc" id="btn-doc-info" onclick="openSaveModal(true)"
+          title="Sửa thông tin tài liệu (tên, lớp, chương, loại…)">
+    <span id="tb-doc-name">Chưa mở tài liệu</span>
+    <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-but"></use></svg>
   </button>
-  <div class="import-group">
-    <button class="tb-btn import-type-btn" onclick="triggerImportImg()" title="Nhập ảnh (JPG, PNG, ...)">📷</button>
-    <button class="tb-btn import-type-btn" onclick="triggerImportPdf()" title="Nhập PDF">📄</button>
-    <button class="tb-btn import-type-btn primary" onclick="triggerImportWord()" title="Nhập Word (DOCX)">📝 Nhập</button>
-  </div>
-  <input type="file" id="file-img"  accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.tiff,.bmp"
-         style="display:none" onchange="onFileSelectedAny(this,'image')">
-  <input type="file" id="file-pdf"  accept=".pdf"
-         style="display:none" onchange="onFileSelectedAny(this,'pdf')">
-  <input type="file" id="file-word" accept=".docx,.doc"
-         style="display:none" onchange="onFileSelectedAny(this,'word')">
-
-  <button class="tb-btn" onclick="openP2W()"
-          title="Chuyển PDF (kể cả bản scan) sang Word — giữ công thức sửa được, ảnh, bảng">
-    📄→📝 PDF sang Word
-  </button>
-
-  <button class="tb-btn" onclick="openP2MD()"
-          title="OCR PDF scan bằng Gemini → Markdown sạch để nạp vào NotebookLM">
-    📄→📑 PDF sang Markdown
-  </button>
-
-  <button class="tb-btn" onclick="openDocxImg()"
-          title="Word bài tập → file Word chỉ gồm số câu + hình của câu đó, đã làm nét">
-    🖼 Tách hình theo câu
-  </button>
-
-  <div class="tb-sep"></div>
-
-  <button class="tb-btn" onclick="saveDocument()">💾 Lưu</button>
-  <button class="tb-btn" id="btn-doc-info" onclick="openSaveModal(true)" title="Sửa thông tin tài liệu (lớp, chương, loại...)">ℹ Thông tin</button>
-  <div class="export-group" id="export-grp-student">
-    <button class="tb-btn export-main-btn" onclick="exportAs('student','pdf')">📄 Học sinh</button>
-    <button class="tb-btn export-arrow-btn" onclick="toggleExportMenu('student');event.stopPropagation()">▼</button>
-    <div class="export-menu" id="export-menu-student">
-      <div onclick="exportAs('student','pdf')">📄 Xuất PDF</div>
-      <div onclick="exportAs('student','word')">📝 Xuất Word</div>
-    </div>
-  </div>
-  <div class="export-group" id="export-grp-answer">
-    <button class="tb-btn export-main-btn primary" onclick="exportAs('answer','pdf')">📋 Đáp án</button>
-    <button class="tb-btn export-arrow-btn primary" onclick="toggleExportMenu('answer');event.stopPropagation()">▼</button>
-    <div class="export-menu" id="export-menu-answer">
-      <div onclick="exportAs('answer','pdf')">📄 Xuất PDF</div>
-      <div onclick="exportAs('answer','word')">📝 Xuất Word</div>
-      <div onclick="closeAllExportMenus();openAzota()">📤 Xuất đề Azota</div>
-    </div>
-  </div>
-  <button class="tb-btn" onclick="showPrintPreview()">🖨 Xem trước</button>
-  <button class="tb-btn" onclick="exportAnswerTable()" title="Xuất bảng đáp án tổng hợp (.xlsx)">
-    📊 Bảng đáp án
-  </button>
-
-  <div class="tb-sep"></div>
-
-  <!-- Ẩn/Hiện đáp án nhanh -->
-  <button class="tb-btn" onclick="toggleAllSolutions(true)" title="Hiện tất cả lời giải">👁 Bản đáp án</button>
-  <button class="tb-btn" onclick="toggleAllSolutions(false)" title="Ẩn tất cả lời giải">🙈 Bản học sinh</button>
+  <span id="tb-save-state" aria-live="polite"></span>
 
   <div class="tb-spacer"></div>
 
-  <div id="status-indicator">
+  <div id="status-indicator" title="Kết nối internet (cần cho các chức năng AI)">
     <div id="status-dot"></div>
     <span id="status-text">Đang kiểm tra...</span>
   </div>
 
-  <div class="tb-sep"></div>
-  <button class="tb-btn" onclick="openSettings()">⚙ Cài đặt</button>
+  <button class="tb-btn" onclick="showPrintPreview()" title="Xem trước bản in"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-in"></use></svg> Xem trước</button>
+  <button class="tb-btn" onclick="saveDocument()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-luu"></use></svg> Lưu</button>
+  <button class="tb-btn primary" id="btn-xuat" onclick="openXuat()"
+          title="Xuất đề, bản đáp án, tài liệu bài tập, đề Azota, bảng đáp án"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xuat"></use></svg> Xuất</button>
 </div>
+
+<!-- Ô chọn file (ẩn). file-any: nút "Nhập đề" — tự nhận ảnh / PDF / Word. -->
+<input type="file" id="file-any" accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.tiff,.bmp,.pdf,.docx,.doc"
+       style="display:none" onchange="onFileSelectedAuto(this)">
+<input type="file" id="file-img"  accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.tiff,.bmp"
+       style="display:none" onchange="onFileSelectedAny(this,'image')">
+<input type="file" id="file-pdf"  accept=".pdf"
+       style="display:none" onchange="onFileSelectedAny(this,'pdf')">
+<input type="file" id="file-word" accept=".docx,.doc"
+       style="display:none" onchange="onFileSelectedAny(this,'word')">
 
 <!-- ══ MAIN ═════════════════════════════════════════════════════ -->
 <div id="main">
 
+  <!-- Cột trái: điều hướng -->
+  <nav id="rail" aria-label="Điều hướng">
+    <button class="rail-btn" id="rail-thu-vien" onclick="toggleSidebar()" aria-pressed="false"
+            title="Tài liệu đã lưu"><i class="ic-o mau-lam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thu-vien"></use></svg></i><span>Thư viện</span></button>
+    <button class="rail-btn" id="rail-nhap" onclick="triggerImportAny()"
+            title="Nhập đề từ file Word, PDF hoặc ảnh — tự nhận loại file"><i class="ic-o mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg></i><span>Nhập đề</span></button>
+    <button class="rail-btn" id="rail-cong-cu" onclick="toggleRailMenu(event)" aria-haspopup="true" aria-expanded="false"
+            title="PDF sang Word, PDF sang Markdown, tách hình, tách bản"><i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cong-cu"></use></svg></i><span>Công cụ</span></button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" id="rail-cai-dat" onclick="openSettings()"
+            title="Khóa AI, model, thông tin trường, thư mục lưu"><i class="ic-o mau-tim"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg></i><span>Cài đặt</span></button>
+  </nav>
+
+  <!-- Bảng Công cụ (mở từ cột trái) -->
+  <div id="rail-menu" role="menu" aria-label="Công cụ">
+    <div class="rail-menu-title">Công cụ</div>
+    <button role="menuitem" onclick="closeRailMenu();openP2W()">
+      <i class="ic-o mau-lam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep-chu"></use></svg></i><span><b>PDF sang Word</b><small>Kể cả bản scan · giữ công thức, hình, bảng</small></span>
+    </button>
+    <button role="menuitem" onclick="closeRailMenu();openP2MD()">
+      <i class="ic-o mau-tim"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg></i><span><b>PDF sang Markdown</b><small>Đọc PDF scan thành văn bản cho NotebookLM</small></span>
+    </button>
+    <button role="menuitem" onclick="closeRailMenu();openDocxImg()">
+      <i class="ic-o mau-hong"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-hinh"></use></svg></i><span><b>Tách hình theo câu</b><small>Word bài tập → số câu + hình đã làm nét</small></span>
+    </button>
+    <button role="menuitem" onclick="closeRailMenu();openTach()">
+      <i class="ic-o mau-vang"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tach"></use></svg></i><span><b>Tách bản HS / GV</b><small>Bản gốc đã chạy VPT → Bản HS + Bản GV</small></span>
+    </button>
+  </div>
+
   <!-- Sidebar thư viện -->
   <div id="sidebar" class="hidden">
     <div id="sidebar-header">
-      📚 Thư viện tài liệu
-      <button onclick="toggleSidebar()" title="Đóng">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thu-vien"></use></svg> Thư viện tài liệu
+      <button onclick="toggleSidebar()" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div id="sidebar-search">
-      <input type="text" placeholder="🔍 Tìm tài liệu..." oninput="searchDocs(this.value)">
+      <input type="text" placeholder="Tìm tài liệu..." oninput="searchDocs(this.value)">
     </div>
     <div id="sidebar-filters">
       <button class="filter-tab active" onclick="setSidebarFilter(null, this)">Tất cả</button>
@@ -115,14 +104,14 @@
   </div>
 
   <!-- Panel trái — File gốc -->
-  <div id="panel-left" class="panel">
+  <div id="panel-left" class="panel collapsed">
     <div class="panel-header">
-      📄 File gốc (chỉ xem)
-      <button onclick="toggleLeftPanel()" title="Thu gọn/mở rộng">⇄</button>
+      <i class="ic-o ic-o-s mau-lam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg></i> File gốc (chỉ xem)
+      <button onclick="toggleLeftPanel()" title="Thu gọn/mở rộng" aria-label="Thu gọn/mở rộng">⇄</button>
     </div>
     <div class="panel-body" id="original-body">
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-muted);gap:10px;padding:30px;text-align:center;">
-        <div style="font-size:48px;">📄</div>
+        <div><svg class="ic ic-lg" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg></div>
         <div style="font-size:13px;">File gốc sẽ hiển thị ở đây sau khi import</div>
       </div>
     </div>
@@ -134,13 +123,37 @@
   <!-- Panel phải — Editor -->
   <div id="panel-right" class="panel">
     <div class="panel-header">
-      ✏️ Tài liệu đang làm việc
+      <i class="ic-o ic-o-s mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-but"></use></svg></i> Tài liệu đang làm việc
       <span class="badge" id="q-count-badge">0 câu</span>
       <span class="badge info-badge" id="doc-info-badge" style="display:none;margin-left:4px;"></span>
+      <span class="ph-spacer"></span>
+      <button class="ph-btn" id="btn-doi-chieu" onclick="toggleLeftPanel()" aria-pressed="false"
+              title="Hiện / ẩn file gốc bên trái để đối chiếu. Ẩn đi thì vùng soạn rộng cả màn hình."><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-doi-chieu"></use></svg> File gốc</button>
+      <span class="ph-label">Lời giải</span>
+      <span class="seg" id="sol-seg" role="group" aria-label="Hiện hoặc ẩn lời giải của cả đề">
+        <button class="seg-btn on" id="sol-seg-hien" onclick="toggleAllSolutions(true)" aria-pressed="true" title="Hiện lời giải của mọi câu (bản đáp án)">Hiện</button>
+        <button class="seg-btn" id="sol-seg-an" onclick="toggleAllSolutions(false)" aria-pressed="false" title="Ẩn lời giải của mọi câu (bản học sinh)">Ẩn</button>
+      </span>
     </div>
 
+    <!-- Thanh việc AI (đợt 3: dời từ đáy lên trên vùng soạn) -->
+    <div id="ai-panel">
+      <div id="ai-panel-inner">
+        <span class="grp-lb grp-ai"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ai"></use></svg> Trợ lý AI</span>
+        <button class="btn btn-primary ai-btn nhom-ai"
+                onclick="solveAll()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ai"></use></svg> Giải toàn đề</button>
+        <button class="btn btn-secondary ai-btn nhom-ai"
+                onclick="reviewDoc()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tim"></use></svg> Nhận xét đề</button>
+        <button class="tb-btn ai-btn" id="scope-chip" onclick="openScopeModal()"
+                title="Giới hạn kiến thức AI được dùng khi giải — để lời giải đúng tầm học sinh đã học"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg> Phạm vi: Không ràng buộc</button>
+        <div class="ai-spinner" id="ai-spinner"></div>
+        <div id="ai-status-text" style="font-size:12px;color:var(--text-muted);"></div>
+        <div id="ai-review-box"></div>
+      </div>
+    </div>
     <!-- Toolbar editor -->
-    <div id="editor-toolbar">
+    <div id="editor-toolbar" class="idle">
+      <span class="grp-lb grp-soan">Soạn thảo</span>
       <button class="ed-btn" onclick="document.execCommand('bold')" title="In đậm"><b>B</b></button>
       <button class="ed-btn" onclick="document.execCommand('italic')" title="Nghiêng"><i>I</i></button>
       <button class="ed-btn" onclick="document.execCommand('underline')" title="Gạch chân"><u>U</u></button>
@@ -153,49 +166,83 @@
         <option value="6">18pt</option>
       </select>
       <div class="ed-sep"></div>
-      <button class="ed-btn" id="btn-math" onclick="toggleMathPanel(this)" title="Chèn ký hiệu Vật lý">∑ Ký hiệu</button>
+      <button class="ed-btn nhom-ly" id="btn-math" onclick="toggleMathPanel(this)" title="Chèn ký hiệu Vật lý">∑ Ký hiệu</button>
       <div class="ed-sep"></div>
-      <button class="ed-btn" onclick="document.execCommand('justifyLeft')" title="Căn trái">⬅</button>
-      <button class="ed-btn" onclick="document.execCommand('justifyCenter')" title="Căn giữa">↔</button>
-      <button class="ed-btn" onclick="document.execCommand('justifyRight')" title="Căn phải">➡</button>
+      <button class="ed-btn" onclick="document.execCommand('justifyLeft')" title="Căn trái" aria-label="Căn trái">←</button>
+      <button class="ed-btn" onclick="document.execCommand('justifyCenter')" title="Căn giữa" aria-label="Căn giữa">↔</button>
+      <button class="ed-btn" onclick="document.execCommand('justifyRight')" title="Căn phải" aria-label="Căn phải">→</button>
       <div class="ed-sep"></div>
       <label style="font-size:12px;color:var(--text-muted);cursor:pointer;">
         <input type="color" onchange="document.execCommand('foreColor',false,this.value)"
                style="width:22px;height:22px;border:none;cursor:pointer;" title="Màu chữ">
-        🎨
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-mau"></use></svg>
       </label>
     </div>
 
     <!-- Nội dung editor -->
     <div id="editor-content" contenteditable="false">
-      <div class="empty-state" id="empty-state-msg">
-        <div class="empty-icon">📝</div>
-        <h3>Chưa có tài liệu</h3>
-        <p>Bấm <strong>📂 Nhập file</strong> ở trên để bắt đầu,<br>hoặc mở tài liệu từ <strong>📚 Thư viện</strong>.</p>
-        <button class="btn btn-primary" onclick="triggerImportWord()" style="margin-top:12px;">
-          📂 Nhập file ngay
-        </button>
+      <div class="start" id="empty-state-msg" ondragover="startDragOver(event)" ondragleave="startDragLeave(event)" ondrop="startDrop(event)">
+        <div class="start-hero">
+          <i class="start-mark"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nguyen-tu"></use></svg></i>
+          <div>
+            <h2>Bắt đầu soạn tài liệu Vật lí</h2>
+            <p>Nhập đề có sẵn, để AI giải và nhận diện mức độ, rồi xuất bản học sinh, bản đáp án hoặc đề Azota.</p>
+          </div>
+        </div>
+        <div class="start-grid">
+          <button class="start-card" onclick="triggerImportAny()"><i class="ic-o mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg></i><span><b>Nhập đề</b><small>Word, PDF hoặc ảnh</small></span></button>
+          <button class="start-card" onclick="openLibrary()"><i class="ic-o mau-lam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thu-vien"></use></svg></i><span><b>Mở Thư viện</b><small>Tài liệu đã lưu</small></span></button>
+          <button class="start-card" onclick="openP2W()"><i class="ic-o mau-tim"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep-chu"></use></svg></i><span><b>PDF sang Word</b><small>Kể cả bản scan</small></span></button>
+          <button class="start-card" onclick="openTach()"><i class="ic-o mau-vang"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tach"></use></svg></i><span><b>Tách bản HS / GV</b><small>Từ bản gốc đã chạy VPT</small></span></button>
+        </div>
+        <div class="start-drop"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg> Kéo và thả file Word, PDF hoặc ảnh vào đây</div>
       </div>
     </div>
 
-    <!-- AI Panel -->
-    <div id="ai-panel">
-      <div id="ai-panel-inner">
-        <button class="tb-btn ai-btn" style="background:var(--navy);color:#fff;border-color:var(--navy);"
-                onclick="solveAll()">🤖 Giải toàn đề</button>
-        <button class="tb-btn ai-btn" style="background:#6b21a8;color:#fff;border-color:#6b21a8;"
-                onclick="reviewDoc()">🔍 Nhận xét đề</button>
-        <button class="tb-btn ai-btn" style="background:#0f766e;color:#fff;border-color:#0f766e;"
-                onclick="openAzota()" title="Xuất đề đã giải ra form Azota (.docx): PHẦN I–IV, dấu * đáp án, Lời giải:, Đáp án:">📤 Xuất đề Azota</button>
-        <button class="tb-btn ai-btn" id="scope-chip" onclick="openScopeModal()"
-                title="Giới hạn kiến thức AI được dùng khi giải — để lời giải đúng tầm học sinh đã học">⚙ Phạm vi: Không ràng buộc</button>
-        <div class="ai-spinner" id="ai-spinner"></div>
-        <div id="ai-status-text" style="font-size:12px;color:var(--text-muted);"></div>
-        <button onclick="toggleAIPanel()" style="margin-left:auto;background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:13px;" title="Thu/mở panel AI">▼</button>
-        <div id="ai-review-box"></div>
+  </div>
+
+  <!-- Ngăn phải theo ngữ cảnh (đợt 3, 25/12/2026): Câu đang chọn · Cả tài liệu -->
+  <aside id="ctx" aria-label="Ngăn thông tin">
+    <div class="ctx-tabs" role="tablist">
+      <button class="ctx-tab on" id="ctx-tab-cau" role="tab" aria-selected="true" onclick="ctxTab('cau')">Câu đang chọn</button>
+      <button class="ctx-tab" id="ctx-tab-doc" role="tab" aria-selected="false" onclick="ctxTab('doc')">Cả tài liệu</button>
+    </div>
+    <div class="ctx-body" id="ctx-cau" role="tabpanel">
+      <div class="ctx-empty" id="ctx-cau-empty">Bấm vào một câu ở vùng soạn để xem và chỉnh:<br>đáp án, lời giải, số dòng kẻ, mức độ, thêm / xoá câu.</div>
+      <div id="ctx-cau-body"></div>
+    </div>
+    <div class="ctx-body" id="ctx-doc" role="tabpanel" hidden>
+      <div class="ctx-note">Đặt đồng loạt cho cả tài liệu. Xuất và tách bản nằm ở nút <b>Xuất</b> và mục <b>Công cụ</b>.</div>
+      <!-- Thanh TÀI LIỆU BÀI TẬP: dòng kẻ làm bài đặt đồng loạt + mức độ + xuất / tách bản (gói tai_lieu/) -->
+      <div id="tl-bar" class="no-doc">
+        <div class="tl-row">
+          <button class="tl-btn tl-toggle always" id="tl-toggle" onclick="tlToggleBar()"
+                  title="Mở / thu gọn phần đặt số dòng kẻ đồng loạt và mức độ"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sach"></use></svg> Tài liệu bài tập <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xuong"></use></svg></button>
+          <span class="tl-sum" id="tl-sum-lines"></span>
+          <span class="tl-sum" id="tl-sum-lv"></span>
+          <span class="tl-spacer"></span>
+        </div>
+        <div class="tl-row" id="tl-bar-more">
+          <span class="tl-bar-title" title="Số dòng kẻ cho học sinh làm bài dưới mỗi câu ở Bản HS (Bản GV in lời giải ở đó). Câu chưa đặt riêng tự theo các số này."><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-but"></use></svg> Dòng kẻ mặc định</span>
+          <label class="tl-def" title="Câu trắc nghiệm nhiều lựa chọn">TN <input type="number" min="0" max="40" id="tl-d-mcq" onchange="tlSetDefault('mcq', this.value)"></label>
+          <label class="tl-def" title="Câu Đúng – Sai">Đ–S <input type="number" min="0" max="40" id="tl-d-tf" onchange="tlSetDefault('tf', this.value)"></label>
+          <label class="tl-def" title="Câu trả lời ngắn">TLN <input type="number" min="0" max="40" id="tl-d-short" onchange="tlSetDefault('short', this.value)"></label>
+          <label class="tl-def" title="Câu tự luận">Tự luận <input type="number" min="0" max="40" id="tl-d-essay" onchange="tlSetDefault('essay', this.value)"></label>
+          <label class="tl-def" title="Ví dụ / bài mẫu">Ví dụ <input type="number" min="0" max="40" id="tl-d-vi_du" onchange="tlSetDefault('vi_du', this.value)"></label>
+          <button class="tl-btn" onclick="tlApplyAll()" title="Bỏ số dòng đặt riêng của từng câu — mọi câu theo các số mặc định bên trái">Áp cho mọi câu</button>
+          <button class="tl-btn" onclick="tlEstimate()" title="Câu đã có lời giải: số dòng ≈ số dòng lời giải × 1,7 (chữ viết tay). Không gọi AI. Bỏ qua loại câu đang đặt 0 dòng">Tự ước theo lời giải</button>
+          <button class="tl-btn" onclick="tlClearLines()" title="Không câu nào có dòng kẻ (mọi số về 0)">Xoá hết dòng</button>
+          <span class="tl-sep"></span>
+          <span class="tl-bar-title" title="Mức độ nhận thức in trên từng câu của tài liệu (cả Bản HS và Bản GV): chỉ in mức Thầy đã duyệt"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-muc-do"></use></svg> Mức độ</span>
+          <button class="tl-btn nhom-ai" onclick="tlClassify(false)" title="AI đề xuất NB / TH / VD / VDC cho câu chưa có đề xuất hoặc đã sửa đề — chỉ là đề xuất, Thầy duyệt trên từng thẻ câu"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ai"></use></svg> AI nhận diện</button>
+          <button class="tl-btn" id="tl-lv-all" onclick="tlApproveAll()" title="Duyệt MỘT LẦN mọi ý AI đã đề xuất mà Thầy chưa duyệt — mức Thầy đã chọn tay giữ nguyên"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-duyet"></use></svg> Duyệt theo AI</button>
+          <button class="tl-btn tl-link" id="tl-lv-undo" onclick="tlUndoApprove()" style="display:none"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-hoan-tac"></use></svg> Hoàn tác</button>
+          <span class="tl-spacer"></span>
+          <button class="tl-btn danger" onclick="tlClearSolutions()" title="Xoá lời giải của MỌI câu (có hỏi lại)"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xoa"></use></svg> Xoá lời giải cả đề</button>
+        </div>
       </div>
     </div>
-  </div>
+  </aside>
 </div>
 
 <!-- ══ MATH PANEL ═══════════════════════════════════════════════ -->
@@ -208,50 +255,54 @@
   </div>
 </div>
 
-<!-- ══ MODAL XUẤT FILE ══════════════════════════════════════════ -->
-<div class="modal-overlay" id="export-modal">
-  <div class="modal-box">
+<!-- ══ MODAL XUẤT (một cửa cho 5 kiểu xuất — đợt 2, 25/12/2026) ══ -->
+<div class="modal-overlay" id="xuat-modal">
+  <div class="modal-box xuat-box">
     <div class="modal-header">
-      📤 Xuất tài liệu
-      <button onclick="closeModal('export-modal')">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xuat"></use></svg> Xuất tài liệu
+      <button onclick="closeModal('xuat-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
-    <div class="modal-body">
-      <div class="form-group">
-        <label>Định dạng xuất</label>
-        <select id="export-format">
-          <option value="pdf">PDF (.pdf) — In ấn, gửi học sinh</option>
-          <option value="word">Word (.docx) — Chỉnh sửa thêm</option>
-        </select>
+    <div class="modal-body xuat-body">
+      <div class="xuat-col" role="radiogroup" aria-label="Thầy muốn xuất gì?">
+        <div class="xuat-lb">Thầy muốn xuất gì?</div>
+        <button class="xuat-k" id="xuat-k-student" role="radio" aria-checked="false" onclick="xuatChon('student')">
+          <i class="ic-o mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg></i><span class="xuat-k-t"><b>Đề cho học sinh</b><small>PDF hoặc Word · không có lời giải</small></span></button>
+        <button class="xuat-k" id="xuat-k-answer" role="radio" aria-checked="false" onclick="xuatChon('answer')">
+          <i class="ic-o mau-vang"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dap-an"></use></svg></i><span class="xuat-k-t"><b>Bản đáp án</b><small>PDF hoặc Word · lời giải sau từng câu</small></span></button>
+        <button class="xuat-k" id="xuat-k-tailieu" role="radio" aria-checked="false" onclick="xuatChon('tailieu')">
+          <i class="ic-o mau-lam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sach"></use></svg></i><span class="xuat-k-t"><b>Tài liệu bài tập</b><small>Bản gốc, Bản HS, Bản GV · có dòng kẻ</small></span></button>
+        <button class="xuat-k" id="xuat-k-azota" role="radio" aria-checked="false" onclick="xuatChon('azota')">
+          <i class="ic-o mau-hong"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xuat"></use></svg></i><span class="xuat-k-t"><b>Đề Azota</b><small>Word đúng form Azota · đáp án đánh dấu *</small></span></button>
+        <button class="xuat-k" id="xuat-k-bang" role="radio" aria-checked="false" onclick="xuatChon('bang')">
+          <i class="ic-o mau-tim"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-bang"></use></svg></i><span class="xuat-k-t"><b>Bảng đáp án</b><small>Excel · chỉ số câu và đáp án</small></span></button>
       </div>
-      <div class="form-group">
-        <label>Lời giải AI</label>
-        <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
-          <input type="checkbox" id="export-show-sol" checked style="width:16px;height:16px;">
-          <label for="export-show-sol" style="font-size:13px;font-weight:normal;text-transform:none;letter-spacing:0;">
-            Hiện lời giải AI trong file xuất (bản đáp án)
-          </label>
+      <div class="xuat-col xuat-opt">
+        <div class="xuat-lb" id="xuat-opt-title">Tuỳ chọn</div>
+        <div class="xuat-row" id="xuat-fmt-row">
+          <span>Định dạng</span>
+          <span class="seg" role="group" aria-label="Định dạng file">
+            <button class="seg-btn" id="xuat-fmt-pdf" onclick="xuatDinhDang('pdf')" aria-pressed="false">PDF</button>
+            <button class="seg-btn" id="xuat-fmt-word" onclick="xuatDinhDang('word')" aria-pressed="false">Word</button>
+          </span>
         </div>
-        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">
-          Bỏ tick → Bản học sinh (chỉ có câu hỏi, không có đáp án)
-        </div>
-      </div>
-      <div style="background:var(--navy-light);border-radius:6px;padding:10px 12px;font-size:12px;color:var(--navy);">
-        ℹ File sẽ được lưu vào thư mục Downloads và tự copy sang OneDrive (nếu đã cấu hình).
+        <p class="xuat-note" id="xuat-note"></p>
+        <p class="xuat-info" id="xuat-info"></p>
       </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-secondary" onclick="closeModal('export-modal')">Hủy</button>
-      <button class="btn btn-primary" onclick="doExport()">📤 Xuất ngay</button>
+      <span class="xuat-dest">File lưu vào Downloads (và OneDrive nếu đã cài đặt).</span>
+      <button class="btn btn-secondary" onclick="closeModal('xuat-modal')">Huỷ</button>
+      <button class="btn btn-primary" id="xuat-go" onclick="doXuat()">Xuất</button>
     </div>
   </div>
 </div>
 
 <!-- ══ MODAL XUẤT ĐỀ AZOTA ══════════════════════════════════════ -->
 <div class="modal-overlay" id="azota-modal">
-  <div class="modal-box" style="width:920px;">
+  <div class="modal-box" style="width:1100px;">
     <div class="modal-header">
-      📤 Xuất đề đã giải — form Azota
-      <button onclick="closeAzota()">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xuat"></use></svg> Xuất đề đã giải — form Azota
+      <button onclick="closeAzota()" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body">
       <div class="az-top">
@@ -268,17 +319,156 @@
         <input type="checkbox" id="az-with-sol" checked>
         Kèm lời giải AI (khối "Lời giải:" sau mỗi câu). Bỏ tick: chỉ đề + đáp án đánh dấu *
       </label>
+      <div class="az-lv-bar">
+        <button class="btn btn-secondary nhom-ai" onclick="azotaClassify(false)"
+                title="AI đề xuất Biết / Hiểu / Vận dụng / Vận dụng cao cho câu chưa có đề xuất hoặc đã sửa đề"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ai"></use></svg> AI nhận diện mức độ</button>
+        <button class="az-link nhom-ai" onclick="azotaClassify(true)" title="Bỏ đề xuất cũ, AI phân tích lại mọi câu (mức Thầy đã duyệt giữ nguyên)">Phân tích lại tất cả</button>
+        <button class="btn btn-primary" id="az-lv-all" onclick="azotaApproveAll()"
+                title="Duyệt MỘT LẦN mọi ý AI đã đề xuất mà Thầy chưa duyệt — mức Thầy đã chọn tay giữ nguyên"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-duyet"></use></svg> Duyệt tất cả theo AI</button>
+        <button class="az-link" id="az-lv-undo" onclick="azotaUndoApprove()" style="display:none"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-hoan-tac"></use></svg> Hoàn tác</button>
+        <label class="az-check"><input type="checkbox" id="az-lv-only" onchange="renderAzotaTable()"> Chỉ hiện câu cần xem</label>
+        <label class="az-check"><input type="checkbox" id="az-lv-tag"> Ghi mức Thầy đã duyệt vào đề: <b>Câu 1 (NB).</b></label>
+        <label class="az-check"><input type="checkbox" id="az-lv-tf"> Đúng–Sai ghi theo ý <b>a) (NB)</b>
+          <span class="az-muted">(Azota chưa công bố cú pháp — thử đề nhỏ trước)</span></label>
+      </div>
+      <details class="az-lv-note">
+        <summary>Ghi chú cho AI: dạng bài học sinh đã luyện / phạm vi đã dạy (không bắt buộc — giúp phân biệt Hiểu với Vận dụng)</summary>
+        <textarea id="az-lv-note" rows="2" placeholder="Ví dụ: đã luyện kĩ dạng tính nhiệt lượng một quá trình; chưa luyện bài có 2 giai đoạn (đun nóng rồi hoá hơi)."></textarea>
+      </details>
       <div id="az-summary"></div>
+      <div id="az-lv-summary"></div>
       <div id="az-table"></div>
       <div class="az-hint">
         Đáp án lấy từ lời giải AI — bấm để chọn lại; Thầy chọn sẽ thắng AI và được lưu vào tài liệu.
         Câu ghép: dữ liệu chung được in lại ở mỗi câu trong nhóm (Azota trộn câu khi giao đề).
+        <b>Mức độ:</b> AI chỉ đề xuất (viền đứt). Bấm <b>Duyệt tất cả theo AI</b> để duyệt cả đề một lần
+        (mức Thầy đã chọn tay giữ nguyên), rồi tick <b>Chỉ hiện câu cần xem</b> để soát các câu AI còn phân vân;
+        muốn đổi thì bấm mức khác (nền xanh đậm = đã duyệt). Chỉ mức đã duyệt mới ghi vào đề. Azota có 3 mức nên
+        VDC ghi thành (VD). Sửa đề sau khi duyệt thì phải duyệt lại.
         Công thức xuất dạng $…$: mở file bằng Word, chạy <b>AIOMT</b> rồi mới tải lên Azota.
       </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeAzota()">Đóng</button>
-      <button class="btn btn-primary" onclick="doExportAzota()">📤 Xuất file Azota</button>
+      <button class="btn btn-primary" onclick="doExportAzota()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xuat"></use></svg> Xuất file Azota</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL XUẤT TÀI LIỆU BÀI TẬP (gói tai_lieu/) ══════════════ -->
+<div class="modal-overlay" id="tl-modal">
+  <div class="modal-box" style="width:820px;">
+    <div class="modal-header">
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sach"></use></svg> Xuất tài liệu bài tập – đề cương (mẫu Lớp lý Thầy Tài)
+      <button onclick="closeModal('tl-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="tl-grid">
+        <div class="form-group" style="grid-column:1 / 3;">
+          <label>Tiêu đề tài liệu</label>
+          <input id="tl-title" type="text">
+        </div>
+        <div class="form-group">
+          <label>Khối lớp (hình + tên môn ở đầu trang)</label>
+          <select id="tl-khoi">
+            <option value="">Theo tài liệu</option>
+            <option value="10">Vật lí 10 — tên lửa</option>
+            <option value="11">Vật lí 11 — lăng kính</option>
+            <option value="12">Vật lí 12 — nguyên tử</option>
+            <option value="khong">Không ghi lớp</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Số câu</label>
+          <select id="tl-danh-so">
+            <option value="giu">Giữ số câu của tài liệu gốc</option>
+            <option value="theo_phan">Đánh lại từ 1 ở mỗi phần / Dạng</option>
+            <option value="lien_tuc">Đánh liền mạch cả tài liệu</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Mức độ in trên từng câu (cả hai bản)</label>
+          <select id="tl-muc-do">
+            <option value="duyet">Chỉ mức Thầy đã duyệt — Câu 1 (NB).</option>
+            <option value="ca_ai">Cả đề xuất AI chưa duyệt</option>
+            <option value="khong">Không in mức độ</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Dòng kẻ mặc định theo loại câu</label>
+          <div class="tl-defs">
+            <label class="tl-def">TN <input type="number" min="0" max="40" id="tl-m-mcq" onchange="tlSetDefault('mcq', this.value)"></label>
+            <label class="tl-def">Đ–S <input type="number" min="0" max="40" id="tl-m-tf" onchange="tlSetDefault('tf', this.value)"></label>
+            <label class="tl-def">TLN <input type="number" min="0" max="40" id="tl-m-short" onchange="tlSetDefault('short', this.value)"></label>
+            <label class="tl-def">Tự luận <input type="number" min="0" max="40" id="tl-m-essay" onchange="tlSetDefault('essay', this.value)"></label>
+            <label class="tl-def">Ví dụ <input type="number" min="0" max="40" id="tl-m-vi_du" onchange="tlSetDefault('vi_du', this.value)"></label>
+          </div>
+        </div>
+      </div>
+      <div class="tl-checks">
+        <label class="az-check"><input type="checkbox" id="tl-ban-goc" checked> <b>Bản gốc</b> 2-trong-1 (để chạy VPT rồi tách)</label>
+        <label class="az-check"><input type="checkbox" id="tl-ban-hs" checked> <b>Bản học sinh</b> (dòng kẻ làm bài)</label>
+        <label class="az-check"><input type="checkbox" id="tl-ban-gv" checked> <b>Bản giáo viên</b> (lời giải + đáp án)</label>
+        <label class="az-check"><input type="checkbox" id="tl-logo" checked> Logo in chìm giữa trang</label>
+        <label class="az-check"><input type="checkbox" id="tl-bang" checked> Bảng đáp án cuối Bản GV</label>
+      </div>
+      <div id="tl-summary"></div>
+      <div class="az-lv-bar" style="margin-top:6px;">
+        <button class="btn btn-secondary nhom-ai" onclick="tlClassify(false)"
+                title="AI đề xuất NB / TH / VD / VDC cho câu chưa có đề xuất hoặc đã sửa đề"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ai"></use></svg> AI nhận diện mức độ</button>
+        <button class="btn btn-primary" id="tl-m-lv-all" onclick="tlApproveAll()"
+                title="Duyệt một lần mọi ý AI đã đề xuất mà Thầy chưa duyệt"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-duyet"></use></svg> Duyệt tất cả theo AI</button>
+        <span id="tl-m-lv" class="az-muted"></span>
+      </div>
+      <div id="tl-result" style="display:none;"></div>
+      <div class="az-hint">
+        <b>Quy trình:</b> xuất <b>Bản gốc</b> → mở bằng Word, chạy <b>VPT</b> (hoặc AIOMT) một lần để chuyển công thức → lưu →
+        bấm <b>Tách bản HS / GV</b> và chọn file đó. Bản HS / Bản GV xuất ngay ở đây là bản <b>chưa qua VPT</b>
+        (công thức còn dạng $…$) — dùng để xem bố cục, đếm trang.
+        Số dòng kẻ và mức độ từng câu chỉnh ngay trên thẻ câu trong editor; mức độ chỉ in mức Thầy đã duyệt, sửa đề thì phải duyệt lại.
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('tl-modal')">Đóng</button>
+      <button class="btn btn-secondary" onclick="closeModal('tl-modal');openTach()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-keo"></use></svg> Tách bản HS / GV…</button>
+      <button class="btn btn-primary" id="tl-export-btn" onclick="doExportTL()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sach"></use></svg> Xuất tài liệu</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL TÁCH BẢN HS / GV TỪ BẢN GỐC ĐÃ CHẠY VPT ════════════ -->
+<div class="modal-overlay" id="tach-modal">
+  <div class="modal-box" style="max-width:680px;">
+    <div class="modal-header">
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-keo"></use></svg> Tách Bản học sinh / Bản giáo viên
+      <button onclick="closeModal('tach-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
+    </div>
+    <div class="modal-body">
+      <div id="tach-dropzone"
+           onclick="document.getElementById('tach-file').click()"
+           ondragover="event.preventDefault();this.classList.add('drag')"
+           ondragleave="this.classList.remove('drag')"
+           ondrop="tachDrop(event)"
+           style="border:2px dashed var(--navy);border-radius:8px;padding:22px;text-align:center;
+                  cursor:pointer;background:var(--navy-light);transition:.15s;">
+        <input type="file" id="tach-file" accept=".docx" style="display:none" onchange="tachPick(this.files)">
+        <div style="font-size:14px;font-weight:600;color:var(--navy);"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg> Kéo thả file Word <u>Bản gốc</u> đã chạy VPT vào đây, hoặc bấm để chọn</div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:6px;">
+          File "… - Bản gốc.docx" do nút Xuất tài liệu tạo ra (trước hay sau khi chạy VPT / AIOMT đều được)
+        </div>
+      </div>
+      <div id="tach-name" style="margin-top:12px;font-size:13px;color:var(--navy);font-weight:600;display:none;"></div>
+      <div id="tach-status" style="display:none;margin-top:14px;font-size:13px;line-height:1.55;"></div>
+      <div style="background:var(--navy-light);border-radius:6px;padding:10px 12px;font-size:12px;
+                  color:var(--navy);margin-top:14px;line-height:1.6;">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thong-tin"></use></svg> Bộ tách chỉ <strong>xoá nguyên đoạn</strong> (Bản HS bỏ lời giải + đáp án, Bản GV bỏ dòng kẻ) nên
+        <strong>không đụng công thức</strong> đã chuyển. Bản GV tự gạch chân phương án đúng theo dòng "Đáp án:" trong chính file này —
+        Thầy sửa đáp án trong Word rồi mới tách thì tô theo bản đã sửa. File gốc không bị thay đổi.
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('tach-modal')">Đóng</button>
+      <button class="btn btn-primary" id="tach-start-btn" onclick="tachStart()" disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-keo"></use></svg> Tách bản</button>
     </div>
   </div>
 </div>
@@ -287,8 +477,8 @@
 <div class="modal-overlay" id="import-page-modal">
   <div class="modal-box" style="max-width:480px;">
     <div class="modal-header">
-      📄 Nhập PDF — chọn trang
-      <button onclick="closeModal('import-page-modal')">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg> Nhập PDF — chọn trang
+      <button onclick="closeModal('import-page-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body">
       <div style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">
@@ -312,7 +502,7 @@
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('import-page-modal')">Hủy</button>
-      <button class="btn btn-primary" onclick="confirmImportPdf()">📄 Nhập đề</button>
+      <button class="btn btn-primary" onclick="confirmImportPdf()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg> Nhập đề</button>
     </div>
   </div>
 </div>
@@ -321,12 +511,12 @@
 <div class="modal-overlay" id="p2w-modal">
   <div class="modal-box" style="max-width:660px;">
     <div class="modal-header">
-      📄→📝 Chuyển PDF sang Word
-      <button onclick="closeModal('p2w-modal')">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-phai"></use></svg><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep-chu"></use></svg> Chuyển PDF sang Word
+      <button onclick="closeModal('p2w-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body">
-      <div id="p2w-ready-warn" style="display:none;background:#fff4e5;border:1px solid #ffb454;
-           border-radius:6px;padding:10px 12px;font-size:12px;color:#9a5b00;margin-bottom:12px;"></div>
+      <div id="p2w-ready-warn" style="display:none;background:var(--amber-bg);border:1px solid var(--amber-line);
+           border-radius:6px;padding:10px 12px;font-size:12px;color:var(--amber-fg);margin-bottom:12px;"></div>
 
       <div id="p2w-dropzone"
            onclick="document.getElementById('p2w-files').click()"
@@ -337,7 +527,7 @@
                   cursor:pointer;background:var(--navy-light);transition:.15s;">
         <input type="file" id="p2w-files" accept=".pdf" multiple style="display:none"
                onchange="p2wAddFiles(this.files)">
-        <div style="font-size:14px;font-weight:600;color:var(--navy);">📥 Kéo thả file PDF vào đây, hoặc bấm để chọn</div>
+        <div style="font-size:14px;font-weight:600;color:var(--navy);"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg> Kéo thả file PDF vào đây, hoặc bấm để chọn</div>
         <div style="font-size:12px;color:var(--text-muted);margin-top:6px;">
           Chọn được nhiều file cùng lúc · Hỗ trợ cả PDF scan (tự nhận diện và OCR)
         </div>
@@ -352,17 +542,17 @@
       <div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
           <input type="checkbox" id="p2w-page-enable" onchange="p2wTogglePageRange(this.checked)" style="accent-color:var(--navy)">
-          <span style="font-weight:600;">Chon trang cu the</span>
+          <span style="font-weight:600;">Chọn trang cụ thể</span>
         </label>
-        <div id="p2w-page-input" style="display:none;display:flex;align-items:center;gap:6px;">
-          <input type="text" id="p2w-pages" placeholder="vd: 1-3 hoac 1,2,5 hoac 2"
+        <div id="p2w-page-input" style="display:none;align-items:center;gap:6px;">
+          <input type="text" id="p2w-pages" placeholder="vd: 1-3 hoặc 1,2,5 hoặc 2"
                  style="width:140px;padding:5px 8px;border:1.5px solid var(--navy);border-radius:6px;
                         font-size:12px;font-family:inherit;">
-          <span style="font-size:11px;color:var(--text-muted);">(tinh tu trang 1)</span>
+          <span style="font-size:11px;color:var(--text-muted);">(tính từ trang 1)</span>
         </div>
       </div>
 
-      <div style="margin-top:10px;font-size:11px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.5px;">Phuong phap chuyen doi</div>
+      <div style="margin-top:10px;font-size:11px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.5px;">Phương pháp chuyển đổi</div>
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;
                       background:var(--navy-light);border:2px solid var(--navy);
@@ -370,33 +560,33 @@
           <input type="radio" name="p2wMethod" value="hybrid" id="p2w-method-hybrid" checked style="accent-color:var(--navy)">
           <div>
             <div style="display:flex;align-items:center;gap:6px;">
-              <span>&#9889; Tu dong lai (ODL + &#129302; Gemini Vision)</span>
-              <span style="background:#16a34a;color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700;">Khuyen dung</span>
+              <span>Tự động lai (ODL + AI Vision)</span>
+              <span style="background:var(--green);color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700;">Khuyên dùng</span>
             </div>
-            <div style="font-size:10px;color:#555;font-weight:400;margin-top:2px;">Trang chu dung ODL (nhanh) · trang nhieu cong thuc/hinh/bang dung Gemini Vision (chay song song)</div>
+            <div style="font-size:12px;color:var(--text-muted);font-weight:400;margin-top:2px;">Trang chữ dùng ODL (nhanh) · trang nhiều công thức / hình / bảng do AI Vision đọc (chạy song song)</div>
           </div>
         </label>
       </div>
 
-      <div id="p2w-model-info" style="font-size:11px;color:#6b7280;margin-top:6px;padding:4px 8px;
-           background:#f9fafb;border-radius:5px;font-family:monospace;"></div>
-      <div id="p2w-no-key-note" style="display:none;background:#f0f9ff;border:1px solid #7dd3fc;
-           border-radius:6px;padding:8px 12px;font-size:11px;color:#0369a1;margin-top:6px;">
+      <div id="p2w-model-info" style="font-size:11px;color:var(--text-muted);margin-top:6px;padding:4px 8px;
+           background:var(--bg);border-radius:5px;font-family:monospace;"></div>
+      <div id="p2w-no-key-note" style="display:none;background:var(--sol-bg);border:1px solid var(--sol-border);
+           border-radius:6px;padding:8px 12px;font-size:11px;color:var(--accent);margin-top:6px;">
       </div>
-      <div id="p2w-java-warn" style="display:none;background:#fff4e5;border:1px solid #ffb454;
-           border-radius:6px;padding:8px 12px;font-size:11px;color:#9a5b00;margin-top:8px;">
-        &#9888; OpenDataLoader can Java 11+. Tai tai:
-        <a href="https://adoptium.net" target="_blank" style="color:#9a5b00;font-weight:700;">adoptium.net</a>
+      <div id="p2w-java-warn" style="display:none;background:var(--amber-bg);border:1px solid var(--amber-line);
+           border-radius:6px;padding:8px 12px;font-size:11px;color:var(--amber-fg);margin-top:8px;">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-canh-bao"></use></svg> OpenDataLoader cần Java 11+. Tải tại:
+        <a href="https://adoptium.net" target="_blank" style="color:var(--amber-fg);font-weight:700;">adoptium.net</a>
       </div>
 
       <div style="background:var(--navy-light);border-radius:6px;padding:10px 12px;font-size:12px;
                   color:var(--navy);margin-top:10px;">
-        &#x2139; Ket qua luu vao Downloads (va OneDrive neu da cau hinh).
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thong-tin"></use></svg> Kết quả lưu vào Downloads (và OneDrive nếu đã cấu hình).
       </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-secondary" onclick="closeModal('p2w-modal')">Dong</button>
-      <button class="btn btn-primary" id="p2w-start-btn" onclick="p2wStart()" disabled>&#128640; Bat dau chuyen</button>
+      <button class="btn btn-secondary" onclick="closeModal('p2w-modal')">Đóng</button>
+      <button class="btn btn-primary" id="p2w-start-btn" onclick="p2wStart()" disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg> Bắt đầu chuyển</button>
     </div>
   </div>
 </div>
@@ -405,12 +595,12 @@
 <div class="modal-overlay" id="p2md-modal">
   <div class="modal-box" style="max-width:660px;">
     <div class="modal-header">
-      📄→📑 Chuyển PDF sang Markdown (NotebookLM)
-      <button onclick="closeModal('p2md-modal')">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-phai"></use></svg><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep-chu"></use></svg> Chuyển PDF sang Markdown (NotebookLM)
+      <button onclick="closeModal('p2md-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body">
-      <div id="p2md-ready-warn" style="display:none;background:#fff4e5;border:1px solid #ffb454;
-           border-radius:6px;padding:10px 12px;font-size:12px;color:#9a5b00;margin-bottom:12px;"></div>
+      <div id="p2md-ready-warn" style="display:none;background:var(--amber-bg);border:1px solid var(--amber-line);
+           border-radius:6px;padding:10px 12px;font-size:12px;color:var(--amber-fg);margin-bottom:12px;"></div>
 
       <div id="p2md-dropzone"
            onclick="document.getElementById('p2md-files').click()"
@@ -421,7 +611,7 @@
                   cursor:pointer;background:var(--navy-light);transition:.15s;">
         <input type="file" id="p2md-files" accept=".pdf" multiple style="display:none"
                onchange="p2mdAddFiles(this.files)">
-        <div style="font-size:14px;font-weight:600;color:var(--navy);">📥 Kéo thả file PDF (scan) vào đây, hoặc bấm để chọn</div>
+        <div style="font-size:14px;font-weight:600;color:var(--navy);"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg> Kéo thả file PDF (scan) vào đây, hoặc bấm để chọn</div>
         <div style="font-size:12px;color:var(--text-muted);margin-top:6px;">
           OCR bằng Gemini Vision · công thức giữ dạng $...$ · hình được mô tả bằng chữ · bảng thành bảng Markdown
         </div>
@@ -433,33 +623,33 @@
       <div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
           <input type="checkbox" id="p2md-page-enable" onchange="p2mdTogglePageRange(this.checked)" style="accent-color:var(--navy)">
-          <span style="font-weight:600;">Chon trang cu the</span>
+          <span style="font-weight:600;">Chọn trang cụ thể</span>
         </label>
         <div id="p2md-page-input" style="display:none;align-items:center;gap:6px;">
-          <input type="text" id="p2md-pages" placeholder="vd: 1-30 hoac 1,2,5"
+          <input type="text" id="p2md-pages" placeholder="vd: 1-30 hoặc 1,2,5"
                  style="width:160px;padding:5px 8px;border:1.5px solid var(--navy);border-radius:6px;
                         font-size:12px;font-family:inherit;">
-          <span style="font-size:11px;color:var(--text-muted);">(tinh tu trang 1)</span>
+          <span style="font-size:11px;color:var(--text-muted);">(tính từ trang 1)</span>
         </div>
       </div>
 
-      <div id="p2md-bigfile-warn" style="display:none;background:#fff4e5;border:1px solid #ffb454;
-           border-radius:6px;padding:8px 12px;font-size:11px;color:#9a5b00;margin-top:8px;">
-        &#9888; File nhiều trang dễ chạm giới hạn quota Gemini. Nên chia mỗi lần ~30-50 trang bằng ô "Chọn trang" ở trên.
+      <div id="p2md-bigfile-warn" style="display:none;background:var(--amber-bg);border:1px solid var(--amber-line);
+           border-radius:6px;padding:8px 12px;font-size:11px;color:var(--amber-fg);margin-top:8px;">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-canh-bao"></use></svg> File nhiều trang dễ chạm giới hạn quota Gemini. Nên chia mỗi lần ~30-50 trang bằng ô "Chọn trang" ở trên.
       </div>
-      <div id="p2md-no-key-note" style="display:none;background:#fff4e5;border:1px solid #ffb454;
-           border-radius:6px;padding:8px 12px;font-size:11px;color:#9a5b00;margin-top:8px;">
-        &#9888; Chưa có API key Gemini/9Router. Vào Cài đặt → AI để nhập trước khi OCR.
+      <div id="p2md-no-key-note" style="display:none;background:var(--amber-bg);border:1px solid var(--amber-line);
+           border-radius:6px;padding:8px 12px;font-size:11px;color:var(--amber-fg);margin-top:8px;">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-canh-bao"></use></svg> Chưa có API key Gemini/9Router. Vào Cài đặt → AI để nhập trước khi OCR.
       </div>
 
       <div style="background:var(--navy-light);border-radius:6px;padding:10px 12px;font-size:12px;
                   color:var(--navy);margin-top:10px;">
-        &#x2139; File .md lưu vào Downloads (va OneDrive neu da cau hinh). Sau đó nạp vào NotebookLM.
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thong-tin"></use></svg> File .md lưu vào Downloads (và OneDrive nếu đã cấu hình). Sau đó nạp vào NotebookLM.
       </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-secondary" onclick="closeModal('p2md-modal')">Dong</button>
-      <button class="btn btn-primary" id="p2md-start-btn" onclick="p2mdStart()" disabled>&#128640; Bat dau OCR</button>
+      <button class="btn btn-secondary" onclick="closeModal('p2md-modal')">Đóng</button>
+      <button class="btn btn-primary" id="p2md-start-btn" onclick="p2mdStart()" disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg> Bắt đầu OCR</button>
     </div>
   </div>
 </div>
@@ -468,8 +658,8 @@
 <div class="modal-overlay" id="scope-modal">
   <div class="modal-box" style="max-width:700px;">
     <div class="modal-header">
-      ⚙ Phạm vi kiến thức khi AI giải bài
-      <button onclick="closeModal('scope-modal')">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg> Phạm vi kiến thức khi AI giải bài
+      <button onclick="closeModal('scope-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body">
 
@@ -533,13 +723,13 @@
 
       <div style="background:var(--navy-light);border-radius:6px;padding:10px 12px;font-size:12px;
                   color:var(--navy);margin-top:14px;line-height:1.6;">
-        &#x2139; Phạm vi được lưu kèm tài liệu. Gặp bài buộc phải vượt phạm vi, AI <strong>vẫn giải</strong>
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thong-tin"></use></svg> Phạm vi được lưu kèm tài liệu. Gặp bài buộc phải vượt phạm vi, AI <strong>vẫn giải</strong>
         và ghi thêm dòng <strong>⚠ Ngoài phạm vi</strong> để thầy biết mà cân nhắc sửa đề.
       </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('scope-modal')">Hủy</button>
-      <button class="btn btn-primary" onclick="scopeSave()">💾 Áp dụng</button>
+      <button class="btn btn-primary" onclick="scopeSave()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-luu"></use></svg> Áp dụng</button>
     </div>
   </div>
 </div>
@@ -548,8 +738,8 @@
 <div class="modal-overlay" id="docximg-modal">
   <div class="modal-box" style="max-width:640px;">
     <div class="modal-header">
-      🖼 Tách hình theo câu (từ file Word)
-      <button onclick="closeModal('docximg-modal')">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-hinh"></use></svg> Tách hình theo câu (từ file Word)
+      <button onclick="closeModal('docximg-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body">
       <div id="docximg-dropzone"
@@ -561,7 +751,7 @@
                   cursor:pointer;background:var(--navy-light);transition:.15s;">
         <input type="file" id="docximg-file" accept=".docx" style="display:none"
                onchange="docxImgPick(this.files)">
-        <div style="font-size:14px;font-weight:600;color:var(--navy);">📥 Kéo thả file Word bài tập vào đây, hoặc bấm để chọn</div>
+        <div style="font-size:14px;font-weight:600;color:var(--navy);"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg> Kéo thả file Word bài tập vào đây, hoặc bấm để chọn</div>
         <div style="font-size:12px;color:var(--text-muted);margin-top:6px;">
           Làm nét từng hình · file ra chỉ gồm <strong>Câu N.</strong> + hình của câu đó (bỏ nội dung chữ)
         </div>
@@ -584,14 +774,14 @@
 
       <div style="background:var(--navy-light);border-radius:6px;padding:10px 12px;font-size:12px;
                   color:var(--navy);margin-top:14px;line-height:1.6;">
-        &#x2139; AI (Gemini/9Router theo Cài đặt) dùng để <strong>gán đúng số câu</strong> cho từng hình.
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thong-tin"></use></svg> AI (Gemini/9Router theo Cài đặt) dùng để <strong>gán đúng số câu</strong> cho từng hình.
         Việc làm nét do máy xử lý cục bộ nên <strong>nội dung hình không bị vẽ lại</strong>.
         Hình nằm trong bảng sẽ được báo số lượng nhưng không lấy.
       </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('docximg-modal')">Đóng</button>
-      <button class="btn btn-primary" id="docximg-start-btn" onclick="docxImgStart()" disabled>🚀 Bắt đầu tách hình</button>
+      <button class="btn btn-primary" id="docximg-start-btn" onclick="docxImgStart()" disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg> Bắt đầu tách hình</button>
     </div>
   </div>
 </div>
@@ -600,12 +790,12 @@
 <div class="modal-overlay" id="settings-modal">
   <div class="modal-box">
     <div class="modal-header">
-      ⚙ Cài đặt ứng dụng
-      <button onclick="closeModal('settings-modal')">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg> Cài đặt ứng dụng
+      <button onclick="closeModal('settings-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body">
 
-      <div class="form-section">🏫 Thông tin trường</div>
+      <div class="form-section"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thong-tin"></use></svg> Thông tin trường</div>
       <div class="form-group">
         <label>Tên giáo viên</label>
         <input type="text" id="set-teacher" placeholder="Nhập tên giáo viên">
@@ -617,14 +807,14 @@
       <div class="form-group">
         <label>Logo trường (PNG/JPG)</label>
         <div style="display:flex;gap:8px;align-items:center;">
-          <button class="btn btn-secondary" onclick="uploadLogo()">📷 Upload logo...</button>
+          <button class="btn btn-secondary" onclick="uploadLogo()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-may-anh"></use></svg> Upload logo...</button>
           <input type="file" id="logo-input" accept=".png,.jpg,.jpeg" style="display:none"
                  onchange="onLogoSelected(this)">
           <span style="font-size:11px;color:var(--text-muted);">Hiển thị ở góc trái header PDF</span>
         </div>
       </div>
 
-      <div class="form-section">📄 Import file — Pandoc</div>
+      <div class="form-section"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg> Import file — Pandoc</div>
       <div class="form-group">
         <label>Trạng thái Pandoc</label>
         <div id="pandoc-status" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;background:var(--bg);border:1px solid var(--border);">
@@ -641,7 +831,7 @@
         </div>
       </div>
 
-      <div class="form-section">🤖 Cài đặt AI</div>
+      <div class="form-section"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ai"></use></svg> Cài đặt AI</div>
       <div class="form-group">
         <label>API Key Gemini</label>
         <div style="display:flex;gap:6px;">
@@ -662,17 +852,17 @@
           Lấy key tại: <a href="https://console.anthropic.com" target="_blank" style="color:var(--accent);">console.anthropic.com</a>
         </div>
       </div>
-      <div class="form-section">🔀 9Router (Local AI Proxy — Miễn phí)</div>
+      <div class="form-section"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-lien-ket"></use></svg> 9Router (Local AI Proxy — Miễn phí)</div>
       <div class="form-group">
         <label>
           Trạng thái 9Router
-          <span id="niner-status-badge" style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:10px;background:#e5e7eb;color:#6b7280;">Chưa kiểm tra</span>
+          <span id="niner-status-badge" style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:10px;background:var(--border);color:var(--text-muted);">Chưa kiểm tra</span>
         </label>
         <button class="btn btn-secondary" onclick="checkNinerRouter()" style="width:100%">Kiểm tra 9Router đang chạy không</button>
         <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">
           Khởi động: vào thư mục <code>9router-master/9router-master</code> → chạy
-          <code style="background:#f3f4f6;padding:2px 5px;border-radius:3px;">npm install</code> rồi
-          <code style="background:#f3f4f6;padding:2px 5px;border-radius:3px;">npm run dev</code>
+          <code style="background:var(--bg);padding:2px 5px;border-radius:3px;">npm install</code> rồi
+          <code style="background:var(--bg);padding:2px 5px;border-radius:3px;">npm run dev</code>
           — Dashboard: <a href="http://localhost:20128/dashboard" target="_blank" style="color:var(--accent);">localhost:20128/dashboard</a>
         </div>
       </div>
@@ -694,22 +884,24 @@
       <div class="form-group">
         <label>Model AI — Câu lý thuyết / trắc nghiệm</label>
         <select id="set-model-th">
-          <optgroup label="── Antigravity via 9Router ✅ (mặc định, đã kết nối) ──">
+          <optgroup label="── Antigravity via 9Router (mặc định, đã kết nối) ──">
+            <option value="ag/gemini-3.8-flash-tiered">Gemini 3.8 Flash Tiered (tên mới của 3.8 — 12/2026)</option>
+            <option value="ag/gemini-4-neon-low">Gemini 4 Neon Low (mới — 12/2026)</option>
             <option value="ag/gemini-3-flash">Gemini 3 Flash (nhanh, ổn định nhất)</option>
             <option value="ag/gemini-3.8-flash-low">Gemini 3.8 Flash Low (mới — nhanh nhất của 3.8)</option>
             <option value="ag/gemini-3.8-flash-medium">Gemini 3.8 Flash Medium (nghĩ kỹ hơn, chậm hơn)</option>
             <option value="ag/gemini-3.8-flash-high">Gemini 3.8 Flash High (nghĩ kỹ nhất, chậm nhất)</option>
             <option value="ag/gemini-3.8-flash">Gemini 3.8 Flash (mức nghĩ mặc định)</option>
-            <option value="ag/gemini-3.7-flash-low">Gemini 3.7 Flash Low (⚠ lỗi 404 từ 11/10, nâng 9Router vẫn lỗi)</option>
-            <option value="ag/gemini-3.7-flash-medium">Gemini 3.7 Flash Medium (⚠ đang lỗi 404)</option>
-            <option value="ag/gemini-3.7-flash-high">Gemini 3.7 Flash High (⚠ đang lỗi 404)</option>
+            <option value="ag/gemini-3.7-flash-low">Gemini 3.7 Flash Low (lỗi 404 từ 11/10, nâng 9Router vẫn lỗi)</option>
+            <option value="ag/gemini-3.7-flash-medium">Gemini 3.7 Flash Medium (đang lỗi 404)</option>
+            <option value="ag/gemini-3.7-flash-high">Gemini 3.7 Flash High (đang lỗi 404)</option>
             <option value="ag/claude-sonnet-4-6">Claude Sonnet 4.6 (cần bật trong 9Router)</option>
           </optgroup>
-          <optgroup label="── Gemini CLI via 9Router (⚠ CLI không còn hoạt động) ──">
+          <optgroup label="── Gemini CLI via 9Router (CLI không còn hoạt động) ──">
             <option value="gc/gemini-3-flash-preview">Gemini 3 Flash (CLI cũ)</option>
             <option value="gc/gemini-3-pro-preview">Gemini 3 Pro (CLI cũ)</option>
           </optgroup>
-          <optgroup label="── Kiro AI via 9Router ✅ (miễn phí) ──">
+          <optgroup label="── Kiro AI via 9Router (miễn phí) ──">
             <option value="kr/claude-sonnet-4.5-thinking">Kiro · Claude Sonnet 4.5 Thinking</option>
             <option value="kr/claude-sonnet-4.5">Kiro · Claude Sonnet 4.5</option>
             <option value="kr/claude-haiku-4.5">Kiro · Claude Haiku 4.5 (nhanh)</option>
@@ -729,23 +921,25 @@
       <div class="form-group">
         <label>Model AI — Bài tập tính toán / tự luận</label>
         <select id="set-model-ex">
-          <optgroup label="── Antigravity via 9Router ✅ (mặc định, đã kết nối) ──">
+          <optgroup label="── Antigravity via 9Router (mặc định, đã kết nối) ──">
+            <option value="ag/gemini-3.8-flash-tiered">Gemini 3.8 Flash Tiered (tên mới của 3.8 — 12/2026)</option>
+            <option value="ag/gemini-4-neon-low">Gemini 4 Neon Low (mới — 12/2026)</option>
             <option value="ag/gemini-3-flash">Gemini 3 Flash (nhanh, ổn định nhất)</option>
             <option value="ag/gemini-3.8-flash-low">Gemini 3.8 Flash Low (mới — nhanh nhất của 3.8)</option>
             <option value="ag/gemini-3.8-flash-medium">Gemini 3.8 Flash Medium (nghĩ kỹ hơn, chậm hơn)</option>
             <option value="ag/gemini-3.8-flash-high">Gemini 3.8 Flash High (nghĩ kỹ nhất, chậm nhất)</option>
             <option value="ag/gemini-3.8-flash">Gemini 3.8 Flash (mức nghĩ mặc định)</option>
-            <option value="ag/gemini-3.7-flash-low">Gemini 3.7 Flash Low (⚠ lỗi 404 từ 11/10, nâng 9Router vẫn lỗi)</option>
-            <option value="ag/gemini-3.7-flash-medium">Gemini 3.7 Flash Medium (⚠ đang lỗi 404)</option>
-            <option value="ag/gemini-3.7-flash-high">Gemini 3.7 Flash High (⚠ đang lỗi 404)</option>
+            <option value="ag/gemini-3.7-flash-low">Gemini 3.7 Flash Low (lỗi 404 từ 11/10, nâng 9Router vẫn lỗi)</option>
+            <option value="ag/gemini-3.7-flash-medium">Gemini 3.7 Flash Medium (đang lỗi 404)</option>
+            <option value="ag/gemini-3.7-flash-high">Gemini 3.7 Flash High (đang lỗi 404)</option>
             <option value="ag/claude-sonnet-4-6">Claude Sonnet 4.6 Thinking (mạnh nhất cho bài khó, cần bật trong 9Router)</option>
             <option value="ag/gemini-3.1-pro-low">Gemini 3.1 Pro (mạnh, chậm 3×, cần bật trong 9Router)</option>
           </optgroup>
-          <optgroup label="── Gemini CLI via 9Router (⚠ CLI không còn hoạt động) ──">
+          <optgroup label="── Gemini CLI via 9Router (CLI không còn hoạt động) ──">
             <option value="gc/gemini-3-flash-preview">Gemini 3 Flash (CLI cũ)</option>
             <option value="gc/gemini-3-pro-preview">Gemini 3 Pro (CLI cũ)</option>
           </optgroup>
-          <optgroup label="── Kiro AI via 9Router ✅ (miễn phí) ──">
+          <optgroup label="── Kiro AI via 9Router (miễn phí) ──">
             <option value="kr/claude-sonnet-4.5-thinking">Kiro · Claude Sonnet 4.5 Thinking (phức tạp)</option>
             <option value="kr/claude-sonnet-4.5">Kiro · Claude Sonnet 4.5</option>
             <option value="kr/claude-haiku-4.5">Kiro · Claude Haiku 4.5 (nhanh)</option>
@@ -767,7 +961,7 @@
         </div>
       </div>
 
-      <div class="form-section">💾 File & Lưu trữ</div>
+      <div class="form-section"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-luu"></use></svg> File & Lưu trữ</div>
       <div class="form-group">
         <label>Thư mục lưu file xuất (mặc định: Downloads)</label>
         <input type="text" id="set-save-dir" placeholder="C:\Users\...\Downloads">
@@ -788,7 +982,7 @@
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('settings-modal')">Hủy</button>
-      <button class="btn btn-primary" onclick="saveSettings()">💾 Lưu cài đặt</button>
+      <button class="btn btn-primary" onclick="saveSettings()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-luu"></use></svg> Lưu cài đặt</button>
     </div>
   </div>
 </div>
@@ -797,8 +991,8 @@
 <div class="modal-overlay" id="save-meta-modal">
   <div class="modal-box">
     <div class="modal-header">
-      📋 Thông tin tài liệu
-      <button onclick="closeModal('save-meta-modal')">✕</button>
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dap-an"></use></svg> Thông tin tài liệu
+      <button onclick="closeModal('save-meta-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body">
 
@@ -844,12 +1038,12 @@
       </div>
 
       <div style="background:var(--navy-light);border-radius:6px;padding:10px 12px;font-size:12px;color:var(--navy);margin-top:14px;">
-        ℹ Thông tin này dùng để tìm kiếm và lọc trong Thư viện. Có thể chỉnh lại bất cứ lúc nào qua nút <strong>ℹ Thông tin</strong> trên toolbar.
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thong-tin"></use></svg> Thông tin này dùng để tìm kiếm và lọc trong Thư viện. Có thể chỉnh lại bất cứ lúc nào qua nút <strong>Thông tin</strong> trên toolbar.
       </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('save-meta-modal')">Hủy</button>
-      <button class="btn btn-primary" id="smeta-confirm-btn" onclick="confirmSaveMeta()" data-mode="save">💾 Lưu tài liệu</button>
+      <button class="btn btn-primary" id="smeta-confirm-btn" onclick="confirmSaveMeta()" data-mode="save"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-luu"></use></svg> Lưu tài liệu</button>
     </div>
   </div>
 </div>
@@ -858,12 +1052,12 @@
 <div id="print-preview" onclick="if(event.target===this)this.classList.remove('show')">
   <div style="position:relative;width:820px;max-width:96vw;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-      <span style="color:#fff;font-weight:700;font-size:14px;">🖨 Xem trước bản in</span>
+      <span style="color:#fff;font-weight:700;font-size:14px;"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-in"></use></svg> Xem trước bản in</span>
       <div style="display:flex;gap:8px;">
-        <button class="btn btn-success" onclick="$('export-modal').classList.add('show');$('print-preview').classList.remove('show')"
-                style="font-size:12px;padding:6px 14px;">📤 Xuất file</button>
+        <button class="btn btn-success" onclick="$('print-preview').classList.remove('show');openXuat()"
+                style="font-size:12px;padding:6px 14px;"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xuat"></use></svg> Xuất file</button>
         <button class="btn btn-secondary" onclick="$('print-preview').classList.remove('show')"
-                style="font-size:12px;padding:6px 14px;">✕ Đóng</button>
+                style="font-size:12px;padding:6px 14px;"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg> Đóng</button>
       </div>
     </div>
     <div id="print-preview-inner">

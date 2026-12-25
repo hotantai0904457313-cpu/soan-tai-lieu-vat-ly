@@ -18,8 +18,10 @@ if sys.stdout:
 
 # (file, nội dung bảo vệ)
 TESTS = [
+    ('test_cong_chat_luong.py', 'CỔNG CHẤT LƯỢNG PDF→Word: lời dặn/JSON không lọt, công thức bẹp, số liệu khớp PDF, Pandoc giữ nguyên $…$'),
     ('test_figure_rules.py', 'cắt + gắn hình (cùng hàng, G5), Đúng-Sai, thương hiệu, trang bìa/trắng'),
     ('test_latex_mu.py', 'công thức xuất Word: số mũ, bình phương, chỉ số, đơn vị'),
+    ('test_cong_thuc_gdpt.py', 'công thức GDPT 2018 dễ hỏng: biến ≠ đơn vị, độ, hạt nhân, Unicode, đơn vị dính chữ / sau π, lệnh lạ, chữ Việt'),
     ('test_vision_json.py', 'đọc JSON của AI (hỏng/LaTeX/\\u), lọc trùng, đổi model khi chết'),
     ('test_shared_stem.py', 'câu ghép: dữ liệu + hình chung, prompt giải, xuất Word/PDF'),
     ('test_solve_fast.py', 'giải song song, tự chuyển khóa Gemini khi 9Router hết lượt'),
@@ -30,13 +32,21 @@ TESTS = [
     ('test_digital_regression.py', 'PDF chữ → Word không hồi quy'),
     ('test_don_rac.py', 'dọn file rác: không xoá ảnh tài liệu đang dùng, kho đề test'),
     ('test_azota_export.py', 'xuất đề đã giải ra form Azota: đáp án *, Lời giải:, Đáp án:, đọc lại được'),
+    ('test_muc_do.py', 'mức độ nhận thức: kiểm tra đầu ra AI, từng ý Đ/S, Thầy duyệt, "Câu n (NB)."'),
+    ('test_p2w_cau_so.py', 'PDF→Word: "8." → Câu 8, tiêu đề A./B. ≠ phương án, nhãn trục OCR, phông lỗi, mốc hình số trần'),
+    ('test_thu_tu_cau.py', 'Giữ thứ tự câu file gốc (2 câu cùng số, bù câu theo vị trí), bảng Đ/S → ý a)–d) thuần'),
+    ('test_khung_chu.py', 'Khung chữ ≠ bảng: Ví dụ / Câu đóng khung giữ chữ, viền khung không phải hình'),
+    ('test_question_kind.py','Ví dụ ≠ Câu hỏi, gộp trang không mất ví dụ, bù câu AI làm rơi, câu dẫn không đổi thứ tự'),
+    ('test_toc_do_p2w.py', 'tăng tốc PDF→Word không đổi kết quả: dò bảng / vị trí ảnh 1 lần, ảnh trang trí lưu đĩa, nhật ký thời gian'),
+    ('test_tai_lieu.py', 'tài liệu bài tập: dàn trang mẫu trung tâm, dòng chấm, mức độ, tách Bản HS / Bản GV (kể cả sau VPT)'),
+    ('test_tai_lieu_app.py', 'tài liệu bài tập trong app: số dòng từng câu, giữ số câu gốc, xem trước, xuất bộ ba, tách bản'),
 ]
 # Test dùng tempfile.mkdtemp mà không dọn → trước 16/10/2026 để lại hàng chục thư mục tmp*
 # trong %TEMP%. Xoá thư mục tạm MỚI xuất hiện trong lúc chạy từng bộ. KHÔNG đổi biến TMP của
 # test: máy chủ ODL (cổng 5002) do test bật còn sống sau đó và Flask dùng lại, nó phải giữ
 # TMP thật. Bỏ qua tiền tố vatly_ (thư mục tạm của Flask khi xuất file, có thể đang chạy song song).
 TEMP = tempfile.gettempdir()
-_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+)$')
+_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+)$')
 
 
 def _tmp_dirs():
@@ -48,7 +58,8 @@ def _tmp_dirs():
 
 def main():
     py = sys.executable
-    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    # P2W_NHAT_KY=0: test không ghi vào nhật ký thời gian thật (data/p2w_thoi_gian.jsonl)
+    env = dict(os.environ, PYTHONIOENCODING='utf-8', P2W_NHAT_KY='0')
     fails = 0
     t0 = time.time()
     for fn, what in TESTS:

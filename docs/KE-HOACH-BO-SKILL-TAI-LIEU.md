@@ -1,0 +1,304 @@
+# Kế hoạch: bộ skill + chức năng app soạn TÀI LIỆU BÀI TẬP – ĐỀ CƯƠNG kiểu trung tâm
+
+> Lập 24/12/2026. Thầy đã duyệt kế hoạch cùng ngày. **Mỗi sản phẩm đưa ra phải dừng chờ Thầy duyệt và chốt rồi mới làm tiếp.**
+> Mỗi giai đoạn làm ở một phiên riêng (quy ước tiết kiệm token).
+>
+> **✅ GĐ 2 (APP) — THẦY DUYỆT 24/12/2026 (khuya)** (duyệt theo báo cáo; các mục ở 12.5 Thầy CHƯA tự thử — vẫn treo). Việc kế: GĐ 3 (skill), phiên mới; việc giao diện app chạy ở phiên riêng "giao-dien-app". Đã làm gì, cách dùng, đã kiểm / CHƯA kiểm: **mục 12**. Thầy trả lời 4 điểm treo đầu phiên: giữ kiểu `Câu 1 (NB).`; chỉ 4 mức nhận thức; **trắc nghiệm 0 dòng kẻ**; **số câu căn cứ tài liệu gốc** (giữ số đang có). Chưa commit. Việc kế chỉ bắt đầu khi Thầy duyệt GĐ 2: GĐ 3 (skill) — phiên mới.
+>
+> **✅ GĐ 1 — THẦY DUYỆT 24/12/2026 (đêm)**, sau khi xem bản mẫu và chỉnh 2 điểm (dòng kẻ giãn 1,15 như Word; đề / phương án / dòng kẻ không cần cùng trang — xem đầu mục 11). Thầy duyệt bộ dàn trang + tách bản; các điểm ở mục 10.1 và 11.5 Thầy CHƯA trả lời riêng → đang giữ như bản mẫu, hỏi lại khi làm GĐ 2. Vẫn CHƯA kiểm: VPT thật trên file thử, in giấy (mục 11.4). Chưa commit. **Việc kế: GĐ 2 (app) ở phiên mới** — danh sách việc ở mục 11.6.
+>
+> **(Ghi lúc chờ duyệt) GĐ 1 XONG PHẦN MÃ (24/12/2026 đêm).** Gói `vatly-app/tai_lieu/` dựng được bản gốc 2-trong-1 và tách Bản HS / Bản GV; 3 file Word mẫu + file thử VPT + ảnh xem thử ở `docs/mau-tai-lieu/mau-word/`. Chi tiết, cách dùng, điều đã kiểm / CHƯA kiểm và các điểm chờ Thầy quyết: **mục 11**. Hai yêu cầu thêm của Thầy (mức độ trên từng câu; skill tổng hợp bộ đề ôn từ nhiều PDF = GĐ 5): **mục 10**. CHƯA làm GĐ 2 (app), chưa viết skill, chưa commit. Việc kế tiếp chỉ bắt đầu khi Thầy duyệt GĐ 1.
+>
+> **Tiến độ GĐ 0 (24/12/2026):** đã dựng 3 phương án mẫu A4 (mỗi phương án có Bản HS + Bản GV) trên canvas Claude Design
+> "Mẫu tài liệu bài tập – đề cương (Thầy Hồ Tấn Tài)" — https://claude.ai/artifact/U8vjY2i9j2FxG5MdWXLjEM
+> (slug `dbc21087-b241-4756-b1e1-ce884b1bafe6`; đã gắn bộ nhận diện vào `project/ds/htt/`). **ĐANG CHỜ THẦY CHỌN phương án A / B / C**
+> và chốt 3 điểm ở mục 9. Chưa làm GĐ 1.
+> Mẫu chỉ dùng thứ Word dựng lại được (kẻ, nền, bảng, 2 cột, tab dẫn chấm; không bo góc).
+>
+> **Thầy góp ý trên bản mẫu (24/12/2026) — đã sửa vào cả 3 phương án (bản 2), là yêu cầu cố định cho bộ máy dàn trang:**
+> 1. Tài liệu thường mở đầu bằng **phần LÝ THUYẾT**; ví dụ có thể **lồng ngay trong lý thuyết** (ví dụ lồng cũng có dòng chấm ở Bản HS / lời giải ở Bản GV). Sau đó mới tới phần BÀI TẬP chia theo Dạng.
+> 2. **Lề:** trái và phải 1 cm; trên và dưới hẹp hết mức — mẫu đặt 0,5 cm (dưới mức này đa số máy in cắt chữ).
+> 3. Dòng định danh ghi **"Lớp lý Thầy Tài"** (đầu trang và chân trang), không ghi "Thầy Hồ Tấn Tài".
+> 4. **Khoảng cách giữa hai câu: 1 mm.**
+> 4b. **Đầu trang gọn:** chỉ logo + "Lớp lý Thầy Tài" + hình minh hoạ theo khối + tên môn/lớp ("Vật lí 11"); tiêu đề chủ đề nằm ở thân bài. KHÔNG ghi dòng "Chương …", KHÔNG ghi dòng "Vật lí THPT · Zalo …" (Zalo chỉ ở chân trang).
+> 5. Ở bố cục hai cột, dòng chấm được phép chảy sang cột kế (như Word); đề bài của một câu thì giữ liền khối.
+>
+> **Thầy CHỐT PHƯƠNG ÁN A (một cột) — 24/12/2026.** Còn lại: Thầy muốn đổi **kiểu chữ + phong cách phần đầu trang**, giữ nguyên nội dung.
+> 4 kiểu đầu trang thử lần đầu (`Dau-1…4`: Bahnschrift / Segoe UI / Palatino / Be Vietnam Pro) ĐÃ BỎ — Thầy gửi ảnh mẫu riêng và yêu cầu "học cách thiết kế này, dựng 3 header cho 3 khối, tuỳ chọn khi soạn tài liệu".
+> **✅ GĐ 0 XONG — Thầy DUYỆT ĐẦU TRANG 24/12/2026 (tối).** Mẫu chốt = phương án A một cột + đầu trang thu gọn theo khối dưới đây. Việc kế tiếp: GĐ 1 (phiên mới, chỉ làm khi Thầy giao). Chưa đo "đề 40 câu: mẫu cũ X trang → mẫu mới Y trang" — đo ở GĐ 1 khi có bộ dàn trang. Hai trang B, C còn trên canvas (đầu trang cũ) chỉ để tham khảo.
+> **Đầu trang theo KHỐI (24/12/2026 tối) — ĐÃ DUYỆT.** Thầy chốt phạm vi: **đầu trang CHỈ là dải trên cùng** = logo + "Lớp lý Thầy Tài" (Cambria đậm nghiêng) + hình minh hoạ + "VẬT LÍ nn" (Cambria đậm, giãn chữ) + kẻ navy bên dưới. **Thầy nhắc lần 2: THU GỌN HẾT MỨC, thu nhỏ cả logo lẫn hình trang trí** → bản hiện tại: logo rộng 29px (7,7 mm), hình cao 28px (7,4 mm), tên lớp 18px (13,5pt), "VẬT LÍ nn" 12px (9pt) — Thầy nhắc lần 4: chữ cũng thu nhỏ cho vừa với ảnh (trước đó 22px / 15px) —, kẻ 1,5px; **cả dải cao ~32px ≈ 8,5 mm** (bản đầu 68px ≈ 18 mm). **Thầy nhắc lần 3: hình trang trí đặt SÁT chữ "VẬT LÍ nn"** → bố cục: logo + tên lớp bên trái · khoảng trống · hình + "VẬT LÍ nn" dồn phải, cách nhau 8px. **Tên chủ đề và dòng Họ tên / Lớp thuộc phần THÂN**, không nằm trong đầu trang.
+> Hình minh hoạ từng khối (vẽ vectơ, màu bộ nhận diện): khối 10 tên lửa bay theo quỹ đạo · khối 11 lăng kính tán sắc · khối 12 hạt nhân + quỹ đạo êlectron. Bản lưu: `docs/mau-tai-lieu/dau-trang/khoi-10|11|12.svg` + `ve_hinh.py` (script vẽ); trên canvas là asset `/_blob/d2bd6613…` (10), `/_blob/747e7afd…` (11), `/_blob/9bcc2c94…` (12).
+> Trên canvas: 3 dải `Dau-K10 / Dau-K11 / Dau-K12` (794×60, cột phải hàng A); hai trang A (`Main`, `A-GV`) đã dùng đầu trang mới, có nút **Tweaks → Đầu trang → khoi (10/11/12)** để đổi khối. Version canvas `1798124401-ca7a`.
+> Đã kiểm (ảnh chụp dựng trên máy, CHƯA mở canvas thật): 3 dải không tràn (60/60 px), trang A với cả 3 khối không tràn (dư 63px ≈ hơn 2 dòng chấm), ảnh xám in đen trắng vẫn rõ. Cambria có sẵn trong Windows/Office, đủ dấu tiếng Việt.
+> Việc cho GĐ 1/2: `Document.grade` (10/11/12) → tự chọn đầu trang, có ô chọn tay trong hộp thoại Xuất tài liệu; Word cần PNG (python-docx không nhận SVG) → kết xuất SVG ra PNG ≥ 300 dpi một lần, lưu trong gói `tai_lieu/`.
+> Phông KHÔNG dùng được vì thiếu chữ Việt (Ơ, Ư, Ầ, Ề, Ộ, Ớ, Ủ…): Arial Black, Impact, Georgia, Trebuchet, Segoe Script/Print, Gabriola.
+> Mặc định mang sang GĐ 1 (Thầy chưa yêu cầu đổi): dòng chấm cao 6,9 mm, logo chìm đậm 7 %, không trang bìa.
+> Nguồn mẫu đã duyệt để GĐ 1 lấy đúng kích thước: `docs/mau-tai-lieu/gen.py` + `gen2.py` + `gen4.py` (script sinh trang A; `gen4.py` chứa đầu trang đã duyệt: `CAO_HINH, RONG_LOGO, CO_TEN, CO_MON = 28, 29, 18, 12` px, 1px = 0,75pt), `docs/mau-tai-lieu/dau-trang/` (3 hình SVG + `ve_hinh.py`), ảnh `xem-thu-trang-A-khoi-11.png`.
+>
+> **Thầy yêu cầu THÊM (24/12/2026, lúc đang làm GĐ 1) — nguyên văn:** "thêm nữa hoàn thiện chức năng nhận diện mức độ năng lực vật lý trong từng câu; và bản GV và HS đều có; hoàn thiện skill tổng hợp đề/BT chủ đề từ nhiều nguồn PDF để xây dựng lại bộ đề ôn của riêng mình mà các câu hỏi không trùng lặp có sự phân hoá mức độ từ nhận biết – thông hiểu – vận dụng – vận dụng cao".
+> Tôi hiểu thành 2 việc (chi tiết ở mục 10): (1) **mức độ NB / TH / VD / VDC in trên từng câu, ở CẢ Bản HS lẫn Bản GV** → làm ngay trong bộ dàn trang GĐ 1; ô mức độ trên thẻ câu của editor → GĐ 2. (2) **skill tổng hợp bộ đề ôn từ nhiều PDF, không trùng câu, phân hoá 4 mức** → giai đoạn riêng (GĐ 5), làm sau khi Thầy duyệt GĐ 1.
+>
+> Số đo trang 1 của bản 2 (Times New Roman 12pt, dòng chấm cao 6,9 mm, có phần lý thuyết + Ví dụ lồng): A chứa thêm 4 câu · B chứa thêm 7 câu · C chứa thêm 6 câu.
+
+## 1. Thầy đã chốt (24/12/2026)
+
+| Câu hỏi | Thầy chọn |
+|---|---|
+| "Số dòng lời giải" là gì | **Dòng chấm cho học sinh tự ghi.** Mỗi câu một số N riêng; N = 0 là bỏ. Bản giáo viên: đúng chỗ đó in lời giải |
+| Nguồn nội dung | Cả ba: file Word có sẵn (giữ MathType/Equation) · đề đã nhập trong app · Claude soạn mới |
+| Chỉnh ở đâu | **Trong app web**: ô "số dòng" trên mỗi thẻ câu + **đặt số dòng đồng loạt**, không phải chọn từng câu |
+| Mẫu trình bày | Mẫu cũ thô, lề xấu, tốn giấy → **dựng lại bộ mới bằng Claude Design**. Logo và khẩu hiệu giữ nguyên |
+
+## 2. Sản phẩm cuối cùng Thầy cầm trên tay
+
+Từ một đề (bất kỳ nguồn nào), ra **ba file Word**:
+
+1. **Bản gốc 2-trong-1** — mỗi câu có cả lời giải lẫn dòng chấm. Thầy chạy VPT/AIOMT **một lần** trên file này.
+2. **Bản học sinh** — không lời giải, không đáp án; dưới mỗi câu có N dòng chấm.
+3. **Bản giáo viên** — có lời giải, không dòng chấm.
+
+Bản 2 và 3 được **tách tự động từ bản 1 sau khi đã chạy VPT** (chỉ xoá nguyên đoạn, không đụng công thức) → không phải chuyển công thức hai lần.
+
+Mọi trang có **logo in chìm** giữa trang (nằm trong header của Word nên tự lặp ở mọi trang, in ra và lưu PDF đều còn).
+
+## 3. Kiến trúc: một bộ máy dàn trang, ba cửa vào
+
+```
+ File Word có sẵn ──(quét, giữ nguyên MathType)──┐
+ Đề trong app (JSON, công thức $…$) ─────────────┼──► BỘ MÁY DÀN TRANG ──► Bản gốc ──VPT──► tách ──► Bản HS + Bản GV
+ Claude soạn mới (JSON, công thức $…$) ──────────┘     (tai_lieu/)
+```
+
+- **Bộ máy dàn trang** là một gói Python thuần (python-docx + Pillow), đặt trong repo app: `vatly-app/tai_lieu/`. Không gọi AI. Có bộ test riêng, thêm vào `chay_kiem_tra.py`.
+- **App** gọi thẳng gói này (như `core/azota_export.py`).
+- **Skill** dùng đúng gói này: lệnh `python dong_goi_skill.py` chép gói sang thư mục skill và nén zip; có test so hai bản giống nhau từng byte → không bao giờ có hai bộ quy tắc lệch nhau.
+- Công thức dạng `$…$` đi qua `prepare_word_math` sẵn có (mục 15.10, 15.11 của CLAUDE.md) — không viết lại quy tắc công thức.
+
+### Cách đánh dấu để tách bản
+
+| Thành phần | Kiểu đoạn (style) trong Word | Bản HS | Bản GV |
+|---|---|---|---|
+| Lời giải, đáp án, dấu `*` | `TL-LoiGiai` | xoá | giữ |
+| Dòng chấm | `TL-DongCham` | giữ | xoá |
+| Bảng đáp án nhanh cuối tài liệu | `TL-BangDapAn` | xoá | giữ |
+
+Dòng chấm = một đoạn chỉ có tab dẫn chấm tới lề phải, cao cố định (vừa chữ viết tay) → đổi lề hay cỡ giấy không vỡ.
+
+**Rủi ro phải kiểm trước (GĐ 1):** VPT/AIOMT có giữ nguyên kiểu đoạn sau khi chuyển công thức không. Kiểm bằng cặp file Thầy đã có (bản app xuất + bản đã chạy VPT). Nếu VPT làm mất kiểu đoạn → đổi sang đánh dấu bằng dấu trang (bookmark) đầu–cuối mỗi khối.
+
+## 4. Bộ skill (3 phần)
+
+| Skill | Vai trò | Ghi chú |
+|---|---|---|
+| **`tai-lieu-bai-tap`** (mới) | Điều phối. Kích hoạt khi Thầy nói "soạn tài liệu / đề cương / phiếu bài tập chương X", "dựng lại file này theo mẫu tài liệu". Xác định nguồn → lập `tai-lieu.json` (tiêu đề, tóm tắt lý thuyết, dạng bài, ví dụ, bài tập theo 4 mức, lời giải, số dòng) → gọi công cụ dựng → soát → giao 3 file | Soạn mới: phối hợp `physics-edu-vn`, `soan-de-tu-notebooklm`; lời giải kiểm lại bằng Python như các skill đó đang làm |
+| **`tai-lieu-bai-tap-cong-cu`** (mới) | Kho script: `tl_dung.py` (JSON → Word) · `tl_tu_word.py` (quét Word nguồn, chép nguyên khối XML của công thức + hình, cách làm của `de-azota`) · `tl_tach_ban.py` (tách HS/GV, đổi số dòng trên file đã có) · `tl_soat.py` (soát) | Là bản chép tự động của `vatly-app/tai_lieu/` |
+| **`design-system-thay-tai`** (cập nhật) | Thêm đặc tả chế độ TÀI LIỆU bản mới: lề, thang chữ, logo chìm, khối lời giải, dòng chấm, thẻ ví dụ, tiêu đề dạng bài | Skill này là bản đồng bộ từ claude.ai → tôi xuất file zip, Thầy tải lên thay bản cũ (như đã làm với `de-azota` v2) |
+
+`lam-slide-va-tai-lieu` sửa một dòng: phiếu bài tập / đề cương chuyển sang `tai-lieu-bai-tap`. Skill đó còn ghi "THPT chuyên Hùng Vương" trong khi design system ghi "THPT Hà Huy Tập" → thống nhất luôn ở GĐ 0.
+
+## 5. Chức năng trong app (nơi Thầy chỉnh)
+
+- **Mỗi thẻ câu:** ô nhỏ "✎ N dòng" (nút − / +, gõ số; 0 = không có dòng). Chưa đặt → theo mặc định của loại câu.
+- **Thanh "Dòng chấm" đặt đồng loạt** (trên đầu editor):
+  - Đặt theo loại: Trắc nghiệm / Đúng–Sai / Trả lời ngắn / Tự luận / Ví dụ — mỗi loại một số.
+  - "Áp cho tất cả" · "Chỉ câu chưa đặt" · "Xoá hết dòng".
+  - **"Tự ước theo lời giải"**: câu đã có lời giải thì N ≈ số dòng lời giải × hệ số chữ viết tay (không gọi AI).
+- **Lời giải:** thêm / sửa / xoá từng câu đã có sẵn trong editor; thêm nút "Xoá lời giải cả đề" (có hỏi lại).
+- **Nút "📘 Xuất tài liệu"** → hộp thoại: tiêu đề, dòng phụ (chương, lớp), logo chìm bật/tắt + độ đậm, trắc nghiệm 1 cột / 2 cột, có/không bảng đáp án nhanh, xuất Bản gốc / Bản HS / Bản GV.
+- **Nút "✂ Tách bản HS / GV"**: chọn file Word đã chạy VPT → trả về 2 file.
+
+Dữ liệu thêm: `Question.answer_lines` (số hoặc trống), `Document.answer_lines_default` (theo loại câu). Tài liệu cũ thiếu trường vẫn nạp được. Điểm cuối mới: `POST /api/export/tailieu/preview`, `/api/export/tailieu`, `/api/tailieu/tach-ban`.
+
+## 6. Các giai đoạn
+
+| GĐ | Việc | Xong khi |
+|---|---|---|
+| **0. Thiết kế (Claude Design)** | Dựng 2–3 phương án A4 trên canvas: trang đầu, trang trong, trang trắc nghiệm 2 cột, cặp Bản HS / Bản GV của cùng một trang; logo chìm ở 3 mức đậm; logo + khẩu hiệu giữ nguyên. Đề xuất lề hẹp, đầu trang lớn chỉ ở trang 1 (các trang sau một dòng mảnh), phương án A/B/C/D xếp 4–2–1 theo bề rộng | Thầy chọn một phương án. Có số đo "cùng một đề 40 câu: mẫu cũ X trang → mẫu mới Y trang". In thử đen trắng một trang vẫn đọc rõ chữ đè lên logo |
+| **1. Bộ máy dàn trang + tách bản** — ✅ Thầy duyệt 24/12/2026 (mục 11) | `tai_lieu/` + test. Kiểm rủi ro VPT ở mục 3 | Test đạt; từ một đề JSON thật ra đủ 3 file; `soat_word.py` sạch; Bản HS không còn chữ nào của lời giải |
+| **2. App** | Ô số dòng, thanh đặt đồng loạt, hộp thoại xuất, nút tách bản | Thử trên trình duyệt thật bằng một đề đã giải; Thầy chạy VPT trên bản gốc rồi tách bản |
+| **3. Bộ skill** | 2 skill mới + cập nhật design system + `dong_goi_skill.py`. Đường "Claude soạn mới" | Giao một chủ đề → nhận 3 file đúng mẫu mà không mở app |
+| **4. Nguồn Word giữ MathType** | `tl_tu_word.py`: quét đề Word, chép nguyên công thức và hình vào mẫu mới | 2–3 đề Word thật của Thầy: không mất công thức, không lệch hình; xuất được PDF Bản HS tự động (đường này không cần VPT) |
+| **5. Skill tổng hợp bộ đề ôn từ nhiều PDF** (Thầy yêu cầu thêm 24/12/2026 — mục 10) | Nhiều PDF cùng chủ đề → kho câu → lọc trùng → gán mức độ → ma trận NB–TH–VD–VDC → giải → dàn trang bằng `tai_lieu/` | Từ 3–4 PDF thật của một chủ đề ra bộ đề ôn 3 file: không câu trùng, đủ 4 mức theo ma trận Thầy đặt, mỗi câu ghi được nguồn |
+
+Thứ tự 2 trước 3 vì Thầy chọn chỉnh trong app; cả hai dùng chung bộ máy ở GĐ 1 nên đổi thứ tự được nếu Thầy muốn có skill trước.
+
+## 7. Bộ soát tự động (bất biến của tài liệu)
+
+1. Bản HS: 0 đoạn `TL-LoiGiai`, không còn "Chọn X", "Đáp án:", dấu `*`.
+2. Số dòng chấm dưới mỗi câu = đúng N đã đặt (N = 0 → không có dòng nào).
+3. Bản GV: mọi câu có lời giải trong bản gốc đều còn lời giải; 0 dòng chấm.
+4. Logo chìm có ở mọi trang (mọi section của Word đều trỏ tới header có logo).
+5. Thứ tự và số câu của 3 bản giống hệt nhau; số hình bằng nhau.
+6. Công thức: thoả 12 bất biến B1–B12 đang có (`soat_word.py`).
+
+## 8. Ngoài phạm vi / chưa làm
+
+- Không tự chạy VPT/AIOMT (là add-in trong Word của Thầy).
+- Không xuất PDF tự động cho đường công thức `$…$` (phải qua VPT trước) — Thầy "Lưu thành PDF" trong Word. Đường Word giữ MathType (GĐ 4) thì xuất PDF tự động được.
+- Không đổi model AI, không sửa prompt.
+
+## 9. Điểm Thầy quyết ở GĐ 0 (trên bản mẫu, không cần trả lời bây giờ)
+
+- Dòng định danh trên tài liệu: thương hiệu cá nhân ("Thầy Hồ Tấn Tài – Vật lý", SĐT/Zalo) hay tên trường.
+- Khổ dòng chấm (khoảng cách dòng cho chữ viết tay) và độ đậm logo chìm.
+- Có trang bìa riêng không, hay vào bài ngay từ trang 1 để tiết kiệm giấy.
+
+## 10. Yêu cầu thêm của Thầy (24/12/2026): mức độ trên từng câu + skill tổng hợp bộ đề ôn
+
+### 10.1 Mức độ nhận thức in trên từng câu — có ở CẢ Bản HS lẫn Bản GV
+
+- **GĐ 1 đã làm trong bộ dàn trang:** nhãn nhỏ màu xanh ngay sau số câu — `Câu 1 (NB).` … `Câu 11 (VDC).`; câu Đúng–Sai ghi theo từng ý `a) (NB) …`; cuối Bản GV có dòng "Mức độ: NB 3 · TH 6 · VD 4 · VDC 1 (đếm theo ý)". Mã in NB / TH / VD / VDC (app lưu B / H / VD / VDC).
+- **Nguồn mức độ** = đúng dữ liệu của chức năng "AI nhận diện mức độ" đã có (`core/muc_do.py`, hộp thoại Xuất đề Azota). Mặc định CHỈ in mức Thầy đã duyệt và còn khớp bản đề (sửa đề → mức cũ không in nữa, như Azota). Tuỳ chọn `muc_do='ca_ai'` in cả đề xuất AI chưa duyệt; `'khong'` tắt hẳn.
+- **Để lại cho GĐ 2 (app):** hiện mức độ + nút duyệt ngay trên thẻ câu của editor (hiện chỉ duyệt được trong hộp thoại Azota); nút "AI nhận diện mức độ" trong hộp thoại xuất tài liệu; ô chọn in / không in mức độ cho từng bản.
+- **✅ Thầy đã trả lời (24/12/2026, đầu phiên GĐ 2):** (a) giữ kiểu in `Câu 1 (NB).` như bản mẫu; (b) Bản HS vẫn in mức độ; (c) "năng lực vật lí" = CHỈ 4 mức nhận thức, không in / không hiện riêng 3 thành phần năng lực (vẫn đọc được trong phần căn cứ ⓘ). Ghi chú cũ: (a) kiểu in `(NB)` sau số câu như bản mẫu hay kiểu khác (ký hiệu ●○, màu…); (b) Bản HS in mức độ — đang IN theo đúng lời Thầy; (c) "năng lực vật lí" tôi đang hiểu là 4 mức nhận thức. Nếu Thầy còn muốn cả 3 thành phần năng lực của CT 2018 (nhận thức vật lí · tìm hiểu thế giới tự nhiên · vận dụng kiến thức, kĩ năng) thì AI đã ghi thành phần này trong phần căn cứ, chỉ chưa in ra — cần Thầy nói rõ.
+
+### 10.2 GĐ 5 (mới) — skill tổng hợp bộ đề ôn theo chủ đề từ NHIỀU nguồn PDF
+
+Mục tiêu: Thầy đưa nhiều PDF (đề / bài tập cùng chủ đề) → nhận bộ đề ôn của riêng mình: **không câu trùng**, phân hoá NB → TH → VD → VDC, ra 3 file theo mẫu này. Phác luồng (dùng lại phần đã có, không viết lại):
+
+1. **Đọc nguồn:** mỗi PDF qua Nhập đề của app (AI đọc + bộ quy tắc hình / câu ghép / ví dụ) → kho câu; mỗi câu ghi nguồn (file, trang, số câu gốc).
+2. **Lọc trùng giữa các nguồn:** so chữ đã chuẩn hoá + số liệu + phương án (mở rộng `importer._same_question`). Trùng hẳn → giữ 1. Cùng dạng chỉ khác số liệu → gom thành "một dạng", giữ 1–2 câu / dạng. Ca nghi ngờ → đưa Thầy quyết, không tự bỏ.
+3. **Gán mức độ:** `core/muc_do.py` (đã đo 51/51 trên bộ tình huống của Thầy), Thầy duyệt.
+4. **Ma trận:** chủ đề con × dạng câu (TN / Đ-S / TLN / tự luận) × mức độ; Thầy đặt số câu mỗi ô hoặc tỉ lệ (vd 4-3-2-1). Chọn câu vào ô; ô thiếu thì BÁO thiếu — không tự bịa câu. Câu AI soạn mới chỉ khi Thầy cho phép và phải đánh dấu "soạn mới".
+5. **Giải + kiểm đáp án** (Giải bài của app) → dàn trang bằng `tai_lieu/` → bản gốc, Bản HS, Bản GV (có mức độ từng câu).
+
+Thầy cần chốt trước khi làm: làm trong app (thêm màn "kho câu") hay là skill cho Claude chạy ngoài app; có cho AI soạn câu mới bù ô thiếu không; ma trận mặc định; quan hệ với skill `soan-de-tu-notebooklm` đã có (nguồn là NotebookLM — có thể dùng chung bước lọc trùng + ma trận). Thứ tự đề xuất: GĐ 2 → GĐ 3 → GĐ 5; GĐ 4 độc lập.
+
+## 11. GĐ 1 (✅ Thầy duyệt 24/12/2026) — đã làm gì, cách dùng, điều còn chờ Thầy quyết
+
+> **Thầy chỉnh sau khi xem bản mẫu (24/12/2026 đêm) — ĐÃ SỬA, là yêu cầu cố định:** (1) dòng kẻ làm bài **không đặt cao cố định 6,9 mm nữa** mà là một dòng chữ 12 pt **giãn dòng 1,15 như Word** (đo trong Word: hai dòng kẻ cách nhau ~16,9 pt ≈ 5,9 mm); thân bài cũng 1,15 (trước 1,13); (2) **đề, phương án, dòng kẻ của một câu KHÔNG cần nằm cùng trang** → bỏ hết "giữ liền với đoạn sau" trong câu (`mau.GIU_LIEN_CAU = False`), chỉ tiêu đề mục / Dạng còn giữ liền. Bản mẫu sau khi đổi: Bản HS 3 → **2 trang**, Bản GV 2 trang, bản gốc 3 trang. Các con số "6,9 mm", "3 trang" và bảng số trang ở 11.3 bên dưới là số đo TRƯỚC khi đổi (chưa đo lại 2 đề 28 / 37 câu).
+
+### 11.1 Gói `vatly-app/tai_lieu/` (Python thuần: python-docx + Pillow, KHÔNG gọi AI)
+
+| File | Việc |
+|---|---|
+| `mau.py` | MỌI con số của mẫu đã duyệt (lề, màu, cỡ chữ, đầu / chân trang, logo chìm, dòng chấm 6,9 mm, tên kiểu đoạn `TL-*`, số dòng mặc định). Đổi mẫu = sửa file này |
+| `noi_dung.py` | `lap_khoi(doc)`: `Document` của app → dãy khối (mục lớn I LÝ THUYẾT / II BÀI TẬP, Dạng, Phương pháp, câu, ví dụ). Loại câu, đáp án, mức độ lấy bằng chính quy tắc của Xuất đề Azota (Thầy chọn tay thắng AI, không đoán) |
+| `khung.py` | Kiểu đoạn, đầu trang theo khối (bảng 4 ô: logo · "Lớp lý Thầy Tài" · hình khối · "VẬT LÍ nn"), logo chìm trong header (ảnh đã pha trắng 7 %, nằm sau chữ, có ở mọi trang), chân trang |
+| `dung.py` | `dung_tai_lieu(doc, đường_ra, …)` → bản gốc 2-trong-1; `dung_bo_ba(doc, thư_mục)` → gốc + HS + GV |
+| `tach.py` | `tach_ban(bản_gốc)` → Bản HS + Bản GV; `kiem_ban_goc(file)` soi file sau VPT; `giu_lien()` quy tắc giữ liền trang |
+| `soat.py` | `soat_bo_ba(gốc, hs, gv)` — bất biến S1–S8 (mục 7) |
+| `mau_thu.py`, `__main__.py` | Tài liệu mẫu + dòng lệnh |
+| `tai_san/` | `logo.png`, `khoi-10/11/12.png` (1200×304, kết xuất từ SVG bằng `ket_xuat_hinh.py`) |
+| `_app.py` | Cửa DUY NHẤT sang `core/` (công thức `prepare_word_math`, quy tắc Azota, hình, bảng Markdown) — gói không viết lại quy tắc nào của app |
+
+Dòng lệnh (đứng ở `vatly-app/`, Python 3.14 của app):
+
+```
+python -m tai_lieu mau [thư mục]                 3 file Word mẫu
+python -m tai_lieu thu-vpt [thư mục]             file NHỎ để chạy thử VPT
+python -m tai_lieu kiem "<file>.docx"            soi file sau VPT: kiểu đoạn / dấu trang còn không
+python -m tai_lieu tach "<file>.docx" [thư mục]  bản gốc (trước / sau VPT) → Bản HS + Bản GV
+python -m tai_lieu soat "<gốc>" "<HS>" "<GV>"    soát bộ ba
+```
+
+### 11.2 Cách tách bản (đã cài đặt)
+
+- **Chính:** theo TÊN kiểu đoạn (không theo mã kiểu — Word tiếng Việt từng đổi mã `BodyText` → `ThnVnban` nhưng giữ tên). Chỉ-HS: `TL-DongCham`, `TL-HoTen`, `TL-ODapAn`. Chỉ-GV: `TL-LoiGiai`, `TL-BangDapAn`, `TL-NhanGV`.
+- **Dự phòng:** mỗi đoạn chỉ-HS / chỉ-GV còn được bọc một dấu trang ẩn `_TLH_nnnn` / `_TLG_nnnn`. Mất kiểu đoạn → tách theo dấu trang. Mất cả hai → `kiem` báo "thiếu N đoạn" và KHÔNG tách (không cho ra bản sai im lặng).
+- **Bản GV tự tô đáp án** lúc tách (đọc từ dòng "Đáp án: …" của chính bản gốc → Thầy sửa đáp án trong Word rồi mới tách thì tô theo bản đã sửa): gạch chân chữ cái phương án đúng; ô ☐ Đ ☐ S đổi thành Đúng / Sai.
+- Tên file ra tự bỏ đuôi `_MathType_…` của VPT và " - Bản gốc".
+
+### 11.3 Đã kiểm
+
+- `test_tai_lieu.py` **118 ca** (sau lần chỉnh dòng kẻ; lúc chạy cả bộ là 116) (dựng → tách → đọc ngược: lề, đầu / chân trang, logo chìm, kiểu đoạn, số dòng chấm đúng N kể cả N = 0, mức độ ở cả hai bản, HS không còn chữ nào của lời giải, GV không còn dòng chấm, `$` đủ cặp, đổi mã kiểu, mất kiểu đoạn → dấu trang, mất cả hai → báo thiếu, sửa đáp án trong Word rồi tách, hình + bảng Markdown, bộ soát bắt được lỗi cố ý). Đã thêm vào `chay_kiem_tra.py` — chạy cả bộ 24/12/2026 đêm: **21/21 đạt** (431 s).
+- **Mở bằng Word thật** (qua COM, không gọi AI) cả 3 file mẫu + file thử VPT, xuất PDF: Bản HS 3 trang, Bản GV 2 trang, bản gốc 3 trang; bước dòng chấm đo được 19,5–19,9 pt ≈ 6,9 mm; tiêu đề cách mép trên 43 pt (= lề 5 mm + dải đầu trang ~8,5 mm). Ảnh trang: `docs/mau-tai-lieu/mau-word/xem-thu-*.png`.
+- `soat_word.py` trên bản gốc: SẠCH.
+- **Rủi ro VPT — mới có bằng chứng GIÁN TIẾP:** soi 22 cặp file (trước ↔ `_MathType_…` sau VPT) có sẵn trong Downloads của Thầy: 21/22 cặp giữ nguyên dãy kiểu đoạn; cặp còn lại chỉ đổi MÃ kiểu (tên giữ) → bộ tách vẫn chạy. Dấu trang giữ nguyên số lượng.
+- **Số trang** (cùng một đề, đọc từ PDF mẫu bằng lớp chữ, lời giải lấy độ dài thật từ lịch sử AI; đếm bằng Word):
+
+| Đề | Bản | Xuất Word hiện tại | Mẫu mới |
+|---|---|---|---|
+| 28 câu | học sinh (không dòng chấm) | 5 trang | 4 trang |
+| 28 câu | đáp án / Bản GV | 7 trang | 6 trang |
+| 28 câu | Bản HS có dòng chấm mặc định (60 dòng) | — | 5 trang |
+| 37 câu | học sinh (không dòng chấm) | 7 trang | 6 trang |
+| 37 câu | đáp án / Bản GV | 9 trang | 8 trang |
+| 37 câu | Bản HS có dòng chấm mặc định (78 dòng) | — | 8 trang |
+
+### 11.4 CHƯA kiểm — cần Thầy
+
+1. **Chạy VPT thật trên file của gói mới.** Mở `docs/mau-tai-lieu/mau-word/Thu VPT - tai lieu bai tap - Bản gốc.docx` bằng Word → chạy VPT như mọi khi → lưu → `python -m tai_lieu kiem "<file VPT vừa tạo>"` rồi `python -m tai_lieu tach "<file đó>"`. Cần xem: kết luận `[kieu]` hay `[dau_trang]`; công thức trong dòng phương án (xếp bằng tab), trong ý Đúng–Sai, trong khối lời giải có thanh dọc có chuyển đủ không; đơn vị có ô đen không.
+2. **In giấy / in đen trắng** một trang: logo chìm 7 % có vướng chữ không, nét chấm có đủ rõ để viết không.
+3. Trước khi qua VPT, công thức còn ở dạng `$…$` nên dài hơn lúc đã chuyển → vài dòng phương án trông bị tràn / xuống dòng. Bề rộng được ước theo công thức ĐÃ chuyển (như Xuất đề Azota); phải nhìn lại sau VPT mới kết luận được.
+4. Chưa thử trên một đề thật do Thầy nhập + giải trong app (bảng `documents` đang trống) — mới thử trên tài liệu mẫu và 2 đề đọc từ PDF mẫu.
+
+**Phát hiện ngoài phạm vi GĐ 1 (KHÔNG sửa, chờ Thầy giao):** quy tắc công thức L1 (`../CLAUDE.md` mục 15.11) còn sót một ca — biên độ A đứng sau số mũ CÓ dấu cách bị hiểu là ampe: `$a_{max} = \omega^2 A$` → `\omega^2\mathrm{A}`, `$F = m\omega^2 A$` cũng vậy (viết liền `\omega^2A` thì đúng; `\omega^2 A^2` và `\omega^2 x` đúng). Tài liệu mẫu đang viết liền để tránh. Sửa thì làm ở `core/latex_normalize.py` + thêm ca vào `test_cong_thuc_gdpt.py`.
+
+### 11.5 Điểm tôi tự chọn — chờ Thầy duyệt / đổi
+
+| Điểm | Đang làm | Đổi ở đâu |
+|---|---|---|
+| Đánh số câu | **✅ Thầy chốt 24/12/2026: căn cứ tài liệu gốc** — in đúng số câu / số ví dụ đang có trong tài liệu (`'giu'`), câu thiếu số mới dùng số thứ tự. Số lặp giữa các phần → bảng đáp án ghi theo từng phần. (Bản GĐ 1: liền mạch cả tài liệu) | `mau.DANH_SO_MAC_DINH`; `danh_so='theo_phan'` / `'lien_tuc'` |
+| Số dòng chấm mặc định | **✅ Thầy chốt 24/12/2026: TN 0** · Đ-S 3 · TLN 2 · tự luận 5 · ví dụ 3 (bản GĐ 1: TN 2) | `mau.SO_DONG_MAC_DINH`; cả tài liệu: `doc.answer_lines_default`; từng câu: `q.answer_lines` |
+| Dòng chấm | Nét chấm là VIỀN của đoạn (tự co theo lề, không lệch khi đổi phông), không phải dãy dấu chấm gõ tay. Khổ dòng: giãn 1,15 (Thầy chốt) | `khung.vien_dong_cham`; `mau.DONG_CHAM_GIAN`, hoặc đặt `mau.DONG_CHAM_MM` để ép đúng số mm |
+| Câu trả lời ngắn | Dòng "Đáp án:" + 4 ô (như phiếu 4 ô) rồi mới tới dòng chấm | `mau.SO_O_DAP_AN` |
+| Câu Đúng–Sai | 4 dòng chữ, cuối dòng "☐ Đ ☐ S" (không kẻ bảng — bất biến B4) | `dung.cac_y` |
+| Bản GV | Mỗi câu: "Đáp án: X. Lời giải. …" trong khối có thanh xanh; cuối tài liệu có BẢNG ĐÁP ÁN + dòng đếm mức độ | `bang_dap_an=False` |
+| Mức độ | Chỉ in mức Thầy đã duyệt | `muc_do='ca_ai' / 'khong'` |
+| Giữ liền trang | KHÔNG giữ liền trong câu (Thầy chốt): đề, phương án, dòng kẻ, lời giải ngắt trang tự do | `mau.GIU_LIEN_CAU`, `tach.giu_lien` |
+| `Question.answer_lines` | ✅ GĐ 2 đã thêm vào `core/document_model.py` (cùng `Document.answer_lines_default`) | mục 12 |
+
+### 11.6 Việc của GĐ 2 (chỉ làm khi Thầy duyệt GĐ 1)
+
+Thêm `answer_lines` + `answer_lines_default` vào model; ô số dòng + ô mức độ trên thẻ câu; hộp thoại "Xuất tài liệu" (khối, tiêu đề, số dòng mặc định, in mức độ, bản nào); 3 điểm cuối `POST /api/export/tailieu/preview`, `/api/export/tailieu`, `/api/tailieu/tach-ban` gọi thẳng `tai_lieu.dung_bo_ba` / `tach_ban`; nút "Tách bản" nhận file Word đã chạy VPT.
+
+## 12. GĐ 2 (✅ Thầy duyệt 24/12/2026) — tài liệu bài tập TRONG APP: đã làm gì, cách dùng, điều chưa kiểm
+
+### 12.1 Thầy trả lời đầu phiên (24/12/2026) — đã áp vào mã
+
+| Điểm | Thầy chọn | Áp ở đâu |
+|---|---|---|
+| Kiểu in mức độ | Giữ `Câu 1 (NB).`, Đúng–Sai theo ý `a) (NB)`; in ở cả Bản HS lẫn Bản GV | không đổi |
+| "Năng lực vật lí" | Chỉ 4 mức NB – TH – VD – VDC | thẻ câu chỉ có 4 nút; thành phần năng lực vẫn đọc được ở căn cứ ⓘ |
+| Số dòng kẻ mặc định | **TN 0** · Đ-S 3 · TLN 2 · tự luận 5 · ví dụ 3 | `mau.SO_DONG_MAC_DINH` |
+| Đánh số câu | Lúc đầu chọn "từ 1 ở mỗi phần", ngay sau đó Thầy sửa: **"căn cứ chính vào tài liệu gốc"** → in đúng số câu / số ví dụ đang có trong editor; câu thiếu số mới dùng số thứ tự | `mau.DANH_SO_MAC_DINH = 'giu'`; hai cách còn lại chọn trong hộp thoại Xuất tài liệu (không nhớ giữa các lần xuất) |
+
+Hệ quả trong bộ dàn trang: số câu lặp lại giữa các phần (đề 4 phần đều bắt đầu từ Câu 1) → **bảng đáp án cuối Bản GV ghi theo từng phần** ("Phần I:", "Dạng 2:" rồi mới tới dãy đáp án); số không lặp thì vẫn một dãy như bản mẫu. Tài liệu mẫu (`mau_thu.py`) nay tự đánh số 1…11 nên 3 file mẫu ở `docs/mau-tai-lieu/mau-word/` không đổi.
+
+### 12.2 Đã làm
+
+| File | Việc |
+|---|---|
+| `core/document_model.py` | `Question.answer_lines` (0…40, `None` = theo mặc định loại câu) + `Document.answer_lines_default` (`{mcq, tf, short, essay, vi_du}`); `clean_answer_lines*` lọc giá trị lạ; tài liệu cũ thiếu trường vẫn nạp được |
+| `tai_lieu/noi_dung.py` | `so_dong_mac_dinh(doc, so_dong)` (mẫu ← mặc định của tài liệu ← tham số); `_so_goc` + `'giu'` cho cả ví dụ; `Cau.phan` (tên gọn của phần), `Cau.lv` / `Cau.nhan_goc` (thông tin mức độ cho app); **`xem_truoc(doc)`** — bảng xem trước không ghi file |
+| `tai_lieu/dung.py` | Bảng đáp án ghi theo phần khi số câu lặp; báo cáo có `danh_so` |
+| `app.py` | `POST /api/export/tailieu/preview` · `POST /api/export/tailieu` (dựng bộ ba trong thư mục tạm → `soat_bo_ba` → giao các bản Thầy tick vào `data/exports` + chép Downloads / OneDrive như Xuất Word; trả JSON có tên file, kết quả soát, ghi chú) · `POST /api/tailieu/tach-ban` (nhận .docx, trả kết luận `kiem_ban_goc` + 2 file; file lạ → 400 kèm kết luận `mat`, không cho ra bản sai) · `GET /api/tailieu/tai/<tên>` |
+| `templates/index.html`, `static/app.js`, `static/style.css` | Thanh **"📘 Tài liệu bài tập"** dưới thanh định dạng của editor (thu gọn được, nhớ trên máy) · dòng **✎ số dòng + 🎯 mức độ** trên từng thẻ câu · hộp thoại **📘 Xuất tài liệu** · hộp thoại **✂ Tách bản HS / GV** · mục "📘 Xuất tài liệu bài tập" trong menu ▼ Đáp án |
+| `test_tai_lieu_app.py` (mới, 60 ca) | Bộ thứ 22 của `chay_kiem_tra.py`: model, mặc định Thầy chốt, bảng đáp án theo phần, xem trước, 3 điểm cuối (thư mục + cài đặt tạm, không đụng Downloads), khớp id / hàm giữa index.html và app.js |
+
+### 12.3 Cách dùng trong app (Ctrl+F5 một lần để nạp `app.js` mới)
+
+1. **Số dòng kẻ từng câu:** dưới mỗi thẻ câu có `✎ − [N] + dòng kẻ`. Ô viền đứt, chữ xám = đang theo mặc định của loại câu; gõ số / bấm ± = đặt riêng (chữ đậm xanh), `↺ mặc định` để bỏ. `≈ n` = số dòng ước theo lời giải (bấm để dùng).
+2. **Đặt đồng loạt** (hàng thứ hai của thanh Tài liệu bài tập): 5 ô TN / Đ–S / TLN / Tự luận / Ví dụ là mặc định CỦA TÀI LIỆU NÀY — đổi số là mọi câu chưa đặt riêng đổi theo. "Áp cho mọi câu" = bỏ hết số đặt riêng · "Tự ước theo lời giải" (không gọi AI; bỏ qua loại câu đang đặt 0 dòng) · "Xoá hết dòng" · "🗑 Xoá lời giải cả đề" (có hỏi lại).
+3. **Mức độ từng câu:** 4 nút `NB TH VD VDC` ngay trên thẻ (Đúng–Sai: mỗi ý một bộ nút). Nền xanh đậm = Thầy đã duyệt (bấm lại để bỏ); viền đứt = AI đề xuất; "đề đã sửa — duyệt lại" = mức duyệt cho bản đề cũ, không in nữa. `🧠 AI nhận diện` → `✓ Theo AI` từng câu hoặc `✓ Duyệt theo AI (n ý)` cả đề + `↶ Hoàn tác`; `ⓘ` mở căn cứ AI. Cùng một dữ liệu với hộp thoại Xuất đề Azota (duyệt ở đâu cũng thấy ở chỗ kia).
+4. **📘 Xuất tài liệu:** tiêu đề, khối (hình đầu trang), cách đánh số, in mức độ (đã duyệt / cả đề xuất AI / không in), logo chìm, bảng đáp án, chọn bản (gốc / HS / GV). Kết quả hiện ngay trong hộp thoại: nút tải từng bản, nơi đã lưu, kết luận bộ soát.
+5. **✂ Tách bản HS / GV:** kéo thả file "… - Bản gốc.docx" đã chạy VPT → kết luận (kiểu đoạn còn nguyên / nhờ dấu trang / thiếu N đoạn / không phải bản gốc), số công thức MathType còn lại, 2 nút tải.
+
+### 12.4 Đã kiểm
+
+- `test_tai_lieu_app.py` **60/60** (chạy lại sau chỉnh cuối của `app.js`), `test_tai_lieu.py` **118/118**; `python chay_kiem_tra.py`: **22/22 bộ đạt** (431 s, gồm `test_digital_regression.py`).
+- **Trình duyệt thật** (khung trình duyệt của app Claude, Flask đã restart) với tài liệu mẫu 11 câu + 1 ví dụ đã có lời giải, lưu vào Thư viện rồi mở lại: bấm + / gõ số / ↺ trên thẻ câu; đổi mặc định theo loại; Tự ước, Áp cho mọi câu, Xoá hết dòng; duyệt / bỏ duyệt mức độ (băm khớp máy chủ), sửa đề → cờ "duyệt lại"; Lưu → mở lại còn đủ số dòng + mặc định; hộp thoại Xuất → 3 file + "bộ soát sạch"; Tách bản từ bản gốc vừa xuất; file Word lạ và file hỏng bị từ chối có lời báo. Không lỗi JS.
+- **Một lượt AI thật** cho "🧠 AI nhận diện" (11 câu, 72 s hôm nay): thẻ câu hiện đề xuất viền đứt, `✓ Theo AI`, `ⓘ` căn cứ, Duyệt theo AI 7 ý, Hoàn tác.
+- Đọc ngược file xuất với "từ 1 ở mỗi phần": nhãn câu đúng, bảng đáp án có "Dạng 1:", "Dạng 2:".
+- **Đề thật qua đúng luồng của Thầy** (`test_data/model_bench/de_chu_28cau.pdf`): Nhập đề bằng AI (21 s, 18 + 4 + 6 câu) → Giải toàn đề (30 s, 28/28 lời giải) → xem trước: 28 câu, 24 dòng kẻ (trắc nghiệm 0 dòng), đáp án 27/28 (Câu 4 Phần II lời giải AI không chốt Đúng/Sai → để trống, không đoán), số câu giữ như đề: Câu 1…18 / 1…4 / 1…6 → Xuất qua app 5,4 s, bộ soát sạch, hình 2/2. Đọc ngược 3 file Word: bảng đáp án Bản GV ghi "Phần I:", "Phần II:", "Phần III:"; `kiem_ban_goc` = còn nguyên kiểu đoạn; `soat_word.py` trên bản gốc: SẠCH. Mức độ: 0/40 ý (chưa duyệt nên không in — đúng thiết kế). File thử + bản PDF thử trong kho đề đã xoá.
+- Đã dọn: tài liệu thử trong Thư viện, các file "[THỬ GĐ2]…" ở Downloads và `data/exports`.
+
+### 12.5 CHƯA kiểm — cần Thầy (vẫn treo sau khi duyệt)
+
+1. **Thầy tự bấm trên trình duyệt của Thầy** (Ctrl+F5 một lần): thanh "Tài liệu bài tập" dưới thanh công cụ, ô số dòng + mức độ trên thẻ câu, hộp thoại 📘 Xuất tài liệu, ✂ Tách bản. Tôi mới bấm trong khung trình duyệt của app Claude, chưa xem trên màn hình 14,5" của Thầy.
+2. **VPT thật:** xuất "… - Bản gốc.docx" → chạy VPT trong Word → kéo vào ✂ Tách bản → xem kết luận (mong đợi "còn nguyên kiểu đoạn") và mở 2 bản. Đây vẫn là điểm treo từ GĐ 1 (mới có bằng chứng gián tiếp 21/22 cặp file cũ giữ kiểu đoạn).
+3. **In giấy** Bản HS của một đề thật: độ giãn dòng kẻ, chỗ viết, logo chìm.
+4. **Đếm trang bằng Word** cho đề thật xuất từ app (GĐ 1 đã đo bằng đề 28 / 37 câu dựng tay; lần này chưa mở Word đếm lại).
+5. Đề thật có **ví dụ, câu ghép, hình ở phương án** nhập từ app rồi xuất tài liệu (đề thử 28 câu không có ba thứ này; tài liệu mẫu có ví dụ).
+6. Bấm **nút ⬇ tải file** và **kéo-thả file thật** vào hộp Tách bản bằng chuột (tôi thử bằng lời gọi HTTP + gán file bằng mã, không phải thao tác chuột thật).
+7. Mức độ in trên Bản HS / GV của một đề Thầy đã duyệt đủ mức (mới thử trên tài liệu mẫu 11 câu).
+
+**Yêu cầu mới của Thầy (24/12/2026, trong lúc làm GĐ 2) — CHƯA làm, là việc riêng:** khảo sát cách các trang web giáo dục / phần mềm hỗ trợ dạy học sắp xếp bố cục và chức năng để thao tác dễ, không rối; cải thiện phần thị giác, nút bấm, biểu tượng của app qua Claude Design phối hợp Canva. Làm ở phiên riêng sau khi Thầy duyệt GĐ 2 (đụng cùng 3 file `index.html` / `app.js` / `style.css` nên không làm song song). Lưu ý cho phiên đó: connector Canva đang cần Thầy cấp quyền lại (lệnh `/mcp`).
+
+### 12.6 Lệch so với mô tả ở mục 5 (để Thầy biết)
+
+- Không có nút riêng "Chỉ câu chưa đặt": 5 ô mặc định đã tự áp cho mọi câu chưa đặt riêng.
+- Hộp thoại xuất chưa có "độ đậm logo" và "trắc nghiệm 1 cột / 2 cột" (mẫu đã chốt một cột, logo 7 %); chỉ có bật / tắt logo.
+- Chưa có ô "in / không in mức độ cho TỪNG bản" (Thầy chốt cả hai bản đều in).
+- Xuất không tự tải 3 file về trình duyệt (trình duyệt hay chặn tải nhiều file) — file đã nằm sẵn ở Downloads, hộp thoại có nút tải từng bản.

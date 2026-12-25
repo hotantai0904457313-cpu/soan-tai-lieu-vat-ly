@@ -1,0 +1,22 @@
+```json
+{
+  "markdown": "2. Sóng dọc và sóng ngang\n{{FIGURE_1}}\nĐối với sóng cơ:\nSóng ngang chỉ truyền được trong chất rắn và trên bề mặt chất lỏng\nSóng dọc truyền được trong cả chất khí, chất lỏng và chất rắn\n\n3. Phương trình sóng\nXét nguồn sóng tại O dao động điều hòa theo phương trình: $u_o = A\cos(\omega t)$\nXét một điểm M nằm trên phương truyền sóng cách O một đoạn $x$. Sóng cần một khoảng thời gian $\dfrac{x}{v}$. Do đó phương trình dao động tại M: $u_M = A\cos\left[\omega\left(t - \dfrac{x}{v}\right)\right] = A\cos\left(\omega t - \dfrac{2\pi}{T}\dfrac{x}{v}\right)$\n\n**Độ lệch pha giữa hai điểm cùng nằm trên phương truyền sóng**\n- Hai điểm nằm trên phương trình sóng cách nhau một đoạn $x$ có độ lệch pha\n{{FIGURE_2}}\n- Xét những điểm cùng nằm trên cùng một phương truyền sóng, ta có hệ quả sau\n- **Khoảng cách giữa hai điểm dao động cùng pha:** $x = k\lambda$ ($k$ là số nguyên)\n- **Khoảng cách giữa hai điểm dao động ngược pha:** $x = (k + 0,5)\lambda$ ($k$ là số nguyên)\n- **Khoảng cách giữa hai điểm dao động vuông pha:** $x = (k + 0,5)\dfrac{\lambda}{2}$ ($k$ là số nguyên)\n\n4. Quy tắc truyền sóng\nHình ảnh bên dưới là ảnh chụp một sợi dây đang có sóng lan truyền theo phương nằm ngang từ trái qua phải tại thời điểm t=0 và t=0,05T\n{{FIGURE_3}}",
+  "figures": [
+    {
+      "id": 1,
+      "bbox": [5.12, 43.14, 94.88, 230.13],
+      "caption": "Sóng dọc và sóng ngang"
+    },
+    {
+      "id": 2,
+      "bbox": [448.21, 550.04, 574.96, 503.78],
+      "caption": "Công thức độ lệch pha"
+    },
+    {
+      "id": 3,
+      "bbox": [217.51, 629.83, 831.69, 874.19],
+      "caption": "Đồ thị sóng truyền trên sợi dây tại t=0 và t=0,05T"
+    }
+  ]
+}
+```

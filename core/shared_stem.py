@@ -196,6 +196,18 @@ def _take_images(stem_mentions_fig: bool, prev, prev_own_text: str, members: lis
     return []
 
 
+# Câu dẫn vắt dòng giữa danh sách số: "…cho Câu 28 và\nCâu 29: Đồ thị…" — AI/lớp chữ giữ
+# chỗ xuống dòng → khi xuất, dòng "Câu 29: …" đứng ĐẦU dòng, trông như Câu 29 nằm
+# TRƯỚC Câu 28 (Thầy báo "thứ tự câu bị đổi"). Nối lại thành 1 dòng.
+_WRAP_NUM_RE = re.compile(
+    r'((?:\bv[àa]|\bđ[ếe]n|\bt[ớo]i|[,\-–])\s*[*_]*)[ \t]*\n+[ \t]*(?=[*_]*\s*c[âa]u\s*\d)',
+    re.IGNORECASE)
+
+
+def join_wrapped_intro(text: str) -> str:
+    return _WRAP_NUM_RE.sub(r'\1 ', text or '')
+
+
 def _assign(members: list, stem: str, imgs: list) -> None:
     lead = members[0]
     gid = lead.group_id or ('g_' + uuid.uuid4().hex[:6])
@@ -203,6 +215,7 @@ def _assign(members: list, stem: str, imgs: list) -> None:
         x.group_id = gid
     if not (lead.shared_context or '').strip():     # AI đã tách sẵn thì giữ bản của AI
         lead.shared_context = stem
+    lead.shared_context = join_wrapped_intro(lead.shared_context)
     lead.shared_images = list(lead.shared_images or []) + [
         im for im in imgs if im.filename not in {i.filename for i in (lead.shared_images or [])}]
 

@@ -372,6 +372,43 @@ _SUB_STATE_RE = re.compile(
     r'(?=[ \t]*(?:[=.,;:)?!]|$|[pVT] ?[0-9]))', re.MULTILINE)
 
 
+# f) CÙNG một chữ mang ≥ 2 chỉ số khác nhau trên 1 dòng: "m 1 < m 2", "v 1 và v 2",
+#    "t 1 , t 2", "t1 > t2" → m₁ < m₂ … (26/11/2026 — đề "Rơi tự do": chỉ số nằm ngang
+#    hàng). Một lần xuất hiện lẻ ("V 2 lít khí", "câu a 1 điểm") KHÔNG đủ căn cứ → giữ.
+_SUB_PAIR_RE = re.compile(
+    r'(?<![A-Za-zÀ-Ỹà-ỹ0-9_^{\\])([A-Za-z]) ?([0-9])(?![0-9A-Za-zÀ-Ỹà-ỹ]|[.,][0-9])')
+# g) Mũ của đơn vị gia tốc bị tách rời: "m/s 2", "m/ s 2", "m/s2" → m/s²
+_ACC_UNIT_RE = re.compile(r'(?<![A-Za-zÀ-Ỹà-ỹ])m ?/ ?s ?2(?![0-9A-Za-zÀ-Ỹà-ỹ]|[.,][0-9])')
+_ACC_CTX_RE = re.compile(r'gia\s*t[oố]c|(?<![A-Za-zÀ-Ỹà-ỹ])[ga]\s*[=≈]|l[aấ]y\s+g', re.IGNORECASE)
+_ACC_AFTER_OK_RE = re.compile(r'\s*(?:$|[.,;:)!?\]]|hoặc\b|và\b|thì\b|\()')
+
+
+def _fix_pair_subscripts(line: str) -> str:
+    if '|' in line[:3] or '![' in line:
+        return line
+    found = {}
+    for m in _SUB_PAIR_RE.finditer(line):
+        found.setdefault(m.group(1), set()).add(m.group(2))
+    ok = {c for c, ds in found.items() if len(ds) >= 2}
+    if not ok:
+        return line
+    return _SUB_PAIR_RE.sub(
+        lambda m: (m.group(1) + _SUB_OF[m.group(2)]) if m.group(1) in ok else m.group(0),
+        line)
+
+
+def _fix_acc_unit(line: str) -> str:
+    def _sub(m):
+        if 's2' in m.group(0).replace(' ', '') and ' ' not in m.group(0):
+            return 'm/s²'                       # "m/s2" dính liền: luôn là mũ
+        before = line[max(0, m.start() - 40):m.start()]
+        after = line[m.end():m.end() + 8]
+        if _ACC_AFTER_OK_RE.match(after) or _ACC_CTX_RE.search(before):
+            return 'm/s²'
+        return m.group(0)
+    return _ACC_UNIT_RE.sub(_sub, line)
+
+
 def _fix_flattened_scripts(text: str) -> str:
     """Khôi phục số mũ/chỉ số bị mất định dạng cao/thấp khi trích text PDF:
     105N/m2 → 10⁵N/m² · 3,3.10−3m³ → 3,3.10⁻³m³ · p 1 = → p₁ ="""
@@ -381,11 +418,61 @@ def _fix_flattened_scripts(text: str) -> str:
     text = _SCI_NEG_RE.sub(lambda m: '.10⁻' + _sup(m.group(1)), text)
     text = _SCI_POS_RE.sub(lambda m: '.10' + _sup(m.group(1)), text)
     text = _POW10_PRES_RE.sub(lambda m: '10' + _sup(m.group(1)), text)
+    # Theo từng dòng (không xuyên xuống dòng): mũ đơn vị gia tốc + cặp chỉ số cùng chữ.
+    # Chạy TRƯỚC EQ để "v 1 = v 2" còn đủ 2 lần xuất hiện cho quy tắc cặp.
+    if 'm' in text or any(ch.isdigit() for ch in text):
+        text = '\n'.join(_fix_pair_subscripts(_fix_acc_unit(ln)) for ln in text.split('\n'))
     # STATE chạy TRƯỚC EQ: "p 1 V 1 = ..." — nếu EQ đổi "V 1 =" → "V₁ =" trước
     # thì lookahead [pVT] [0-9] của STATE không còn khớp, sót "p 1" đầu chuỗi
     text = _SUB_STATE_RE.sub(lambda m: m.group(1) + _SUB_OF[m.group(2)], text)
     text = _SUB_EQ_RE.sub(lambda m: m.group(1) + _SUB_OF[m.group(2)], text)
     return text
+
+
+_ROOT_ARG_RE = re.compile(r'[ \t]?(\([^()\n$]{1,40}\)|\{[^{}\n$]{1,40}\}|\d+(?:[.,]\d+)?|[A-Za-zα-ωΔ]{1,3}(?![A-Za-zÀ-ỹ]))')
+# "0,6 μm", "5 µC": tiền tố micrô + đơn vị là MỘT đơn vị → nằm trọn trong công thức
+# (trước: "$0,6 \mu$ m" — chữ m rơi ra ngoài)
+_MICRO_RE = re.compile(
+    r'(?<![\w$])(\d+(?:[.,]\d+)?)[ \t]?(?:[μµ]|\$\\mu\$)[ \t]?([mCFHAgsVWNTJ])(?![A-Za-zÀ-ỹ0-9²³])')
+_MICRO_SPAN_RE = re.compile(r'(\\mu)\$[ \t]?([mCFHAgsVWNTJ])(?![A-Za-zÀ-ỹ0-9])')
+_BULLET_LINE_RE = re.compile(r'(?m)^([ \t]*)(?:[·•∙▪●◦]|\$\\(?:cdot|bullet)\$)[ \t]+')
+# $\sin$ trơ trong văn xuôi ("sóng hình sin")
+_LONE_FUNC_RE = re.compile(r'(?<=hình )\$\\(sin|cos)\$')
+# Từ tiếng Việt ở CUỐI công thức ("300\text{ tấn}", "3\text{ người}") là văn xuôi: đưa ra
+# ngoài $, không bỏ dấu ("300 tan" = sai nghĩa). Chỉ số W_{\text{đ}} không dính (sau _ ^ {).
+_VN_TAIL_RE = re.compile(
+    r'(?<=[\d\s}])\\(?:text|mathrm)\{[ \t]*([^{}$]*[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợ'
+    r'ùúủũụưừứửữựỳýỷỹỵđ][^{}$]*)\}[ \t]*\$', re.IGNORECASE)
+
+
+# Hoạ tiết trang trí AI chép thành công thức ("$\\diamondsuit\\diamondsuit$", "$\\vcenter{\\hbox{❖❖}}$")
+_DECOR_SPAN_RE = re.compile(
+    r'\$(?=[^$\n]*\\(?:vphantom|vcenter|hbox|[a-z]+suit|bigstar|blacktriangle\w*)\b)([^$\n]*)\$')
+
+
+def _drop_decor(m) -> str:
+    rest = re.sub(r'\\[A-Za-z]+', '', m.group(1))
+    return '' if not re.search(r'[A-Za-z0-9]', rest) else m.group(0)
+
+
+def _tidy_spans(text: str) -> str:
+    text = _DECOR_SPAN_RE.sub(_drop_decor, text)
+    text = _BULLET_LINE_RE.sub(r'\1- ', text)
+    text = _LONE_FUNC_RE.sub(r'\1', text)
+    # CHỈ ngoài $…$: "$λ = 0,5 μm$" từng thành "$λ = $0,5\mu\text{m}$$" (bọc $ chồng $)
+    if _MICRO_RE.search(text):
+        text = '\n'.join(
+            _sub_outside_math(_MICRO_RE, r'$\1\\mu\\text{\2}$', ln) if _MICRO_RE.search(ln) else ln
+            for ln in text.split('\n'))
+    text = _MICRO_SPAN_RE.sub(r'\1\\text{\2}$', text)
+    text = _hoist_vn_text(text)
+
+    def _tail(m):
+        w = m.group(1).strip()
+        if w.lower() in _VN_UNIT_MAP or '_' in m.string[max(0, m.start() - 2):m.start()]:
+            return m.group(0)               # lít, phút, giây… có ký hiệu quốc tế
+        return '$ ' + w
+    return _VN_TAIL_RE.sub(_tail, text)
 
 
 def unicode_to_latex(text: str) -> str:
@@ -446,6 +533,9 @@ def unicode_to_latex(text: str) -> str:
             while j < n and text[j] in ('⃗', '⃑'):
                 j += 1
             base = _take_base()
+            if len(base) > 1 and not (len(base) == 2 and base.isupper()):
+                _emit_text(base[:-1])           # "ma⃗": chỉ a mang mũi tên; "AB⃗" giữ cả hai
+                base = base[-1]
             if base:
                 _emit_math(r'\vec{%s}' % base)
             # base rỗng → bỏ mũi tên thừa (tránh \vec{} rỗng)
@@ -499,6 +589,16 @@ def unicode_to_latex(text: str) -> str:
             _emit_math(_GREEK[ch])
             i += 1
             continue
+        if ch == '√':
+            # √3, √2gh, √(a+b) → \sqrt{…}; trước đây luôn ra \sqrt{} rỗng + "3" rời ngoài $
+            m = _ROOT_ARG_RE.match(text, i + 1)
+            if m:
+                arg = m.group(1)
+                arg = arg[1:-1] if arg[0] in '({' else arg
+                _emit_math((_take_base() if text[i - 1:i].isalnum() else '') + r'\sqrt{%s}' % ''.join(
+                    (_GREEK[c] + ' ') if c in _GREEK else c for c in arg).strip())
+                i = m.end()
+                continue
         if ch in _SYM:
             _emit_math(_SYM[ch])
             i += 1
@@ -528,11 +628,11 @@ def unicode_to_latex(text: str) -> str:
             k += 1
             while k < len(units):
                 if units[k]['math']:
-                    # nối trực tiếp 2 cụm toán
-                    if buf and buf[-1] not in ' ' and not units[k]['s'].startswith('\\'):
-                        buf += units[k]['s']
-                    else:
-                        buf += units[k]['s']
+                    # nối trực tiếp 2 cụm toán. "\pi" + "t" phải có dấu cách: \pit là lệnh
+                    # lạ, VPT/AIOMT bôi đỏ (17/12/2026 — phông Cambria Math: "cos 16𝜋𝑡")
+                    if units[k]['s'][:1].isalpha() and re.search(r'\\[A-Za-z]+$', buf):
+                        buf += ' '
+                    buf += units[k]['s']
                     k += 1
                 elif (k + 1 < len(units) and units[k + 1]['math']
                       and _GLUE_RE.match(units[k]['s']) and units[k]['s'] != ''):
@@ -564,6 +664,10 @@ _MAU_UNITS = [
     'kJ/kg.K', 'J/kg.K', 'J/g.K', 'kg.m/s', 'g/cm', 'g/ml', 'kg/m',
     'rad/s', 'km/h', 'm/s', 'N.m', 'N/m', 'N/C', 'V/m', 'W/m', 'J/kg',
     'mmHg', 'kWh', 'Wh',
+    # (23/12/2026) đơn vị ghép của CT 2018 từng bị cắt đôi: "20 cm/s" → \text{cm}/s
+    'J/(kg.K)', 'kJ/(kg.K)', 'J/(mol.K)', 'J/mol.K', 'J/K', 'J/mol',
+    'cm/s', 'mm/s', 'km/s', 'N/cm', 'g/mol', 'kg/mol', 'C/kg', 'kW.h', 'A.h', 'mAh',
+    'MeV/c', 'MeV/nuclon', 'MeV/nucleon', 'J.s', 'Bq', 'Ci', 'fm', 'mJ', 'mW', 'GW', 'Nm',
     # đơn vị đơn
     'mm', 'cm', 'dm', 'km', 'nm', 'pm', 'µm', 'μm', 'm',
     'mg', 'kg', 'g',
@@ -676,6 +780,13 @@ _MAU_MERGE_SPAN_SPAN = re.compile(r'\$([^$\n]+)\$[ \t]*=[ \t]*\$([^$\n]+)\$')
 _MAU_MERGE_ADJ = re.compile(r'\$([^$\n]+)\$\$([^$\n]+)\$')
 
 
+_MAU_MERGE_OPEN_END = re.compile(
+    r'(?<!\$)\$([^$\n]*?(?:=|\\approx))[ \t]*\$[ \t]+\$(?!\$)[ \t]*([^$\n]+)\$(?!\$)')
+_MAU_MERGE_OPEN_START = re.compile(
+    r'(?<!\$)\$([^$\n]+)\$[ \t]+\$(?!\$)[ \t]*((?:=|\\approx(?![A-Za-z])|\\ne(?![A-Za-z])|\\le(?![A-Za-z])'
+    r'|\\ge(?![A-Za-z])|<|>)[^$\n]*)\$(?!\$)')
+
+
 def _merge_adj(m):
     a, b = m.group(1), m.group(2)
     glue = '' if (b.startswith('\\text{') and re.search(r'[\d}]$', a)) else ' '
@@ -698,10 +809,16 @@ def _norm_exp(exp: str) -> str:
     return e if re.fullmatch(r'\d', e) else '{%s}' % e
 
 
+_WORD_SUB_RE = re.compile(
+    r'(?<=[A-Za-z])_((?:[dt])?(?:max|min)|dh|đh|đàn|msn|mst|msl|ms|hd|hdn|ht|tb|td|tt|nc|lt|kk|kq|gh|cb|hl|bd|'
+    r'dt|tp|th|tm|lk|ng|qt|hp|nhh|nh|cr|eq|in|out|tot|rms|hdg|sat|lkr|ci|nt|ss|dm|toa|thu|kt|[A-Z]{2})(?![A-Za-z{(])')
+
+
 def _mau_fix_math_expr(expr: str) -> str:
     """Chuẩn hoá nội dung 1 biểu thức $...$ theo chuẩn file mẫu."""
     # {,} → , (thập phân phẩy trần)
     expr = expr.replace('{,}', ',')
+    expr = _degree_forms(_std_cmds(expr))
     # \cdot / \times / × / · đứng trước 10^ → dấu chấm nhân
     expr = re.sub(r'\s*(?:\\cdot|\\times|[×·])\s*(?=10\s*\^)', '.', expr)
     # Nhiệt độ mọi biến thể → ^\circ\text{X}
@@ -722,7 +839,17 @@ def _mau_fix_math_expr(expr: str) -> str:
     # vẫn cho ^ vì đơn vị mang mũ m^{2}, cm^{3} phải được bọc).
     # Chữ đơn đang là BIẾN trong cùng biểu thức (V' = 2V, \Delta V = 2V) thì
     # KHÔNG phải đơn vị.
-    var_letters = {a or b for a, b in _VAR_LETTER_RE.findall(expr)}
+    # "630000 J = 630 kJ", "500 mA = 0,5 A": chữ sau "số + dấu cách" rồi "= số" là đổi đơn vị
+    probe = re.sub(r'(?<=\d)[ \t]+[A-Z](?=[ \t]*=[ \t]*[\d,.]+[ \t]*(?:\\text\{)?[A-Za-z\\])', ' ', expr)
+    var_letters = {a or b for a, b in _VAR_LETTER_RE.findall(probe)}
+    unit_rx = re.compile(r'([0-9}])\s*(' + _MAU_UNIT_ALT + r')(?![A-Za-zµμΩÀ-Ỹà-ỹ}_])')
+    # (23/12/2026) "S = 4A", "t = 2T", "2g(h_1 - h_2)", "A^{1/3}": chữ sau con số là BIẾN.
+    # Một chỗ đã là biến thì mọi chỗ "số + chữ đó" trong cùng công thức cũng là biến.
+    bare = re.sub(r'(?<=\d)[ \t]+(?=[A-Z])', '', _TEXT_ARG_ANY_RE.sub(' ', expr))
+    var_letters |= {u for u in _AMBIG_UNIT_LETTERS if u.isupper() and _lone_var_re(u).search(bare)}
+    for m0 in unit_rx.finditer(expr):
+        if len(m0.group(2)) == 1 and _var_not_unit(expr, m0.start(), m0.end(), m0.group(2)):
+            var_letters.add(m0.group(2))
 
     def _wrap_unit(m):
         unit = m.group(2)
@@ -733,15 +860,16 @@ def _mau_fix_math_expr(expr: str) -> str:
         if not _unit_context_ok(m.string, m.start(), unit):
             return m.group(0)
         return '%s\\text{%s}' % (m.group(1), unit)
-    expr = re.sub(
-        r'([0-9}])\s*(' + _MAU_UNIT_ALT + r')(?![A-Za-zµμΩÀ-Ỹà-ỹ}_])',
-        _wrap_unit, expr)
+    expr = unit_rx.sub(_wrap_unit, expr)
+    expr = _units_after_symbols(expr)
     # Mũ 1 chữ số bỏ ngoặc cho khớp mẫu: ^{2} → ^2 (giữ ^{-3}, ^{10})
     expr = re.sub(r'\^\{([0-9])\}', r'^\1', expr)
     # Mũ ÂM thiếu ngoặc: 10^-2 / s^-1 → ^{-2} (không thì LaTeX hiện 10⁻ rồi số 2)
     expr = re.sub(r'\^\s*[-−–]\s*([0-9]+)', r'^{-\1}', expr)
     # Chỉ số nhiều chữ: x_max, W_dh, v_tb → x_{max} (không thì chỉ chữ đầu xuống dòng)
-    expr = re.sub(r'(?<=[A-Za-z])_([A-Za-z]{2,})(?![A-Za-z{(])', r'_{\1}', expr)
+    # CHỈ các chỉ số quen thuộc: "\\mu_tN", "\\mu_tmg" là μ_t nhân N, mg — gộp thành
+    # \\mu_{tN} là đẩy cả N xuống làm chỉ số (Thầy báo 17/12/2026 "chỉ số nhảy lung tung")
+    expr = _WORD_SUB_RE.sub(r'_{\1}', expr)
     return _aiomt_safe(expr)
 
 
@@ -772,6 +900,11 @@ def _unit_context_ok(s: str, start: int, unit: str) -> bool:
         if before == '_':
             return False
         return multi
+    # "2m\\omega^2A^2", "4m\\pi": chữ ĐƠN đứng ngay trước một ký hiệu / chữ khác là biến nhân
+    # tiếp (khối lượng m), không phải mét. Còn "5m \\Rightarrow", "2m = " vẫn là đơn vị.
+    tail = s[start + 1:].lstrip()[len(unit):]
+    if not multi and re.match(r'\\(?:alpha|beta|gamma|omega|lambda|pi|theta|varphi|phi|rho|Delta|ell)\b', tail):
+        return False
     # chữ số: tìm đầu dãy số
     k = start
     while k > 0 and (s[k - 1].isdigit() or s[k - 1] in '.,'):
@@ -793,9 +926,10 @@ def _aiomt_safe(expr: str) -> str:
       \text{ m/s} → \text{m/s}  (cách trắng đầu/cuối của đơn vị 1 cụm)
     """
     expr = re.sub(r'\\[dt]frac(?![A-Za-z])', r'\\frac', expr)
-    expr = re.sub(r'\\(?:left|right)\s*\.', '', expr)          # \left. \right. vô hình
-    expr = re.sub(r'\\(?:left|right|bigl|bigr|Bigl|Bigr|big|Big)\s*(?=[()\[\]|]|\\[{}])',
-                  '', expr)
+    if '\\begin{' not in expr:      # quanh mảng / hệ phương trình thì giữ: bỏ là mất ngoặc lớn
+        expr = re.sub(r'\\(?:left|right)\s*\.', '', expr)          # \left. \right. vô hình
+        expr = re.sub(r'\\(?:left|right|bigl|bigr|Bigl|Bigr|big|Big)\s*(?=[()\[\]|]|\\[{}])',
+                      '', expr)
     expr = re.sub(r'(?<!\\)%', r'\\%', expr)
 
     def _trim_text(m):
@@ -874,6 +1008,11 @@ def _mau_fix_plain(seg: str) -> str:
     def _var_eq_unit(m):
         if not _ambig_ok(m.group(3), m.string, m.end()):
             return m.group(0)
+        if re.search(r'\d[ \t]*$', m.string[:m.start()]):
+            return m.group(0)
+        if _lhs_blocks_unit(m.group(1), m.group(3)) or (
+                len(m.group(3)) == 1 and _VAR_TAIL_RE.match(m.string, m.end())):
+            return m.group(0)
         return '$%s = %s\\text{%s}$' % m.groups()
     seg = _sub_outside_math(_MAU_VAR_EQ_UNIT, _var_eq_unit, seg)
 
@@ -926,6 +1065,9 @@ def _merge_trail(m):
 def _merge_span_eq(m):
     if not _ambig_ok(m.group(3), m.string, m.end()):
         return m.group(0)
+    lhs = _LHS_SYM_RE.fullmatch(m.group(1).strip())
+    if lhs and _lhs_blocks_unit(lhs.group(1), m.group(3)):
+        return m.group(0)
     return '$%s = %s\\text{%s}$' % (m.group(1).strip(), m.group(2), m.group(3))
 
 
@@ -939,6 +1081,11 @@ def _merge_pass(text: str) -> str:
     text = _MAU_MERGE_SPAN_EQ.sub(_merge_span_eq, text)
     text = _MAU_MERGE_SPAN_SPAN.sub(r'$\1 = \2$', text)
     text = _MAU_MERGE_ADJ.sub(_merge_adj, text)
+    prev = None
+    while prev != text:                 # "$v_{tb} =$ $\\frac{s}{t}$" · "$i = …$ $= 1,5\\text{mm}$"
+        prev = text
+        text = _MAU_MERGE_OPEN_END.sub(lambda m: '$%s %s$' % (m.group(1).rstrip(), m.group(2).lstrip()), text)
+        text = _MAU_MERGE_OPEN_START.sub(lambda m: '$%s %s$' % (m.group(1).rstrip(), m.group(2).lstrip()), text)
     return text
 
 
@@ -1217,12 +1364,14 @@ _BARE_STRONG_RE = re.compile(
     r'\\[A-Za-z]{2,}'
     r'|[A-Za-z0-9)}][_^]\{'                                  # x_{..}  x^{..}
     r'|(?<![A-Za-z_])[A-Za-z]_[A-Za-z0-9](?![A-Za-z0-9_])'  # v_0 t_1 3W_t (1 ký tự)
+    r'|(?<![A-Za-z_0-9])[A-Za-z]_(?:[A-Z]{2}|[a-z]{2,4})(?![A-Za-z0-9_.])(?=[ \t]*[=/+\-;,)]|[ \t]*$)'  # U_MN = · W_lk/A
     r'|(?<![A-Za-z_])[A-Za-z]_[À-ỹđĐ][A-Za-zÀ-ỹđĐ]*'          # W_đ W_đmax (chỉ số chữ Việt)
     r'|[A-Za-z0-9)}]\^-?[0-9](?![A-Za-z0-9_])')              # x^2 10^-3
 _BARE_ALLOWED_RE = re.compile(
     r"^[A-Za-z0-9\\{}_^=+\-*/()<>|.,'!:;\[\]~ΔΩαβγδεζηθλμνπρστφχψω"
     r"°⃗·×÷±≈≠≤≥→←⇒⇔∞√∫∑−′″]+$")
-_BARE_SKIP_LINE_RE = re.compile(r'^\s*(?:\||<!--|!\[)')
+# Dòng bảng Markdown: mở bằng | VÀ (đóng bằng | hoặc có ' | ' ngăn ô). "|e_c| = N\left|…" là công thức.
+_BARE_SKIP_LINE_RE = re.compile(r'^\s*(?:\|(?=.*(?:\|\s*$| \| ))|<!--|!\[)')
 
 
 def _bare_tokens(seg: str) -> list:
@@ -1260,9 +1409,12 @@ def _is_mathy(tok: str) -> bool:
     tok = re.sub(r'[_^](?:\{[^{}]*\}|[^\s{}\\$=+\-*/(),.;:<>|]+)', '_S', tok)
     core = re.sub(r'\\(?:text|mathrm|operatorname)\{[^{}]*\}', 'T', tok)   # chữ trong \text tuỳ ý
     core = re.sub(r'\\[A-Za-z]+', 'C', core)
+    core = re.sub(r'\s+', '', core)      # dấu cách TRONG ngoặc nhọn: \frac{F - F_{ms}}{m}
     if not _BARE_ALLOWED_RE.match(core):
         return False
-    for w in re.findall(r'[A-Za-z]+', re.sub(r'\\[A-Za-z]+', '', tok)):
+    # kí hiệu nguyên tố sau số khối ({}^{60}\text{Co}) không phải từ "co"
+    plain = re.sub(r'(?<=_S)\\(?:text|mathrm)\{[A-Z][a-z]?\}', '', tok)
+    for w in re.findall(r'[A-Za-z]+', re.sub(r'\\[A-Za-z]+', '', plain)):
         if len(w) > 3 or w.lower() in _VN_PLAIN_WORDS:
             return False
     return True
@@ -1373,6 +1525,551 @@ def text_to_mathrm(text: str) -> str:
                    for p in _MAU_SPLIT.split(text))
 
 
+# ── Khối $$…$$ nhiều dòng + tên hàm viết chữ thẳng (20/12/2026, EBOOK IPclass 12 tập 2) ──
+_DISPLAY_BLOCK_RE = re.compile(r'\$\$(.+?)\$\$', re.S)
+_ALIGN_ENV_RE = re.compile(
+    r'^\s*\\begin\{(aligned|align\*?|gathered|gather\*?|split|eqnarray\*?)\}(.*)\\end\{\1\}\s*$',
+    re.S)
+_VN_ACCENT_CH_RE = re.compile(r'[À-ỹ]')
+
+
+def flatten_display_blocks(text: str) -> str:
+    r"""Khối $$…$$ viết trên NHIỀU DÒNG → mỗi phương trình một khối $$…$$ trên một dòng.
+
+    Các bước sau làm việc theo TỪNG DÒNG nên không biết dòng giữa khối đã là công thức:
+    wrap_bare_latex chèn thêm `$` vào → `$$\begin{aligned} u &= $U_0\cos…$ \end{aligned}$$`
+    (AIOMT / VPT không dịch được, và cổng soát không thấy). Môi trường xếp hàng (aligned,
+    gathered, split…) tách thành từng phương trình, bỏ dấu `&`; môi trường khác (cases,
+    matrix…) chỉ gom về một dòng. Ruột có dòng trống / chữ có dấu = `$$` lệch cặp → để yên."""
+    if '$$' not in (text or ''):
+        return text
+
+    def one(m):
+        body = m.group(1)
+        if '\n' not in body and '\\begin{' not in body:
+            return m.group(0)
+        if re.search(r'\n[ \t]*\n', body) or _VN_ACCENT_CH_RE.search(body) or len(body) > 2000:
+            return m.group(0)
+        env = _ALIGN_ENV_RE.match(body)
+        if env:
+            rows = [' '.join(re.sub(r'(?<!\\)&', '', r).split())
+                    for r in re.split(r'\\\\(?:\[[^\]\n]*\])?', env.group(2))]
+            rows = [r for r in rows if r]
+            if rows:
+                return '\n\n'.join(f'$${r}$$' for r in rows)
+        return '$$' + ' '.join(body.split()) + '$$'
+
+    return _DISPLAY_BLOCK_RE.sub(one, text)
+
+
+_FUNC_TEXT_RE = re.compile(
+    r'(?P<pre>.?)\\(?:text|mathrm|textrm|operatorname|mathit)\{\s*'
+    r'(?P<fn>arcsin|arccos|arctan|sin|cos|tan|cot|ln|log)\s*\}(?=(?P<nxt>[A-Za-z])?)',
+    re.I | re.S)
+_COS_SPLIT_RE = re.compile(r'[Cc]\\(?:text|mathrm)\{os\}(?=([A-Za-z])?)')
+
+
+def fix_func_names(text: str) -> str:
+    r"""Tên hàm AI viết bằng chữ thẳng → lệnh LaTeX: `\text{cos}`, `\mathrm{Cos}` → `\cos`;
+    "cos" bị đọc vỡ `NBSC\text{os}(\omega t)` → `NBS\cos(\omega t)`. Riêng `tan` ngay sau
+    con số giữ nguyên (có thể là "tấn" đã bỏ dấu)."""
+    if '{' not in (text or ''):
+        return text
+
+    def _fn(m):
+        fn = m.group('fn').lower()
+        if fn == 'tan' and m.group('pre').isdigit():
+            return m.group(0)
+        return m.group('pre') + '\\' + fn + (' ' if m.group('nxt') else '')
+
+    text = _FUNC_TEXT_RE.sub(_fn, text)
+    return _COS_SPLIT_RE.sub(lambda m: '\\cos' + (' ' if m.group(1) else ''), text)
+
+
+# ══ Công thức Vật lí CT GDPT 2018 dễ hỏng (23/12/2026) ═══════════════════════════════════
+# Đo bằng danh mục test_data/cong_thuc_gdpt2018.txt (lớp 10–12 + chuyên đề), mỗi công thức ở
+# 4 dạng viết. Các LOẠI lỗi bịt ở đây — xem CLAUDE.md mục 15.11:
+#   L1  biến bị hiểu là đơn vị      S = 4A (4 lần biên độ ≠ 4 ampe), t = 2T, 2g(h_1 - h_2), A^{1/3}
+#   L2  kí hiệu độ                  27^0C, 27^oC, 30^0, 27\,^{\circ}C
+#   L3  kí hiệu hạt nhân            ²³⁵₉₂U, ⁰₋₁e (⁰ từng thành dấu độ), ^{2}_{1}H đứng sau dấu +
+#   L4  công thức gõ bằng Unicode   x = Acos(ωt + φ), W_đ = ½mv², $∆l$, $R = 10 Ω$
+#   L5  đơn vị sau π, sau ), μ      20\pi cm/s, 5\cos(4\pi t) cm, 0,6\mu m, N.m^2/C^2
+#   L6  lệnh AIOMT/VPT không hiểu   \mathscr, \tg, \SI{}{}, \tag, \left\{ \begin{array}…\right.
+#   L7  chữ tiếng Việt giữa công thức  300\text{ vòng/phút} = 5\text{ vòng/s} (không bỏ dấu, đưa ra ngoài)
+
+_TEXT_ARG_ANY_RE = re.compile(r'\\(?:text|mathrm|operatorname|mathbf|textbf|mathcal)\{[^{}]*\}')
+_AMBIG_UNIT_LETTERS = 'AT'
+# Đơn vị 1 chữ CHỈ đi với vế trái nhất định: ampe ↔ I, tesla ↔ B, culông ↔ q, fara ↔ C,
+# henry ↔ L, giờ ↔ t, lít ↔ V, gam ↔ m. Vế trái khác ("S = 4A", "t = 2T", "H = 2h") → là biến.
+_UNIT_LHS_ONLY = {'A': 'Ii', 'T': 'B', 'C': 'qQe', 'F': 'C', 'H': 'L',
+                  'h': 'tT', 'l': 'V', 'L': 'V', 'g': 'mM'}
+# Đơn vị 1 chữ KHÔNG đi với vế trái này: "M = 2m", "S = 2s", "A = 2W" (2 lần cơ năng)
+_UNIT_LHS_NOT = {'m': 'mM', 's': 'sSdx', 'W': 'AQEW'}
+_AMBIG_SLASH = set('ATCFHVNWhlgsm')
+_LHS_SYM_RE = re.compile(
+    r"(?:\\(?:Delta|delta)\s*)?(?:\\(?:vec|overrightarrow|overline|bar)\{)?"
+    r"(\\[A-Za-z]+|[A-Za-z])\}?(?:_\{[^{}]*\}|_[A-Za-z0-9]|'|\\prime)*")
+_VAR_TAIL_RE = re.compile(
+    r'\(|\\(?:cos|sin|tan|cot|sqrt|frac|vec|overrightarrow|ln|log|lg|mu|varepsilon|Phi|sigma|tau|eta)(?![A-Za-z])')
+_UNIT_AFTER_SLASH_RE = re.compile(r'/\(?(?:' + _MAU_UNIT_ALT + r')(?![A-Za-z])')
+_LONE_VAR_CACHE = {}
+
+
+def _lone_var_re(u: str):
+    if u not in _LONE_VAR_CACHE:
+        _LONE_VAR_CACHE[u] = re.compile(r'(?<![A-Za-z\\0-9}.,_^{])%s(?![A-Za-z{])' % u)
+    return _LONE_VAR_CACHE[u]
+
+
+def _direct_lhs(expr: str, num_start: int):
+    """Kí hiệu vế trái của "X = <số>…" (X đứng NGAY trước dấu =); None khi không phải dạng đó."""
+    head = expr[:num_start].rstrip()
+    if not head.endswith('='):
+        return None
+    head = head[:-1]
+    cut = max(head.rfind(';'), head.rfind('='), head.rfind('$'), head.rfind(', ') + 1 if ', ' in head else -1)
+    for sep in ('\\Rightarrow', '\\Leftrightarrow', '\\rightarrow', '\\to ', '\\quad', '=>'):
+        p = head.rfind(sep)
+        if p >= 0:
+            cut = max(cut, p + len(sep) - 1)
+    m = _LHS_SYM_RE.fullmatch(head[cut + 1:].strip())
+    return m.group(1) if m else None
+
+
+def _lhs_blocks_unit(lhs, unit: str) -> bool:
+    if lhs is None or len(unit) != 1:
+        return False
+    if unit in _UNIT_LHS_ONLY:
+        return lhs not in _UNIT_LHS_ONLY[unit]
+    if unit in _UNIT_LHS_NOT:
+        return lhs in _UNIT_LHS_NOT[unit]
+    return False
+
+
+def _var_not_unit(expr: str, start: int, end: int, unit: str) -> bool:
+    """Chữ đơn đứng sau con số là BIẾN chứ không phải đơn vị (L1)."""
+    tail = expr[end:]
+    if _VAR_TAIL_RE.match(tail):                       # 2g(h_1 - h_2), 2A\cos\varphi
+        return True
+    if tail.startswith('^') and not re.match(r'\^\{?-?\d+\}?(?![/\d])', tail):
+        return True                                    # A^{1/3}, A^{\frac{1}{3}}
+    if tail.startswith('/') and unit in _AMBIG_SLASH and not _UNIT_AFTER_SLASH_RE.match(tail):
+        return True                                    # 3T/4, 3s/t
+    if expr[start] == '}':
+        return False
+    k = start
+    while k > 0 and (expr[k - 1].isdigit() or expr[k - 1] in '.,'):
+        k -= 1
+    if tail.startswith(')') and expr[max(0, k - 2):k] == '/(':
+        return True                                    # v_0^2/(2g), Q^2/(2C): mẫu số "2 × biến"
+    if _inside_sqrt(expr, k):
+        return True                                    # \sqrt{2h/g}, \sqrt{2gh}: trong căn không có đơn vị trần
+    return _lhs_blocks_unit(_direct_lhs(expr, k), unit)
+
+
+def _inside_sqrt(expr: str, pos: int) -> bool:
+    depth = 0
+    for i in range(pos - 1, -1, -1):
+        c = expr[i]
+        if c == '}':
+            depth += 1
+        elif c == '{':
+            if depth:
+                depth -= 1
+            elif re.search(r'\\sqrt(?:\[[^\]]*\])?[ \t]*$', expr[:i]):
+                return True
+    return False
+
+
+_PI_UNITS = r'rad/s|rad|cm/s|mm/s|m/s|cm|mm|kHz|MHz|Hz'
+_AFTER_PAREN_UNITS = r'cm/s|mm/s|m/s|rad/s|cm|mm|rad|mA|mV|kV|Wb'
+_UNIT_CONT_SLASH_RE = re.compile(
+    r'(\\text\{[^{}]+\}(?:\^\{?-?\d+\}?)?\)?[ \t]*/[ \t]*\(?)(' + _MAU_UNIT_ALT + r')(?![A-Za-zµμΩÀ-Ỹà-ỹ}_(])')
+_UNIT_CONT_DOT_RE = re.compile(
+    r'(\\text\{[^{}]+\}(?:\^\{?-?\d+\}?)?[ \t]*\.[ \t]*)(' + _MAU_UNIT_ALT + r')(?=\^\{?-?\d|\)|/)')
+
+
+def _units_after_symbols(expr: str) -> str:
+    r"""Đơn vị đứng sau kí hiệu chứ không sau chữ số (L5): 0,6\mu m · 20\pi cm/s ·
+    5\cos(4\pi t) cm · \text{N.m}^2/C^2 · \text{J}/(kg.K)."""
+    expr = re.sub(r'(\d)[ \t]*\\mu[ \t]*([mFCAHsTVWJgl])(?![A-Za-z_^{(\\])', r'\1\\mu\\text{\2}', expr)
+    expr = re.sub(r'(\\pi(?:\^\{?\d\}?)?)[ \t]*(' + _PI_UNITS + r')(?![A-Za-z_}])', r'\1\\text{\2}', expr)
+    expr = re.sub(r'\)[ \t]*(' + _AFTER_PAREN_UNITS + r')(?![A-Za-z_}(])', r')\\text{\1}', expr)
+    if '=' in expr:                                    # R = 1,2.10^{-15}A^{1/3} m: đơn vị cuối công thức sau số mũ
+        expr = re.sub(r'(\^(?:\{[^{}]*\}|\d))[ \t]+(' + _MAU_UNIT_ALT + r')[ \t]*$', r'\1\\text{\2}', expr)
+    if '=' in expr:                                    # x = 10 + 5t (m) · v = 5 + 2t (m/s)
+        expr = re.sub(r'(?<=[A-Za-z0-9)}])[ \t]+\((' + _MAU_UNIT_ALT + r')\)[ \t]*$', r' \\text{(\1)}', expr)
+    if re.search(r'\\(?:cos|sin)(?![A-Za-z])', expr):
+        expr = re.sub(r'\)[ \t]+([VAmN])[ \t]*$', r')\\text{\1}', expr)
+        expr = re.sub(r'\)[ \t]*\([ \t]*(cm|mm|m|V|A|mA|mV|rad|N|Wb)[ \t]*\)[ \t]*$', r')\\text{(\1)}', expr)
+    m = re.search(r'(?:^|[;,][ \t]*)([A-Za-z])(?:_\{?\w+\}?)?[ \t]*=[^=;]*\\pi[ \t]+([A-Za-z])[ \t]*$', expr)
+    if m and m.group(1) in _UNIT_LHS_ONLY.get(m.group(2), ''):
+        expr = expr[:m.start(2)].rstrip() + r'\text{%s}' % m.group(2)
+    expr = re.sub(r'(\\text\{[A-Za-z]+)\}[ \t]*\\cdot[ \t]*(' + _MAU_UNIT_ALT + r')(?![A-Za-zµμΩÀ-Ỹà-ỹ}_^(])',
+                  r'\1.\2}', expr)
+    prev = None
+    while prev != expr:
+        prev = expr
+        expr = _UNIT_CONT_SLASH_RE.sub(r'\1\\text{\2}', expr)
+        expr = _UNIT_CONT_DOT_RE.sub(r'\1\\text{\2}', expr)
+    return expr
+
+
+_THIN_SP = r'(?:\\[,;:!]|\\ |~|\\quad(?![A-Za-z])|\\(?:text|mathrm)\{[ \t]*\}|[ \t])*'
+_DEG_C_RE = re.compile(
+    r'(?<=\d)' + _THIN_SP + r'\^[ \t]*\{?[ \t]*(?:\\circ|\\(?:text|mathrm)\{o\}|o|0)[ \t]*\}?[ \t]*'
+    r'(?:\\(?:text|mathrm)\{[ \t]*([CF])[ \t]*\}|([CF]))(?![A-Za-z_])')
+_DEG_O_RE = re.compile(r'(?<=\d)' + _THIN_SP + r'\^[ \t]*\{?[ \t]*(?:\\(?:text|mathrm)\{o\}|o)[ \t]*\}?(?![A-Za-z0-9])')
+_DEG_SP_RE = re.compile(r'(?<=\d)' + _THIN_SP + r'(?=\^[ \t]*\{?[ \t]*\\circ)')
+_DEG_ZERO_EXP_RE = re.compile(r'(?<![\d.,^_{])(\d{1,3}(?:,\d+)?)\^\{?0\}?(?![\d,.A-Za-z{])')
+
+
+def _degree_forms(expr: str) -> str:
+    r"""Kí hiệu độ viết kiểu MathType / AI (L2): 27^0C · 27^oC · 27\,^{\circ}C · 27^{\text{o}}\text{C}
+    → 27^\circ\text{C};  30^0 · 60^o → 30^\circ (trừ 10^0, 2^0)."""
+    if '^' not in expr:
+        return expr
+    expr = _DEG_C_RE.sub(lambda m: r'^\circ\text{%s}' % (m.group(1) or m.group(2)), expr)
+    expr = _DEG_O_RE.sub(lambda m: r'^\circ', expr)
+    expr = _DEG_SP_RE.sub('', expr)
+    return _DEG_ZERO_EXP_RE.sub(
+        lambda m: m.group(0) if m.group(1) in ('10', '2') else m.group(1) + r'^\circ', expr)
+
+
+_FN_ALIAS = {'tg': 'tan', 'cotg': 'cot', 'ctg': 'cot', 'arctg': 'arctan'}
+_CASES_RE = re.compile(
+    r'\\left[ \t]*\\\{[ \t]*\\begin\{(array|matrix|aligned|gathered)\}(?:\{[lcr| ]+\})?(.*?)'
+    r'\\end\{\1\}[ \t]*\\right[ \t]*\.', re.S)
+_PRESCRIPT_RE = re.compile(
+    r'(^|[\s+=(,;])([\^_]\{?-?\d+\}?[\^_]\{?-?\d+\}?)(?=[ \t]*(?:\\(?:text|mathrm)\{)?[A-Za-z\\])')
+_PRESCRIPT1_RE = re.compile(r'(^|[\s+=(,;])(\^\{?\d+\}?)(?=[ \t]*\\(?:text|mathrm)\{[A-Z])')
+_THIN_BEFORE_UNIT_RE = re.compile(
+    r'([\d}])[ \t]*(?:\\[,:!]|\\ |~|\\quad(?![A-Za-z]))+[ \t]*'
+    r'(?=\\(?:text|mathrm)\{|\\mu(?![A-Za-z])|\\Omega(?![A-Za-z])|(?:' + _MAU_UNIT_ALT + r')(?![A-Za-zµμΩÀ-Ỹà-ỹ}_])'
+    # "Q > 0\, A < 0": chữ đem so sánh là BIẾN (\, ở đây là dấu phẩy Pandoc thoát)
+    r'(?![ \t]*(?:\\?[<>]|\\(?:le|ge|ne|leq|geq|neq)(?![A-Za-z]))))')
+
+
+def _std_cmds(expr: str) -> str:
+    r"""Lệnh AIOMT / VPT không hiểu hoặc hiểu sai → dạng chuẩn tương đương (L6). Idempotent."""
+    if '\\' not in expr and '~' not in expr and 'Å' not in expr:
+        return expr
+    expr = re.sub(r'\\mathscr(?![A-Za-z])', r'\\mathcal', expr).replace('\u2212', '-')
+    expr = re.sub(r'\\[dt]frac(?![A-Za-z])', r'\\frac', expr)
+    expr = re.sub(r'\\(?:operatorname|text|mathrm)\{[ \t]*(cotg|ctg|arctg|tg)[ \t]*\}[ \t]*|\\(cotg|ctg|arctg|tg)(?![A-Za-z])[ \t]*',
+                  lambda m: '\\' + _FN_ALIAS[m.group(1) or m.group(2)] + ' ', expr)
+    expr = re.sub(r'\\operatorname\{[ \t]*(arcsin|arccos|arctan|sin|cos|tan|cot|ln|log|lg|max|min)[ \t]*\}[ \t]*',
+                  r'\\\1 ', expr)
+    # siunitx
+    expr = re.sub(r'\\(?:si|unit)\{[ \t]*\\(celsius|degreeCelsius|ohm|degree|micro)[ \t]*\}', r'\\\1', expr)
+    expr = re.sub(r'\\(?:celsius|degreeCelsius)(?![A-Za-z])', r'^\\circ\\text{C}', expr)
+    expr = re.sub(r'\\(?:degree|textdegree)(?![A-Za-z])', r'^\\circ', expr)
+    expr = re.sub(r'\\ohm(?![A-Za-z])', r'\\Omega', expr)
+    expr = re.sub(r'\\micro(?![A-Za-z])', r'\\mu', expr)
+    expr = re.sub(r'\\(?:SI|qty)\{([^{}]*)\}\{([^{}]*)\}',
+                  lambda m: re.sub(r'^(\d+)\.(\d+)$', r'\1,\2', m.group(1).strip()) + ' ' + m.group(2).strip(), expr)
+    expr = re.sub(r'\\(?:si|unit)\{([^{}]*)\}',
+                  lambda m: m.group(1) if m.group(1).lstrip().startswith(('^', '\\')) else r'\text{%s}' % m.group(1).strip(), expr)
+    # đánh số, chữ đậm
+    tags = re.findall(r'\\tag\*?\{([^{}]*)\}', expr)
+    if tags:
+        expr = re.sub(r'\\tag\*?\{[^{}]*\}[ \t]*', '', expr).rstrip() + r' \quad (%s)' % tags[0]
+    expr = re.sub(r'\\(?:label\{[^{}]*\}|nonumber(?![A-Za-z])|notag(?![A-Za-z]))[ \t]*', '', expr)
+    expr = re.sub(r'\\(?:textbf|bm)(?=\{)', r'\\mathbf', expr)
+    expr = re.sub(r'\\textit\{([^{}]*)\}', r'\1', expr)
+    expr = re.sub(r'\\textrm(?=\{)', r'\\text', expr)
+    # \triangle l (AI dùng tam giác thay Δ) — giữ \triangle ABC
+    expr = re.sub(r'\\vartriangle(?![A-Za-z])', r'\\Delta', expr)
+    expr = re.sub(r'\\triangle[ \t]*(?=(?:[A-Za-z]|\\ell|\\varphi|\\Phi)(?![A-Za-z]))', r'\\Delta ', expr)
+    # \frac12 → \frac{1}{2}, \sqrt2 → \sqrt{2}
+    expr = re.sub(r'\\frac[ \t]*(\d)[ \t]*(\d)', r'\\frac{\1}{\2}', expr)
+    expr = re.sub(r'\\frac[ \t]*(\d)[ \t]*\{', r'\\frac{\1}{', expr)
+    expr = re.sub(r'\\sqrt[ \t]*(\d)', r'\\sqrt{\1}', expr)
+    # "~" trong \text / \mathrm → VPT sinh thẻ <text> (ô đen)
+    expr = re.sub(r'\\(text|mathrm)\{[ \t]*~+[ \t]*', r'\\\1{', expr)
+    expr = re.sub(r'\\text\{[ \t]*[ÅÅ][ \t]*\}|\\AA(?![A-Za-z])|[ÅÅ]', r'\\mathring{A}', expr)
+    # hệ phương trình kiểu MathType → cases (không mất ngoặc nhọn lớn)
+    expr = _CASES_RE.sub(lambda m: r'\begin{cases}%s\end{cases}' % m.group(2), expr)
+    # kí hiệu hạt nhân đứng sau dấu + / mũi tên: thêm {} để chỉ số không bám vào dấu
+    expr = _PRESCRIPT_RE.sub(r'\1{}\2', expr)
+    expr = _PRESCRIPT1_RE.sub(r'\1{}\2', expr)
+    # khoảng trắng mỏng giữa số và đơn vị: 10\,\text{m/s} · 10~\Omega · 300\,K
+    return _THIN_BEFORE_UNIT_RE.sub(r'\1', expr)
+
+
+# ── L4: kí hiệu Unicode → LaTeX ───────────────────────────────────────────────────────
+_SCRIPT_CAP = {'ℰ': 'E', 'ℱ': 'F', 'ℋ': 'H', 'ℐ': 'I', 'ℒ': 'L', 'ℳ': 'M', 'ℛ': 'R', 'ℬ': 'B'}
+_UNI_EXTRA = {'−': '-', 'µ': r'\mu', 'Ω': r'\Omega', 'ℓ': r'\ell', 'Å': r'\mathring{A}',
+              '℃': r'^\circ\text{C}', '℉': r'^\circ\text{F}'}
+_UNI_TRIG = (set(_GREEK) | set(_SYM) | set(_SUP) | set(_SUB) | set('⃗⃑√µΩℓ℃') | set(_SCRIPT_CAP)) - set('•∙')
+_SUP_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹'
+_SUB_DIGITS = '₀₁₂₃₄₅₆₇₈₉'
+_NUC_SYM = r'([A-Z][a-z]?|[npeαβγν])(?![A-Za-zÀ-ỹ])'
+_NUC_UNI_RE = re.compile(
+    r'(?<![\w)\]}⁻⁺])(?:([%s]+)([₊₋]?[%s]+)|([₊₋]?[%s]+)([%s]+))[ \t]?%s'
+    % (_SUP_DIGITS, _SUB_DIGITS, _SUB_DIGITS, _SUP_DIGITS, _NUC_SYM))
+_NUC_UNI_A_RE = re.compile(
+    r'(?<![\w)\]}⁻⁺%s])([%s]{1,3})([A-Z][a-z]?)(?![A-Za-zÀ-ỹ])' % (_SUP_DIGITS, _SUP_DIGITS))
+_FN_NAMES = r'arcsin|arccos|arctan|sin|cos|tan|cot|ln|lg|log'
+_FN_IN_RUN_RE = re.compile(r'(?<![a-z\\])(' + _FN_NAMES + r')(?=[(\\^\d\s]|$)')
+_FN_TOKEN_RE = re.compile(r'^(?:' + _FN_NAMES + r')$')
+_OPISH_RE = re.compile(r'^[=+\-−–*/<>≈≤≥≠⇒⇔→∼∝|(]+$')
+_NUM_END_RE = re.compile(r'(?:\d|\\pi|\)|\})$')
+_LAST_ATOM_RE = re.compile(r'(\\[A-Za-z]+ ?|[A-Z]{2}|[A-Za-z])$')
+
+
+def _has_uni_trigger(s: str) -> bool:
+    return any(c in _UNI_TRIG or 0x1D400 <= ord(c) <= 0x1D7FF for c in s)
+
+
+def _nuclide_uni(e: str) -> str:
+    r"""²³⁵₉₂U · ₉₂²³⁵U · ⁰₋₁e · ⁶⁰Co → {}^{235}_{92}\text{U} … (L3). Phải chạy TRƯỚC khi ⁰ bị
+    hiểu là dấu độ."""
+    def _d(s):
+        return ''.join(_SUP.get(c) or _SUB.get(c) or c for c in s)
+
+    def _sym(s):
+        if s in _GREEK:
+            return _GREEK[s]
+        return r'\text{%s}' % s if s[0].isupper() else s
+
+    def _full(m):
+        a, z = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+        return '{}^{%s}_{%s}%s' % (_d(a), _d(z), _sym(m.group(5)))
+    e = _NUC_UNI_RE.sub(_full, e)
+    return _NUC_UNI_A_RE.sub(lambda m: '{}^{%s}%s' % (_d(m.group(1)), _sym(m.group(2))), e)
+
+
+def _root_arg(e: str, i: int):
+    """Đối số của dấu √ bắt đầu ở e[i] → (chuỗi đối số, vị trí kết thúc) hoặc None."""
+    j = i + 1 if e[i:i + 1] in (' ', '\t') else i
+    if e[j:j + 1] == '(':
+        depth = 0
+        for k in range(j, len(e)):
+            depth += (e[k] == '(') - (e[k] == ')')
+            if depth == 0:
+                return e[j + 1:k], k + 1
+        return None
+    m = re.match(r'\d+(?:[.,]\d+)?', e[j:])
+    if m:
+        k = j + m.end()
+        # √2gh, √3kT: chữ theo sau thuộc về căn — trừ đơn vị (5√2 cm) và tên hàm (220√2cos)
+        w = re.match(r'[A-Za-z]{2,3}(?![A-Za-zÀ-ỹ(])', e[k:])
+        if w and w.group(0) not in _MAU_UNIT_SET and not re.match(_FN_NAMES, w.group(0)):
+            k += w.end()
+        return e[j:k], k
+    m = re.match(r'[A-Za-zα-ωΔ]{1,3}(?![A-Za-zÀ-ỹ])', e[j:])
+    return (e[j:j + m.end()], j + m.end()) if m else None
+
+
+def _uni_expr(e: str) -> str:
+    r"""Kí hiệu Unicode trong MỘT biểu thức → lệnh LaTeX (không thêm dấu $):
+    ω²A → \omega^2A · v₀ → v_0 · ½ → \frac{1}{2} · √(2gh) → \sqrt{2gh} · F⃗ → \vec{F}."""
+    e = _nuclide_uni(e)
+    out = []
+    i, n = 0, len(e)
+
+    def _wrap_last(cmd):
+        buf = ''.join(out)
+        m = _LAST_ATOM_RE.search(buf)
+        if m:
+            out[:] = [buf[:m.start()] + '%s{%s}' % (cmd, m.group(1).strip())]
+
+    def _cmd(c):
+        out.append(c)
+        nxt = unicodedata.normalize('NFKC', e[i + 1]) if i + 1 < n else ''
+        if c[-1:].isalpha() and c.startswith('\\') and nxt[:1].isascii() and nxt[:1].isalpha():
+            out.append(' ')
+
+    while i < n:
+        ch = e[i]
+        if ch in '⃗⃑':
+            while i + 1 < n and e[i + 1] in '⃗⃑':
+                i += 1
+            _wrap_last(r'\vec')
+        elif ch in '\u0304\u0305':
+            _wrap_last(r'\overline')
+        elif ch == '\u0303' and re.search(r'\\[A-Za-z]+ ?$', ''.join(out)):
+            _wrap_last(r'\tilde')
+        elif ch in _SUP or ch == 'º':
+            j, buf = i, ''
+            while j < n and e[j] in _SUP:
+                buf += _SUP[e[j]]
+                j += 1
+            if ch == 'º':
+                buf, j = 'o', i + 1
+            if buf in ('0', 'o') and ''.join(out)[-1:].isdigit():
+                out.append(r'^\circ')
+            else:
+                out.append('^{%s}' % buf)
+            i = j - 1
+        elif ch in _SUB:
+            j, buf = i, ''
+            while j < n and e[j] in _SUB:
+                buf += _SUB[e[j]]
+                j += 1
+            out.append('_{%s}' % buf)
+            i = j - 1
+        elif ch == '√':
+            arg = _root_arg(e, i + 1)
+            if arg:
+                out.append(r'\sqrt{%s}' % _uni_expr(arg[0]))
+                i = arg[1] - 1
+            else:
+                out.append(ch)
+        elif ch in _GREEK:
+            _cmd(_GREEK[ch])
+        elif ch in _SYM and ch not in '•∙':
+            _cmd(_SYM[ch])
+        elif ch in _UNI_EXTRA:
+            _cmd(_UNI_EXTRA[ch])
+        elif ch in _SCRIPT_CAP:
+            out.append(r'\mathcal{%s}' % _SCRIPT_CAP[ch])
+        elif 0x1D400 <= ord(ch) <= 0x1D7FF:
+            nf = unicodedata.normalize('NFKC', ch)
+            o = ord(ch)
+            if (0x1D49C <= o <= 0x1D4B5 or 0x1D4D0 <= o <= 0x1D4E9) and nf.isalpha():
+                out.append(r'\mathcal{%s}' % nf)          # 𝒫, 𝓔: chữ hoa viết tay
+            elif nf in _GREEK:
+                _cmd(_GREEK[nf])
+            else:
+                out.append(nf if len(nf) == 1 else ch)
+        else:
+            out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def _uni_in_spans(text: str) -> str:
+    """Kí hiệu Unicode nằm SẴN trong $…$ (AI viết "$∆l$", "$R = 10 Ω$") → lệnh LaTeX.
+    Trước đây bộ quét Unicode không biết đang ở trong $ nên bọc thêm $ → công thức vỡ."""
+    if '$' not in text:
+        return text
+
+    def _fix(m):
+        inner = m.group(1) if m.group(1) is not None else m.group(2)
+        if not (_has_uni_trigger(inner) or '−' in inner):
+            return m.group(0)
+        d = '$$' if m.group(1) is not None else '$'
+        return d + _uni_expr(inner) + d
+    return re.sub(r'\$\$([^$]+)\$\$|\$([^$\n]+)\$', _fix, text)
+
+
+def _uni_conv(tok: str) -> str:
+    s = _FN_IN_RUN_RE.sub(lambda m: '\\' + m.group(1), _uni_expr(tok))
+    # chỉ số bằng chữ: W_tp, R_tđ, v_max, U_MN (\mu_tN là μ_t nhân N → không gộp)
+    return re.sub(r'(?<=[A-Za-z}])_([a-zà-ỹđ]{2,}|[A-Z]{2,})(?![A-Za-zÀ-ỹ{])', r'_{\1}', s)
+
+
+def _uni_tok_ok(toks: list, convs: list, i: int) -> bool:
+    tok = toks[i][0]
+    if not tok or re.fullmatch(r'\(?[A-Da-d][.)]', tok) or not _is_mathy(convs[i]):
+        return False
+    core = tok.strip('.,;:()')
+    if core.isascii() and core.isalpha():
+        prev = toks[i - 1][0] if i else ''
+        nxt = toks[i + 1][0] if i + 1 < len(toks) else ''
+        if _FN_TOKEN_RE.match(core):
+            return bool(nxt) and (nxt[0] in _GREEK or nxt[0].isdigit() or nxt[0] == '(')
+        if core in _MAU_UNIT_SET and i and _NUM_END_RE.search(convs[i - 1].rstrip('.,;:')):
+            return True
+        if len(core) > 3:
+            return False
+        return bool(_OPISH_RE.match(prev) or _OPISH_RE.match(nxt))
+    return True
+
+
+def _uni_segment(seg: str) -> str:
+    toks = _bare_tokens(seg)
+    convs = [_uni_conv(t) for t, _ in toks]
+    ok = [_uni_tok_ok(toks, convs, i) for i in range(len(toks))]
+    out, i, n = [], 0, len(toks)
+    while i < n:
+        if not ok[i]:
+            out.append(toks[i][0] + toks[i][1])
+            i += 1
+            continue
+        j, depth = i, 0
+        while j < n and ok[j]:
+            depth += toks[j][0].count('(') - toks[j][0].count(')')
+            j += 1
+            if depth <= 0 and toks[j - 1][0][-1:] in ';,':
+                break                                   # mỗi mệnh đề một công thức
+        run = list(range(i, j))
+        tail = []
+        while len(run) > 1 and toks[run[-1]][0] in ('⇒', '⇔', '→'):
+            tail.insert(0, run.pop())                   # mũi tên cuối cụm: công thức riêng
+        raw = ''.join(toks[k][0] for k in run)
+        if _has_uni_trigger(raw):
+            lead, body, trail = _paren_trim([[convs[k], toks[k][1]] for k in run])
+            body = _uni_expr(body)                      # √( … ) vắt qua nhiều token
+            ws = toks[run[-1]][1]
+            out.append('%s$%s$%s%s' % (lead, body, trail, ws) if body else raw + ws)
+        else:
+            out.append(''.join(toks[k][0] + toks[k][1] for k in run))
+        out.extend(toks[k][0] + toks[k][1] for k in tail)
+        i = j
+    return ''.join(out)
+
+
+def _uni_runs(text: str) -> str:
+    r"""Công thức gõ bằng kí hiệu Unicode NGOÀI $ → gom CẢ CỤM thành một công thức (L4):
+      "x = Acos(ωt + φ); v = −ωAsin(ωt + φ)" → "$x = A\cos(\omega t + \varphi)$; $v = …$"
+      "W_đ = ½mv² = 100 J"                  → "$W_đ = \frac{1}{2}mv^2 = 100 J$"
+    Trước đây mỗi kí hiệu một cặp $ ("x = Acos($\omega$ t + $\varphi$)") — không dịch được.
+    Cụm không có kí hiệu Unicode nào thì KHÔNG đụng (đường ASCII giữ như cũ)."""
+    if not text or not _has_uni_trigger(text):
+        return text
+    lines = []
+    for line in text.split('\n'):
+        if _BARE_SKIP_LINE_RE.match(line) or not _has_uni_trigger(line):
+            lines.append(line)
+            continue
+        lines.append(''.join(
+            p if (p.startswith('$') and p.endswith('$') and len(p) > 2) else _uni_segment(p)
+            for p in _MAU_SPLIT.split(line)))
+    return '\n'.join(lines)
+
+
+_VN_TEXT_TOP_RE = re.compile(r'\\(?:text|mathrm)\{([^{}$]*)\}')
+
+
+def _hoist_vn_text(text: str) -> str:
+    r"""Chữ tiếng Việt nằm GIỮA công thức (L7): tách công thức tại đó, giữ nguyên dấu.
+      $300\text{ vòng/phút} = 5\text{ vòng/s}$ → $300$ vòng/phút $= 5$ vòng/s
+      $v = 5\text{ m/s với } t = 2\text{ s}$   → $v = 5\text{m/s}$ với $t = 2\text{ s}$
+    Chỉ số (W_{\text{có ích}}), đơn vị có mũ (\text{năm}^{-1}) và lít / phút / giây / giờ không đụng."""
+    if '$' not in text or '\\' not in text:
+        return text
+
+    def _span(m):
+        inner = m.group(1)
+        if not _VN_DIACRITIC.search(inner):
+            return m.group(0)
+        parts, pos = [], 0                      # ('m', công thức) | ('t', chữ)
+        for t in _VN_TEXT_TOP_RE.finditer(inner):
+            body = t.group(1)
+            pre = inner[:t.start()]
+            words = body.split()
+            if (not _VN_DIACRITIC.search(body) or pre.count('{') != pre.count('}')
+                    or re.search(r'[_^][ \t]*$', pre) or inner[t.end():t.end() + 1] in ('^', '_')
+                    or all(w.lower() in _VN_UNIT_MAP for w in words)):
+                continue
+            k = 0
+            while k < len(words) and not _VN_DIACRITIC.search(words[k]):
+                k += 1
+            keep = r'\text{%s}' % ' '.join(words[:k]) if k else ''
+            parts.append(('m', inner[pos:t.start()] + keep))
+            parts.append(('t', ' '.join(words[k:])))
+            pos = t.end()
+        if not parts:
+            return m.group(0)
+        parts.append(('m', inner[pos:]))
+        out = [('$%s$' % s.strip() if kind == 'm' else s) for kind, s in parts if s.strip()]
+        return ' '.join(out)
+    return re.sub(r'(?<!\$)\$([^$\n]+)\$(?!\$)', _span, text)
+
+
 def prepare_word_math(text: str, split_fn=None) -> str:
     """Chuỗi chuẩn hoá công thức DÙNG CHUNG cho mọi đường xuất Word (AIOMT, VPT):
     bọc LaTeX trần → Unicode→LaTeX → gỡ $ bọc nhầm → [tách dòng] → bỏ dấu
@@ -1381,11 +2078,23 @@ def prepare_word_math(text: str, split_fn=None) -> str:
     # \mathrm{cm} đã có (AI viết, hoặc chạy lại lần 2) → \text{} để các luật đơn vị
     # xử lý thống nhất; bước cuối đổi lại
     text = _MATHRM_SIMPLE_RE.sub(r'\\text{\1}', text or '')
+    # Khối $$ nhiều dòng về một dòng TRƯỚC mọi bước làm việc theo dòng; tên hàm chữ thẳng
+    text = fix_func_names(flatten_display_blocks(text))
+    # Khôi phục mũ / chỉ số bẹp TRƯỚC, rồi gom công thức Unicode thành cả cụm (L3, L4)
+    text = _fix_flattened_scripts(_fix_degree_zero(_fix_unit_exponents(text)))
+    text = _uni_runs(_uni_in_spans(text))
     # Bỏ dấu TRƯỚC unwrap: unwrap coi span có chữ có dấu là văn xuôi và gỡ $
     # (span văn xuôi thật thì strip_accents_in_math để nguyên dấu → vẫn được gỡ)
-    text = unicode_to_latex(wrap_bare_latex(text))
+    text = unicode_to_latex(wrap_bare_latex(_tidy_spans(text)))
     text = unwrap_pseudo_math(strip_accents_in_math(text))
     if split_fn:
         text = split_fn(text)
     text = to_mau_standard(normalize_latex(strip_accents_in_math(text)))
-    return text_to_mathrm(strip_accents_in_math(text))
+    # \text{ } rỗng: MathJax của VPT sinh thẻ <text> → ô đen
+    text = re.sub(r'\\(?:text|mathrm)\{\s*\}', r'\\;', text)
+    text = text_to_mathrm(strip_accents_in_math(text))
+    if '\u2212' in text or '^\\circ' in text:          # dấu trừ Unicode, "27 ^\circ" trong công thức
+        text = ''.join(
+            re.sub(r'(?<=\d)[ \t]+(?=\^\\circ)', '', p.replace('\u2212', '-'))
+            if (p.startswith('$') and len(p) > 2) else p for p in _MAU_SPLIT.split(text))
+    return text

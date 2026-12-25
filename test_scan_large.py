@@ -150,8 +150,10 @@ try:
         for i in range(d6.page_count):
             sizes[i] = (round(d6[i].rect.width * 3), round(d6[i].rect.height * 3))
     target = sizes[2]
-    same = [i for i, s in sizes.items() if s == target]
-    calls["fail_page"] = lambda w, h: (w, h) == target
+    same = [i for i, s in sizes.items() if s[0] == target[0]]
+    # theo BỀ RỘNG: trang bị chặn thì nửa trang (cùng bề rộng) cũng bị chặn — từ 17/12/2026
+    # trang hỏng còn được đọc lại theo nửa trang trước khi chịu thua
+    calls["fail_page"] = lambda w, h: w == target[0]
     calls["n"] = 0
     md3, st3, _, wd3 = run()
     failed = set(st3["failed_pages"])

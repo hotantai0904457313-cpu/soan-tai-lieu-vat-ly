@@ -1,0 +1,300 @@
+# Danh mục công thức Vật lí THPT theo Chương trình GDPT 2018 — dùng cho test_cong_thuc_gdpt.py
+# Mỗi dòng:  mã chủ đề | dạng | nội dung
+# Dạng: T = LaTeX trong $ (kiểu AI viết) · B = LaTeX trần quên $ · U = kí hiệu Unicode (chép từ Word/PDF)
+#       F = lớp chữ PDF bị bẹp (không cứu được bằng quy tắc — chỉ kiểm không lỗi, cổng chất lượng lo phần còn lại)
+# Thêm công thức mới: thêm 1 dòng vào đúng chủ đề; bộ test tự kiểm bất biến cho mọi dòng.
+# ───── LỚP 10 — Mở đầu, sai số
+10.sai-so | T | Kết quả $x = \overline{x} \pm \Delta x = 12,35 \pm 0,02\text{ cm}$, sai số tỉ đối $\delta x = \dfrac{\Delta x}{\overline{x}}.100\% = 0,16\%$.
+10.sai-so | T | $\delta v = \delta s + \delta t = 1,2\% + 0,8\% = 2,0\%$
+10.sai-so | U | x = x̄ ± Δx = 12,35 ± 0,02 cm; δx = Δx/x̄ · 100% = 0,16%
+10.sai-so | B | \overline{t} = \frac{t_1 + t_2 + t_3}{3} = 0,398 s
+# ───── LỚP 10 — Động học
+10.dong-hoc | T | $v = v_0 + at$; $d = v_0t + \dfrac{1}{2}at^2$; $v^2 - v_0^2 = 2ad$
+10.dong-hoc | T | $s = v_0 t + \frac12 a t^2 = 5.4 + \frac12.2.4^2 = 36\text{ m}$
+10.dong-hoc | U | v = v₀ + at; d = v₀t + ½at²; v² − v₀² = 2ad
+10.dong-hoc | F | v = v 0 + at; d = v 0 t + 1 2 at 2 ; v 2 − v 0 2 = 2ad
+10.dong-hoc | B | v_{tb} = \frac{\Delta d}{\Delta t} = \frac{d_2 - d_1}{t_2 - t_1} = 12 km/h
+10.dong-hoc | T | Vận tốc trung bình $v_{tb} = \dfrac{s}{t} = \dfrac{120\text{ km}}{2\text{ h}} = 60\text{ km/h}$, gia tốc $a = \dfrac{\Delta v}{\Delta t} = -2\text{ m/s}^2$.
+10.dong-hoc | T | $\vec{v}_{13} = \vec{v}_{12} + \vec{v}_{23}$, $\overrightarrow{v_{1,3}} = \overrightarrow{v_{1,2}} + \overrightarrow{v_{2,3}}$
+10.dong-hoc | U | v⃗₁₃ = v⃗₁₂ + v⃗₂₃
+10.roi-tu-do | T | $h = \dfrac{1}{2}gt^2 \Rightarrow t = \sqrt{\dfrac{2h}{g}} = \sqrt{\dfrac{2.45}{10}} = 3\text{ s}$; $v = gt = \sqrt{2gh}$
+10.roi-tu-do | U | h = ½gt² ⇒ t = √(2h/g) = 3 s; v = gt = √(2gh); lấy g = 9,8 m/s²
+10.roi-tu-do | F | Lấy g = 10 m/s 2 . Thời gian rơi t = 2h g = 3 s.
+10.nem | T | Tầm xa $L = v_0\sqrt{\dfrac{2h}{g}}$; ném xiên $H = \dfrac{v_0^2\sin^2\alpha}{2g}$, $L = \dfrac{v_0^2\sin 2\alpha}{g}$
+10.nem | T | $y = \dfrac{g}{2v_0^2}x^2$, $v = \sqrt{v_x^2 + v_y^2} = \sqrt{v_0^2 + (gt)^2}$, $\tan\alpha = \dfrac{v_y}{v_x}$
+10.nem | U | H = v₀²sin²α/(2g); L = v₀²sin2α/g; α = 45°
+10.nem | B | L = \frac{v_0^2 \sin 2\alpha}{g} = \frac{20^2.\sin 60^\circ}{10} \approx 34,6 m
+# ───── LỚP 10 — Động lực học
+10.newton | T | $\vec{a} = \dfrac{\vec{F}}{m}$ hay $\vec{F} = m\vec{a}$; $\vec{F}_{AB} = -\vec{F}_{BA}$; $\vec{P} = m\vec{g}$
+10.newton | T | $\overrightarrow{F_{hl}} = \overrightarrow{F_1} + \overrightarrow{F_2} + \overrightarrow{F_{ms}} + \overrightarrow{N} + \overrightarrow{P} = m\overrightarrow{a}$
+10.newton | T | $F = \sqrt{F_1^2 + F_2^2 + 2F_1F_2\cos\alpha}$, $|F_1 - F_2| \le F \le F_1 + F_2$
+10.newton | U | F⃗ = ma⃗; F⃗₁₂ = −F⃗₂₁; F = √(F₁² + F₂² + 2F₁F₂cosα)
+10.newton | T | $F_{ms} = \mu N = \mu mg = 0,2.5.10 = 10\text{ N}$; $a = \dfrac{F - F_{ms}}{m} = \dfrac{20 - 10}{5} = 2\text{ m/s}^2$
+10.newton | T | $F_{\text{ms}} = \mu_t N$, $F_{\text{đh}} = k|\Delta \ell|$, $F_{\text{hd}}$, $F_{\text{ht}}$, $F_{\text{cản}}$, $F_{\text{nâng}}$
+10.newton | B | F_{ms} = \mu N = \mu mg\cos\alpha; a = g(\sin\alpha - \mu\cos\alpha)
+10.newton | T | Lực đẩy Archimedes $F_A = \rho g V = 1000.10.2.10^{-3} = 20\text{ N}$; lực căng $T = mg = 5\text{ N}$.
+10.moment | T | $M = F.d = 20.0,5 = 10\text{ N.m}$; $F_1d_1 = F_2d_2$; $\dfrac{F_1}{F_2} = \dfrac{d_2}{d_1}$
+10.moment | T | $M = F \cdot d \cdot \sin\alpha = 10\ \mathrm{N \cdot m}$
+10.moment | U | M = F·d = 10 N·m; F₁d₁ = F₂d₂
+# ───── LỚP 10 — Năng lượng, công, công suất
+10.cong | T | $A = F.s.\cos\alpha = 50.10.\cos 60^\circ = 250\text{ J}$
+10.cong | T | $A = Fs\cos\alpha$; $\mathscr{P} = \dfrac{A}{t} = F.v$; $\mathcal{P} = \dfrac{A}{t}$; $P = \dfrac{A}{t} = 500\text{ W}$
+10.cong | U | A = F.s.cosα = 250 J; 𝒫 = A/t = F.v = 500 W = 0,5 kW
+10.cong | T | $1\text{ kW.h} = 3,6.10^6\text{ J}$; $1\text{ HP} = 746\text{ W}$; $1\,\text{kWh} = 3{,}6 \times 10^{6}\,\text{J}$
+10.co-nang | T | $W_đ = \dfrac{1}{2}mv^2$; $W_t = mgh$; $W = W_đ + W_t = \dfrac{1}{2}mv^2 + mgh$
+10.co-nang | T | $W_{\text{đ}} = \dfrac{1}{2}mv^2$; $W_{\text{t}} = mgh$; $W_{đ2} - W_{đ1} = A$; $W_{đ\max} = W_{t\max}$
+10.co-nang | T | $\text{W}_\text{đ} = \frac{1}{2}\text{m}\text{v}^2 = \frac{1}{2}.2.10^2 = 100\,\text{J}$
+10.co-nang | B | W_đ = \frac{1}{2}mv^2 = 0,5.2.10^2 = 100 J => Chọn B.
+10.co-nang | B | W_t = mgh = 2.10.5 = 100 J; W = W_đ + W_t = 200 J
+10.co-nang | U | W_đ = ½mv² = 100 J; W_t = mgh; W = W_đ + W_t
+10.co-nang | U | Wđ = ½mv²; Wt = mgh; Wđ₁ + Wt₁ = Wđ₂ + Wt₂
+10.co-nang | T | $\dfrac{1}{2}mv_1^2 + mgh_1 = \dfrac{1}{2}mv_2^2 + mgh_2 \Rightarrow v_2 = \sqrt{v_1^2 + 2g(h_1 - h_2)}$
+10.hieu-suat | T | $H = \dfrac{W_{ci}}{W_{tp}}.100\% = \dfrac{A_{ci}}{A_{tp}} \cdot 100\% = 80\%$; $H = \dfrac{\mathscr{P}_{ci}}{\mathscr{P}_{tp}}$
+10.hieu-suat | T | $H = \dfrac{W_{\text{có ích}}}{W_{\text{toàn phần}}} \times 100\% = \dfrac{400}{500} \times 100\% = 80\%$
+10.hieu-suat | U | H = W_ci/W_tp · 100% = 80 %
+# ───── LỚP 10 — Động lượng
+10.dong-luong | T | $\vec{p} = m\vec{v}$; $\vec{F} = \dfrac{\Delta\vec{p}}{\Delta t}$; $\vec{F}\Delta t = \Delta \vec{p}$; $p = mv = 2.5 = 10\text{ kg.m/s}$
+10.dong-luong | T | $m_1\vec{v}_1 + m_2\vec{v}_2 = m_1\vec{v}_1' + m_2\vec{v}_2'$; $m_1v_1 + m_2v_2 = (m_1 + m_2)v$
+10.dong-luong | T | $m_1\vec{v_1} + m_2\vec{v_2} = m_1\vec{v'_1} + m_2\vec{v'_2}$, $v_1' = \dfrac{(m_1 - m_2)v_1 + 2m_2v_2}{m_1 + m_2}$
+10.dong-luong | U | p⃗ = mv⃗; F⃗Δt = Δp⃗; m₁v₁ + m₂v₂ = (m₁ + m₂)v; p = 10 kg.m/s
+10.dong-luong | B | \Delta p = p_2 - p_1 = m(v_2 - v_1) = 0,5.(-4 - 6) = -5 kg.m/s
+# ───── LỚP 10 — Chuyển động tròn
+10.tron | T | $\omega = \dfrac{\Delta\theta}{\Delta t} = \dfrac{2\pi}{T} = 2\pi f$; $v = \omega r$; $a_{ht} = \dfrac{v^2}{r} = \omega^2 r$; $F_{ht} = m\dfrac{v^2}{r} = m\omega^2 r$
+10.tron | T | $\theta = \dfrac{s}{r}$; $180^\circ = \pi\text{ rad}$; $1\text{ rad} = \dfrac{180^\circ}{\pi} \approx 57,3^\circ$; $\omega = 2\pi\text{ rad/s}$
+10.tron | U | ω = Δθ/Δt = 2π/T = 2πf; v = ωr; a_ht = v²/r = ω²r; F_ht = mω²r; ω = 10π rad/s
+10.tron | T | Tốc độ $300\text{ vòng/phút} = 5\text{ vòng/s} = 10\pi\text{ rad/s}$; $a_{ht} = \omega^2 r = (10\pi)^2.0,2 \approx 197\text{ m/s}^2$
+10.tron | F | a ht = v 2 r = ω 2 r; F ht = mω 2 r
+# ───── LỚP 10 — Biến dạng, áp suất
+10.bien-dang | T | $F_{đh} = k|\Delta l| = k|l - l_0|$; $k = \dfrac{F}{\Delta l} = \dfrac{5}{0,02} = 250\text{ N/m}$
+10.bien-dang | T | $F_{\text{đh}} = k\left|\Delta \ell\right| = k\left|\ell - \ell_0\right|$
+10.bien-dang | U | F_đh = k|Δl| = k|l − l₀|; k = 250 N/m; Δl = 2 cm
+10.ap-suat | T | $\rho = \dfrac{m}{V} = 1000\text{ kg/m}^3 = 1\text{ g/cm}^3$; $p = \dfrac{F}{S}$; $p = p_0 + \rho gh$; $\Delta p = \rho g\Delta h$
+10.ap-suat | T | $p = \dfrac{F_N}{S} = \dfrac{500}{0,02} = 2,5.10^4\text{ N/m}^2 = 2,5.10^4\text{ Pa}$; $1\text{ atm} = 1,013.10^5\text{ Pa} = 760\text{ mmHg}$
+10.ap-suat | U | ρ = m/V = 1000 kg/m³; p = F/S = 2,5.10⁴ Pa; p = p₀ + ρgh; Δp = ρgΔh
+10.ap-suat | F | p = 2,5.104 N/m2 = 2,5.104 Pa; ρ = 1000 kg/m3
+# ───── LỚP 11 — Dao động
+11.dao-dong | T | $x = A\cos(\omega t + \varphi)$; $v = -\omega A\sin(\omega t + \varphi)$; $a = -\omega^2 A\cos(\omega t + \varphi) = -\omega^2 x$
+11.dao-dong | T | $x = 5\cos\left(4\pi t + \dfrac{\pi}{3}\right)\text{ (cm)}$; $v = 20\pi\cos\left(4\pi t + \dfrac{5\pi}{6}\right)\text{ cm/s}$
+11.dao-dong | T | $x = 5\cos(4\pi t + \frac{\pi}{3})$ (cm), t tính bằng s.
+11.dao-dong | T | $x = 4\text{cos}(2\pi t - \pi/2)\ \text{cm}$, $x=10\mathrm{cos}\left(5\pi t\right)\mathrm{~cm}$
+11.dao-dong | U | x = Acos(ωt + φ); v = −ωAsin(ωt + φ); a = −ω²x
+11.dao-dong | U | x = 5cos(4πt + π/3) (cm); v = 20π cm/s; a = −ω²Acos(ωt + φ)
+11.dao-dong | U | 𝑥 = 𝐴cos(𝜔𝑡 + 𝜑); 𝑣ₘₐₓ = 𝜔𝐴; 𝑎ₘₐₓ = 𝜔²𝐴
+11.dao-dong | B | x = 5\cos(4\pi t + \frac{\pi}{3}) cm => A = 5 cm, \omega = 4\pi rad/s, T = \frac{2\pi}{\omega} = 0,5 s
+11.dao-dong | F | x = 5cos(4πt + π 3 ) (cm); v max = ωA; a max = ω 2 A
+11.dao-dong | T | $T = \dfrac{2\pi}{\omega} = \dfrac{1}{f}$; $v_{max} = \omega A$; $a_{max} = \omega^2 A$; $A^2 = x^2 + \dfrac{v^2}{\omega^2}$
+11.dao-dong | T | $v_{\max} = \omega A = 20\pi\text{ cm/s} \approx 62,8\text{ cm/s}$; $a_{\max} = \omega^2A = 80\pi^2\text{ cm/s}^2 \approx 8\text{ m/s}^2$
+11.dao-dong | T | $\left(\dfrac{x}{A}\right)^2 + \left(\dfrac{v}{\omega A}\right)^2 = 1$; $\dfrac{v^2}{\omega^2A^2} + \dfrac{a^2}{\omega^4A^2} = 1$
+11.dao-dong | T | Quãng đường trong một chu kì $S = 4A = 20\text{ cm}$; trong $\dfrac{T}{4}$ là $A$; $\Delta t = \dfrac{T}{6} = \dfrac{1}{12}\text{ s}$
+11.dao-dong | T | Độ lệch pha $\Delta\varphi = \varphi_2 - \varphi_1 = \dfrac{\pi}{2}\text{ rad}$; $\varphi = -\dfrac{2\pi}{3}$
+11.con-lac | T | $T = 2\pi\sqrt{\dfrac{m}{k}}$; $\omega = \sqrt{\dfrac{k}{m}}$; $T = 2\pi\sqrt{\dfrac{\ell}{g}}$; $f = \dfrac{1}{2\pi}\sqrt{\dfrac{g}{l}}$
+11.con-lac | T | $T = 2\pi\sqrt{\frac{l}{g}} = 2\pi\sqrt{\frac{1}{\pi^2}} = 2\text{ s}$ (lấy $g = \pi^2\text{ m/s}^2$)
+11.con-lac | U | T = 2π√(m/k); ω = √(k/m); T = 2π√(l/g); g = π² m/s²
+11.con-lac | B | T = 2\pi\sqrt{\frac{m}{k}} = 2\pi\sqrt{\frac{0,1}{40}} \approx 0,314 s
+11.nang-luong | T | $W = W_đ + W_t = \dfrac{1}{2}m\omega^2A^2 = \dfrac{1}{2}kA^2$; $W_t = \dfrac{1}{2}m\omega^2x^2$; $W_đ = \dfrac{1}{2}m\omega^2(A^2 - x^2)$
+11.nang-luong | T | $W = \dfrac{1}{2}kA^2 = \dfrac{1}{2}.100.(0,05)^2 = 0,125\text{ J} = 125\text{ mJ}$
+11.nang-luong | T | Khi $W_đ = 3W_t$ thì $x = \pm\dfrac{A}{2}$; khi $W_đ = W_t$ thì $x = \pm\dfrac{A\sqrt{2}}{2}$
+11.nang-luong | U | W = ½mω²A² = ½kA²; W_đ = 3W_t ⇒ x = ±A/2
+11.nang-luong | B | W = \frac{1}{2}m\omega^2A^2 = \frac{1}{2}.0,1.(10\pi)^2.(0,04)^2 \approx 0,079 J
+11.nang-luong | F | W = 1 2 mω 2 A 2 = 1 2 kA 2
+# ───── LỚP 11 — Sóng
+11.song | T | $\lambda = vT = \dfrac{v}{f}$; $v = \lambda f = 0,5.40 = 20\text{ m/s}$; $u = A\cos\left(\omega t - \dfrac{2\pi x}{\lambda}\right)$
+11.song | T | $u_M = 4\cos\left(20\pi t - \dfrac{\pi x}{3}\right)\text{ (mm)}$; $\Delta\varphi = \dfrac{2\pi d}{\lambda}$
+11.song | U | λ = vT = v/f; u = Acos(ωt − 2πx/λ); Δφ = 2πd/λ
+11.song | T | Cường độ sóng $I = \dfrac{P}{S} = \dfrac{P}{4\pi r^2} = 10^{-4}\text{ W/m}^2$; $I = \dfrac{E}{S.\Delta t}$
+11.song | T | $c = 3.10^8\text{ m/s}$; $\lambda = \dfrac{c}{f} = \dfrac{3.10^8}{100.10^6} = 3\text{ m}$; $f = 100\text{ MHz}$; $\lambda = 0,6\text{ }\mu\text{m} = 600\text{ nm}$
+11.song | T | $\lambda = 0,6\mu m$; $\lambda = 0{,}6\,\mu\mathrm{m}$; $\lambda = 600\text{nm} = 6.10^{-7}\text{m}$; $380\text{ nm} \le \lambda \le 760\text{ nm}$
+11.song | U | c = 3.10⁸ m/s; λ = 0,6 µm = 600 nm; f = 100 MHz; I = 10⁻⁴ W/m²
+11.song | F | c = 3.108 m/s; λ = 0,6 μm; I = 10−4 W/m2
+11.giao-thoa | T | Cực đại: $d_2 - d_1 = k\lambda$; cực tiểu: $d_2 - d_1 = \left(k + \dfrac{1}{2}\right)\lambda$ với $k = 0, \pm1, \pm2, \ldots$
+11.giao-thoa | T | $d_2 - d_1 = (k + 0,5)\lambda$ $(k \in \mathbb{Z})$; $-\dfrac{AB}{\lambda} < k < \dfrac{AB}{\lambda}$
+11.giao-thoa | T | $i = \dfrac{\lambda D}{a} = \dfrac{0,6.10^{-6}.2}{1.10^{-3}} = 1,2.10^{-3}\text{ m} = 1,2\text{ mm}$; $x_s = ki = k\dfrac{\lambda D}{a}$; $x_t = \left(k + \dfrac12\right)i$
+11.giao-thoa | U | d₂ − d₁ = kλ; d₂ − d₁ = (k + ½)λ; i = λD/a = 1,2 mm; x_s = ki
+11.giao-thoa | B | i = \frac{\lambda D}{a} = \frac{0,5.10^{-6}.1,5}{0,5.10^{-3}} = 1,5.10^{-3} m = 1,5 mm
+11.song-dung | T | $L = n\dfrac{\lambda}{2}$ $(n = 1, 2, 3, \ldots)$; $L = (2n - 1)\dfrac{\lambda}{4}$; $f = \dfrac{nv}{2L}$
+11.song-dung | T | $\ell = k\dfrac{\lambda}{2} \Rightarrow \lambda = \dfrac{2\ell}{k} = \dfrac{2.1,2}{4} = 0,6\text{ m}$
+11.song-dung | U | L = nλ/2 (n = 1, 2, 3,…); L = (2n − 1)λ/4
+# ───── LỚP 11 — Điện trường
+11.coulomb | T | $F = k\dfrac{|q_1q_2|}{r^2} = \dfrac{|q_1q_2|}{4\pi\varepsilon_0r^2}$ với $k = 9.10^9\text{ N.m}^2/\text{C}^2$
+11.coulomb | T | $F = k\dfrac{\left|q_1 q_2\right|}{\varepsilon r^2}$; $k = \dfrac{1}{4\pi\varepsilon_0} = 9.10^9\ \dfrac{\text{N.m}^2}{\text{C}^2}$; $\varepsilon_0 = 8,85.10^{-12}\text{ C}^2/(\text{N.m}^2)$
+11.coulomb | T | $F = 9.10^9.\dfrac{|2.10^{-6}.(-3.10^{-6})|}{(0,03)^2} = 60\text{ N}$; $q = -1,6.10^{-19}\text{ C}$; $q_1 = 2\text{ }\mu\text{C}$; $q_2 = -3\text{ nC}$
+11.coulomb | U | F = k|q₁q₂|/r²; k = 9.10⁹ N.m²/C²; ε₀ = 8,85.10⁻¹² C²/(N.m²); q = −1,6.10⁻¹⁹ C; q₁ = 2 μC
+11.coulomb | F | k = 9.109 N.m2/C2; q = −1,6.10−19 C; ε 0 = 8,85.10−12 C2/N.m2
+11.coulomb | B | F = k\frac{|q_1q_2|}{r^2} = 9.10^9.\frac{(2.10^{-6})^2}{0,1^2} = 3,6 N
+11.dien-truong | T | $E = \dfrac{F}{|q|} = k\dfrac{|Q|}{r^2} = \dfrac{|Q|}{4\pi\varepsilon_0r^2}$; $\vec{E} = \dfrac{\vec{F}}{q}$; $\vec{F} = q\vec{E}$; $\vec{E} = \vec{E}_1 + \vec{E}_2$
+11.dien-truong | T | $E = \dfrac{U}{d} = \dfrac{120}{0,02} = 6000\text{ V/m}$; $E = 9.10^9.\dfrac{4.10^{-8}}{0,05^2} = 1,44.10^5\text{ V/m}$; $E = 500\text{ N/C}$
+11.dien-truong | T | $\vec{E}_1 \uparrow\uparrow \vec{E}_2$: $E = E_1 + E_2$; $\vec{E}_1 \uparrow\downarrow \vec{E}_2$: $E = |E_1 - E_2|$; $\vec{E}_1 \perp \vec{E}_2$: $E = \sqrt{E_1^2 + E_2^2}$
+11.dien-truong | U | E = F/|q| = k|Q|/r²; E⃗ = F⃗/q; E = U/d = 6000 V/m; E⃗₁ ↑↑ E⃗₂; E⃗₁ ⊥ E⃗₂
+11.dien-the | T | $A_{MN} = qEd = qU_{MN}$; $V_M = \dfrac{A_{M\infty}}{q}$; $U_{MN} = V_M - V_N = \dfrac{A_{MN}}{q}$; $W_M = qV_M$
+11.dien-the | T | $A = qEd = 1,6.10^{-19}.1000.0,01 = 1,6.10^{-18}\text{ J} = 10\text{ eV}$; $1\text{ eV} = 1,6.10^{-19}\text{ J}$
+11.dien-the | U | A_MN = qEd = qU_MN; V_M = A_M∞/q; U_MN = V_M − V_N; 1 eV = 1,6.10⁻¹⁹ J
+11.dien-the | T | Quỹ đạo: $y = \dfrac{|q|U}{2mdv_0^2}x^2$; $a = \dfrac{|q|E}{m} = \dfrac{|e|U}{m_ed}$; $m_e = 9,1.10^{-31}\text{ kg}$
+11.tu-dien | T | $C = \dfrac{Q}{U}$; $C = 20\text{ }\mu\text{F} = 2.10^{-5}\text{ F}$; $C = 100\text{ pF}$; $C = 4,7\text{ nF}$; $Q = CU = 2.10^{-5}.12 = 2,4.10^{-4}\text{ C}$
+11.tu-dien | T | $C_b = C_1 + C_2$; $\dfrac{1}{C_b} = \dfrac{1}{C_1} + \dfrac{1}{C_2}$; $C_{nt} = \dfrac{C_1C_2}{C_1 + C_2}$; $C_{//} = C_1 + C_2$; $C_{ss}$
+11.tu-dien | T | $W = \dfrac{1}{2}QU = \dfrac{1}{2}CU^2 = \dfrac{Q^2}{2C}$; $W = \dfrac{1}{2}.20.10^{-6}.12^2 = 1,44.10^{-3}\text{ J} = 1,44\text{ mJ}$
+11.tu-dien | U | C = Q/U; C = 20 µF; W = ½CU² = Q²/(2C) = 1,44 mJ; C_b = C₁ + C₂; 1/C_b = 1/C₁ + 1/C₂
+11.tu-dien | B | W = \frac{1}{2}CU^2 = \frac{1}{2}.20.10^{-6}.12^2 = 1,44.10^{-3} J
+# ───── LỚP 11 — Dòng điện, mạch điện
+11.dong-dien | T | $I = \dfrac{\Delta q}{\Delta t}$; $I = Snve$; $v = \dfrac{I}{Sne}$; $n = 8,45.10^{28}\text{ m}^{-3}$; $S = 2\text{ mm}^2 = 2.10^{-6}\text{ m}^2$
+11.dong-dien | T | $I = \dfrac{q}{t} = \dfrac{N|e|}{t} = \dfrac{1,25.10^{19}.1,6.10^{-19}}{1} = 2\text{ A}$; $I = 500\text{ mA} = 0,5\text{ A}$; $q = 2000\text{ mAh}$
+11.dong-dien | U | I = Δq/Δt; I = Snve; n = 8,45.10²⁸ m⁻³; S = 2 mm²; I = 2 A
+11.dien-tro | T | $R = \dfrac{U}{I}$; $R = \rho\dfrac{l}{S} = 1,7.10^{-8}.\dfrac{100}{10^{-6}} = 1,7\ \Omega$; $\rho = 1,7.10^{-8}\ \Omega.\text{m}$; $R = 4,7\text{ k}\Omega$; $R = 2\text{ M}\Omega$
+11.dien-tro | T | $R = 10\Omega$; $R = 10\,\Omega$; $R = 10\text{ }\Omega$; $R = 10\ \Omega$; $R=10~\Omega$; $r = 1\Omega$; $\rho = 1{,}7 \cdot 10^{-8}\,\Omega\text{m}$
+11.dien-tro | T | $R = R_0[1 + \alpha(t - t_0)]$; $\rho = \rho_0\left[1 + \alpha\left(t - t_0\right)\right]$; $\alpha = 4,3.10^{-3}\text{ K}^{-1}$
+11.dien-tro | T | $R_{tđ} = R_1 + R_2$; $\dfrac{1}{R_{tđ}} = \dfrac{1}{R_1} + \dfrac{1}{R_2}$; $R_{tđ} = \dfrac{R_1R_2}{R_1 + R_2} = \dfrac{6.3}{6 + 3} = 2\ \Omega$; $R_{12} = R_1 // R_2$
+11.dien-tro | T | $R_{\text{tđ}} = R_1 + R_2 = 30\,\Omega$; $R_{\text{td}}$; $R_{\text{nt}}$; $R_{//}$; $R_N$; $R_{AB}$; $U_{AB} = 12\text{ V}$
+11.dien-tro | U | R = U/I; R = ρl/S = 1,7 Ω; ρ = 1,7.10⁻⁸ Ω.m; R = 4,7 kΩ; R_tđ = R₁ + R₂; 1/R_tđ = 1/R₁ + 1/R₂
+11.dien-tro | U | R = 10 Ω; r = 1 Ω; R = R₀[1 + α(t − t₀)]; α = 4,3.10⁻³ K⁻¹
+11.dien-tro | F | R = 10 Ω; ρ = 1,7.10−8 Ω.m; α = 4,3.10−3 K−1; R tđ = R 1 + R 2
+11.dien-tro | B | R_{tđ} = \frac{R_1R_2}{R_1 + R_2} = \frac{6.3}{6+3} = 2 \Omega
+11.nguon | T | $\mathscr{E} = \dfrac{A}{q}$; $I = \dfrac{\mathscr{E}}{R + r}$; $U = \mathscr{E} - Ir$; $\mathscr{E} = I(R + r)$
+11.nguon | T | $\mathcal{E} = \dfrac{A}{q}$; $I = \dfrac{\mathcal{E}}{R_N + r} = \dfrac{12}{5 + 1} = 2\text{ A}$; $U_N = \mathcal{E} - Ir = 10\text{ V}$
+11.nguon | T | $\xi = 12\text{ V}$, $r = 1\ \Omega$; $I = \dfrac{\xi}{R + r}$; $E = 12\text{V}$; $\varepsilon = 6\text{ V}$; $\mathcal{E}_b = n\mathcal{E}$, $r_b = nr$
+11.nguon | U | ℰ = A/q; I = ℰ/(R + r) = 2 A; U = ℰ − Ir = 10 V; ξ = 12 V, r = 1 Ω
+11.nguon | U | 𝓔 = A/q; I = 𝓔/(R_N + r); E = 12 V; r = 1 Ω
+11.nguon | B | I = \frac{\mathcal{E}}{R + r} = \frac{12}{5 + 1} = 2 A; U = \mathcal{E} - Ir = 10 V
+11.cong-suat-dien | T | $A = UIt$; $\mathscr{P} = UI = I^2R = \dfrac{U^2}{R}$; $\mathcal{P} = \dfrac{A}{t}$; $Q = I^2Rt$; $\mathscr{P}_{ng} = \mathscr{E}I$
+11.cong-suat-dien | T | $P = UI = 220.0,5 = 110\text{ W}$; $A = Pt = 110.3600 = 3,96.10^5\text{ J} = 0,11\text{ kW.h}$; $H = \dfrac{U_N}{\mathcal{E}} = \dfrac{R_N}{R_N + r}$
+11.cong-suat-dien | T | $P_{\max} = \dfrac{\mathcal{E}^2}{4r}$ khi $R = r$; đèn $220\text{ V} - 100\text{ W}$; $R_đ = \dfrac{U_{đm}^2}{P_{đm}} = 484\ \Omega$
+11.cong-suat-dien | U | A = UIt; 𝒫 = UI = I²R = U²/R = 110 W; Q = I²Rt; đèn 220 V – 100 W; R_đ = U²_đm/𝒫_đm
+11.cong-suat-dien | B | P = I^2R = 2^2.5 = 20 W; Q = I^2Rt = 20.60 = 1200 J
+# ───── LỚP 12 — Vật lí nhiệt
+12.nhiet | T | $\Delta U = A + Q$; $T(\text{K}) = t(^\circ\text{C}) + 273$; $T = t + 273,15$; $\Delta T = \Delta t$
+12.nhiet | T | $T\,(\mathrm{K}) = t\,(^{\circ}\mathrm{C}) + 273$; $t = 27^\circ C$; $t = 27^{\circ}\text{C}$; $t = 27^oC$; $t = 27^0C$; $t = 27\,^\circ\mathrm{C}$; $t=27\text{ }^{\text{o}}\text{C}$
+12.nhiet | U | ΔU = A + Q; T (K) = t (°C) + 273; t = 27 °C; T = 300 K; t = −273 ℃
+12.nhiet | F | Nhiệt độ ban đầu 270C, sau khi nung là 1270C; t = 27 0 C; T = 300K
+12.nhiet | T | $Q = mc\Delta T = mc(t_2 - t_1) = 2.4200.(100 - 25) = 6,3.10^5\text{ J}$; $c = 4200\text{ J/(kg.K)}$; $c = 4200\ \text{J/kg.K}$
+12.nhiet | T | $c = 4180\,\mathrm{J/(kg \cdot K)}$; $c = 4200\ \dfrac{\text{J}}{\text{kg.K}}$; $c = 380\text{ J.kg}^{-1}.\text{K}^{-1}$; $c_{\text{nước}} = 4200\text{ J/kg.K}$
+12.nhiet | T | $Q = \lambda m = 3,34.10^5.0,5 = 1,67.10^5\text{ J}$; $\lambda = 3,34.10^5\text{ J/kg}$; $Q = Lm$; $L = 2,26.10^6\text{ J/kg}$
+12.nhiet | T | $Q_{\text{toả}} = Q_{\text{thu}} \Leftrightarrow m_1c_1(t_1 - t) = m_2c_2(t - t_2)$; $t_{cb} = \dfrac{m_1c_1t_1 + m_2c_2t_2}{m_1c_1 + m_2c_2}$
+12.nhiet | U | Q = mcΔT = 6,3.10⁵ J; c = 4200 J/(kg.K); Q = λm; λ = 3,34.10⁵ J/kg; Q = Lm; L = 2,26.10⁶ J/kg
+12.nhiet | U | Q_toả = Q_thu ⇔ m₁c₁(t₁ − t) = m₂c₂(t − t₂); c_nước = 4200 J/kg.K
+12.nhiet | F | Q = mcΔt = 6,3.105 J; c = 4200 J/kg.K; λ = 3,34.105 J/kg
+12.nhiet | B | Q = mc\Delta t = 0,5.4200.(100 - 20) = 1,68.10^5 J
+12.nhiet | B | Q_{toả} = Q_{thu} => m_1c_1(t_1 - t) = m_2c_2(t - t_2) => t = 35^\circ C
+# ───── LỚP 12 — Khí lí tưởng
+12.khi | T | $pV = \text{const}$; $p_1V_1 = p_2V_2$; $\dfrac{V}{T} = \text{const}$; $\dfrac{V_1}{T_1} = \dfrac{V_2}{T_2}$; $\dfrac{pV}{T} = \text{const}$; $\dfrac{p_1V_1}{T_1} = \dfrac{p_2V_2}{T_2}$
+12.khi | T | $pV = \text{hằng số}$; $p \sim \dfrac{1}{V}$; $V \sim T$; $p \propto T$; $\dfrac{p}{T} = \mathrm{const}$
+12.khi | T | $pV = nRT$; $n = \dfrac{m}{M} = \dfrac{N}{N_A}$; $R = 8,31\text{ J/(mol.K)}$; $N_A = 6,02.10^{23}\text{ mol}^{-1}$; $pV = \dfrac{m}{M}RT$
+12.khi | T | $R = 8{,}31\,\mathrm{J\cdot mol^{-1}\cdot K^{-1}}$; $R = 0,082\text{ atm.l/(mol.K)}$; $k = 1,38.10^{-23}\text{ J/K}$; $M = 32\text{ g/mol}$
+12.khi | T | $V_2 = \dfrac{p_1V_1}{p_2} = \dfrac{2.10^5.3}{1,5.10^5} = 4\text{ lít}$; $V = 22,4\text{ l}$; $V = 2\text{ dm}^3 = 2.10^{-3}\text{ m}^3$; $V = 500\text{ cm}^3 = 500\text{ ml}$
+12.khi | U | pV = const; p₁V₁ = p₂V₂; V/T = const; V₁/T₁ = V₂/T₂; p₁V₁/T₁ = p₂V₂/T₂; pV = nRT
+12.khi | U | R = 8,31 J/(mol.K); N_A = 6,02.10²³ mol⁻¹; k = 1,38.10⁻²³ J/K; V = 2 dm³ = 2.10⁻³ m³; p = 2.10⁵ Pa
+12.khi | F | p 1 V 1 = p 2 V 2 ; V 1 T 1 = V 2 T 2 ; N A = 6,02.1023 mol−1 ; k = 1,38.10−23 J/K
+12.khi | B | p_1V_1 = p_2V_2 => V_2 = \frac{p_1V_1}{p_2} = \frac{10^5.2}{2.10^5} = 1 lít
+12.khi | B | \frac{p_1V_1}{T_1} = \frac{p_2V_2}{T_2} => T_2 = \frac{p_2V_2T_1}{p_1V_1} = 450 K => t_2 = 177^\circ C
+12.dong-hoc-pt | T | $p = \dfrac{1}{3}\mu m\overline{v^2}$; $p = \dfrac{1}{3}\dfrac{Nm\overline{v^2}}{V}$; $p = \dfrac{1}{3}\rho\overline{v^2}$; $p = \dfrac{2}{3}\mu\overline{W_đ}$
+12.dong-hoc-pt | T | $\overline{W_đ} = \dfrac{3}{2}kT$; $W_đ = \dfrac{3}{2}kT = \dfrac{3}{2}.1,38.10^{-23}.300 = 6,21.10^{-21}\text{ J}$; $\overline{E_đ} = \dfrac{3}{2}k_BT$; $k = \dfrac{R}{N_A}$
+12.dong-hoc-pt | T | $\sqrt{\overline{v^2}} = \sqrt{\dfrac{3kT}{m}} = \sqrt{\dfrac{3RT}{M}}$; $\bar{v^2}$; $v_{rms}$; $\overline{v}^2$; $U = \dfrac{3}{2}nRT$
+12.dong-hoc-pt | U | p = ⅓μm·v̄²; W̄_đ = (3/2)kT = 6,21.10⁻²¹ J; k = R/N_A
+12.dong-hoc-pt | B | \overline{W_đ} = \frac{3}{2}kT = \frac{3}{2}.1,38.10^{-23}.300 = 6,21.10^{-21} J
+# ───── LỚP 12 — Từ trường
+12.tu | T | $F = BIL\sin\theta$; $F = BI\ell\sin\alpha$; $B = \dfrac{F}{IL\sin\theta} = \dfrac{0,03}{5.0,2} = 0,03\text{ T} = 30\text{ mT}$
+12.tu | T | $\vec{F} \perp \vec{B}$, $\vec{F} \perp \vec{I}$; $(\vec{B}, \vec{I}) = \alpha = 30^\circ$; $\vec{B} \parallel \vec{n}$; $\vec{B} = \vec{B}_1 + \vec{B}_2$
+12.tu | U | F = BILsinθ; B = F/(ILsinθ) = 0,03 T; F⃗ ⊥ B⃗; α = (n⃗, B⃗) = 60°
+12.tu | T | $\Phi = BS\cos\alpha = 0,5.20.10^{-4}.\cos 60^\circ = 5.10^{-4}\text{ Wb}$; $S = 20\text{ cm}^2$; $\Phi = NBS\cos\alpha$
+12.tu | T | $e_c = -N\dfrac{\Delta\Phi}{\Delta t}$; $|e_c| = N\left|\dfrac{\Delta\Phi}{\Delta t}\right| = 100.\dfrac{5.10^{-4}}{0,01} = 5\text{ V}$; $i_c = \dfrac{e_c}{R}$
+12.tu | U | Φ = BScosα = 5.10⁻⁴ Wb; e_c = −NΔΦ/Δt; |e_c| = N|ΔΦ/Δt| = 5 V
+12.tu | B | \Phi = BS\cos\alpha = 0,5.20.10^{-4}.\cos 60^\circ = 5.10^{-4} Wb
+12.tu | B | |e_c| = N\left|\frac{\Delta\Phi}{\Delta t}\right| = 100.\frac{5.10^{-4}}{0,01} = 5 V
+12.xoay-chieu | T | $u = U_0\cos(\omega t + \varphi_u)$; $i = I_0\cos(\omega t + \varphi_i)$; $I = \dfrac{I_0}{\sqrt{2}}$; $U = \dfrac{U_0}{\sqrt{2}}$; $\varphi = \varphi_u - \varphi_i$
+12.xoay-chieu | T | $u = 220\sqrt{2}\cos\left(100\pi t + \dfrac{\pi}{6}\right)\text{ (V)}$; $i = 2\sqrt{2}\cos(100\pi t)\text{ (A)}$; $U = 220\text{ V}$; $f = 50\text{ Hz}$; $\omega = 100\pi\text{ rad/s}$
+12.xoay-chieu | T | $u = 220\sqrt{2}\cos(100\pi t)$ (V), $i = 2\cos(100\pi t - \pi/3)$ (A); $e = E_0\cos(\omega t + \varphi)$; $E_0 = NBS\omega = \omega\Phi_0$
+12.xoay-chieu | U | u = U₀cos(ωt + φ_u); i = I₀cos(ωt + φ_i); I = I₀/√2; U = U₀/√2 = 220 V; u = 220√2cos(100πt + π/6) (V)
+12.xoay-chieu | B | U = \frac{U_0}{\sqrt{2}} = \frac{220\sqrt{2}}{\sqrt{2}} = 220 V; I = \frac{I_0}{\sqrt{2}} = 2 A
+12.xoay-chieu | F | u = 220 2 cos(100πt + π 6 ) (V); I = I 0 2 ; U = U 0 2
+12.bien-ap | T | $\dfrac{U_1}{U_2} = \dfrac{N_1}{N_2} = \dfrac{I_2}{I_1}$; $U_2 = U_1\dfrac{N_2}{N_1} = 220.\dfrac{100}{2000} = 11\text{ V}$; $\mathscr{P}_{hp} = \dfrac{\mathscr{P}^2R}{U^2\cos^2\varphi}$
+12.bien-ap | U | U₁/U₂ = N₁/N₂ = I₂/I₁; U₂ = 11 V; 𝒫_hp = 𝒫²R/U²
+# ───── LỚP 12 — Vật lí hạt nhân
+12.hat-nhan | T | Hạt nhân ${}^{A}_{Z}X$; ${}_{Z}^{A}\text{X}$; $^{235}_{92}\text{U}$; $_{92}^{235}U$; ${}^{14}_{6}\mathrm{C}$; ${}_{2}^{4}\text{He}$; $^{1}_{0}n$; ${}_{1}^{1}\text{p}$; ${}_{-1}^{0}e$
+12.hat-nhan | T | $^{235}\text{U}$, $^{60}\text{Co}$, $^{131}_{53}\text{I}$, $^{210}_{84}\text{Po}$, ${}^{226}_{88}\text{Ra}$, $_{27}^{60}\mathrm{Co}$, ${}^{12}\mathrm{C}$
+12.hat-nhan | U | Hạt nhân ²³⁵₉₂U; ₉₂²³⁵U; ¹⁴₆C; ⁴₂He; ¹₀n; ¹₁p; ⁰₋₁e; ⁶⁰Co
+12.hat-nhan | F | Hạt nhân 235 92 U có 92 proton; 14 6 C; 4 2 He; 1 0 n
+12.hat-nhan | B | {}^{235}_{92}U có 92 proton và 143 neutron; ^{14}_{6}C; _{2}^{4}He
+12.hat-nhan | T | $R = 1,2.10^{-15}A^{\frac{1}{3}}\text{ m}$; $R = R_0A^{1/3}$ với $R_0 = 1,2.10^{-15}\text{ m} = 1,2\text{ fm}$; $R = 1,2.10^{-15}.\sqrt[3]{A}$
+12.hat-nhan | T | $1\text{ u} = 1,66054.10^{-27}\text{ kg} = 931,5\text{ MeV/c}^2$; $1u = 931,5\ \text{MeV}/c^2$; $1\text{ amu}$; $m_p = 1,007276\text{ u}$; $m_n = 1,008665\text{ amu}$
+12.hat-nhan | T | $E = mc^2$; $\Delta m = Zm_p + (A - Z)m_n - m_X$; $W_{lk} = \Delta m.c^2$; $W_{lkr} = \dfrac{W_{lk}}{A}$; $E_{lk} = \left[Zm_p + (A-Z)m_n - m_X\right]c^2$
+12.hat-nhan | T | $W_{lk} = \Delta mc^2 = 0,0304\text{ u}.c^2 = 0,0304.931,5\text{ MeV} = 28,3\text{ MeV}$; $W_{lkr} = 7,08\text{ MeV/nuclon}$; $\varepsilon = 7,6\text{ MeV/nucleon}$
+12.hat-nhan | T | $W_{\text{lk}} = \Delta m c^2$; $W_{\text{lkr}} = \dfrac{W_{\text{lk}}}{A}$; $1\text{ MeV} = 1,6.10^{-13}\text{ J}$; $\Delta E = (m_{\text{trước}} - m_{\text{sau}})c^2$
+12.hat-nhan | U | E = mc²; Δm = Zm_p + (A − Z)m_n − m_X; W_lk = Δmc² = 28,3 MeV; 1 u = 931,5 MeV/c²; W_lkr = W_lk/A
+12.hat-nhan | F | E = mc 2 ; W lk = Δmc 2 ; 1 u = 931,5 MeV/c 2 ; 1 MeV = 1,6.10−13 J
+12.hat-nhan | B | W_{lk} = \Delta m.c^2 = 0,0304.931,5 = 28,3 MeV; W_{lkr} = \frac{W_{lk}}{A} = 7,08 MeV/nuclon
+12.phong-xa | T | $N = N_0e^{-\lambda t} = N_02^{-\frac{t}{T}}$; $m = m_0.2^{-t/T}$; $H = \lambda N = H_0e^{-\lambda t}$; $\lambda = \dfrac{\ln 2}{T} = \dfrac{0,693}{T}$
+12.phong-xa | T | $N = N_0 \cdot 2^{-\frac{t}{T}} = N_0 \cdot e^{-\lambda t}$; $\Delta N = N_0\left(1 - 2^{-\frac{t}{T}}\right)$; $\dfrac{N}{N_0} = \dfrac{1}{2^{t/T}} = \dfrac{1}{8}$; $T_{1/2} = 5730\text{ năm}$
+12.phong-xa | T | $H = 3,7.10^{10}\text{ Bq} = 1\text{ Ci}$; $\lambda = 1,21.10^{-4}\text{ năm}^{-1}$; $\lambda = 4,9.10^{-18}\text{ s}^{-1}$; $T = 8\text{ ngày}$; $t = 24\text{ ngày đêm}$
+12.phong-xa | U | N = N₀e^(−λt) = N₀2^(−t/T); H = λN = H₀e^(−λt); λ = ln2/T; H = 3,7.10¹⁰ Bq
+12.phong-xa | U | N = N₀.2⁻ᵗ/ᵀ; N = N₀e⁻λᵗ; m = m₀/2^(t/T)
+12.phong-xa | B | N = N_0.2^{-\frac{t}{T}} = N_0.2^{-3} = \frac{N_0}{8}; H = \lambda N = \frac{\ln 2}{T}.N
+12.phong-xa | F | N = N 0 e −λt = N 0 2 −t/T ; H = 3,7.1010 Bq; λ = ln2 T
+12.phan-ung | T | ${}^{14}_{6}\text{C} \rightarrow {}^{14}_{7}\text{N} + {}^{0}_{-1}e + \tilde{\nu}$; ${}^{210}_{84}\text{Po} \to {}^{4}_{2}\text{He} + {}^{206}_{82}\text{Pb}$; $\beta^-$, $\beta^+$, $\alpha$, $\gamma$
+12.phan-ung | T | $^{2}_{1}\text{H} + ^{3}_{1}\text{H} \rightarrow ^{4}_{2}\text{He} + ^{1}_{0}n + 17,6\text{ MeV}$; $_{1}^{2}D + _{1}^{3}T \to _{2}^{4}He + _{0}^{1}n$
+12.phan-ung | T | ${}_{0}^{1}n + {}_{92}^{235}\text{U} \rightarrow {}_{56}^{144}\text{Ba} + {}_{36}^{89}\text{Kr} + 3{}_{0}^{1}n + 200\text{ MeV}$; ${}^{1}_{1}p$; $e^-$; $e^+$; $\bar{\nu}_e$; $\overline{\nu}$
+12.phan-ung | U | ¹⁴₆C → ¹⁴₇N + ⁰₋₁e + ν̃; ²₁H + ³₁H → ⁴₂He + ¹₀n + 17,6 MeV; tia α, β⁻, β⁺, γ
+12.phan-ung | T | $\Delta E = (m_t - m_s)c^2 = (\sum m_{\text{trước}} - \sum m_{\text{sau}}).931,5\text{ MeV}$; $A_1 + A_2 = A_3 + A_4$; $Z_1 + Z_2 = Z_3 + Z_4$
+12.phan-ung | B | ^{14}_{6}C \rightarrow ^{14}_{7}N + ^{0}_{-1}e; \Delta E = (m_t - m_s)c^2 = 0,0187.931,5 = 17,4 MeV
+# ───── CHUYÊN ĐỀ 11 — Trường hấp dẫn, truyền thông tin, điện tử học
+cd11.hap-dan | T | $F_{hd} = G\dfrac{m_1m_2}{r^2}$; $G = 6,67.10^{-11}\text{ N.m}^2/\text{kg}^2$; $g = \dfrac{GM}{r^2} = \dfrac{GM}{(R + h)^2}$; $\Phi = -\dfrac{GM}{r}$
+cd11.hap-dan | T | $v = \sqrt{\dfrac{GM}{r}}$; $v_I = \sqrt{gR} \approx 7,9\text{ km/s}$; $\dfrac{T^2}{r^3} = \dfrac{4\pi^2}{GM}$; $T^2 \sim r^3$; $W_t = -\dfrac{GMm}{r}$
+cd11.hap-dan | U | F_hd = Gm₁m₂/r²; G = 6,67.10⁻¹¹ N.m²/kg²; g = GM/(R + h)²; v = √(GM/r) ≈ 7,9 km/s
+cd11.hap-dan | F | G = 6,67.10−11 N.m2/kg2; g = GM r 2
+cd11.truyen-tin | T | Độ suy giảm tín hiệu $L = 10\lg\dfrac{P_1}{P_2}\text{ (dB)}$; $L = 10\log\dfrac{I}{I_0}$; $I_0 = 10^{-12}\text{ W/m}^2$; $L = 60\text{ dB}$
+cd11.truyen-tin | U | L = 10lg(P₁/P₂) (dB); I₀ = 10⁻¹² W/m²
+cd11.dien-tu | T | $G = \dfrac{V_{out}}{V_{in}} = -\dfrac{R_f}{R_{in}}$; $G = 1 + \dfrac{R_f}{R_1}$; $V_{\text{out}} = G(V^+ - V^-)$; $Y = \overline{A.B}$; $Y = \overline{A + B}$
+# ───── CHUYÊN ĐỀ 12 — Dòng điện xoay chiều, y học, lượng tử
+cd12.rlc | T | $Z_L = \omega L = 2\pi fL$; $Z_C = \dfrac{1}{\omega C}$; $Z = \sqrt{R^2 + (Z_L - Z_C)^2}$; $\tan\varphi = \dfrac{Z_L - Z_C}{R}$; $\cos\varphi = \dfrac{R}{Z}$
+cd12.rlc | T | $L = \dfrac{1}{\pi}\text{ H}$; $C = \dfrac{10^{-4}}{\pi}\text{ F}$; $L = 0,318\text{ H}$; $L = 50\text{ mH}$; $C = \dfrac{100}{\pi}\ \mu\text{F}$; $Z_L = 100\ \Omega$
+cd12.rlc | T | $\mathscr{P} = UI\cos\varphi = I^2R$; $I = \dfrac{U}{Z}$; $\omega = \dfrac{1}{\sqrt{LC}}$; $U^2 = U_R^2 + (U_L - U_C)^2$; $u_L$ sớm pha $\dfrac{\pi}{2}$ so với $i$
+cd12.rlc | U | Z_L = ωL; Z_C = 1/(ωC); Z = √(R² + (Z_L − Z_C)²); tanφ = (Z_L − Z_C)/R; 𝒫 = UIcosφ; L = 1/π H; C = 10⁻⁴/π F
+cd12.rlc | B | Z = \sqrt{R^2 + (Z_L - Z_C)^2} = \sqrt{100^2 + (200 - 100)^2} = 100\sqrt{2} \Omega
+cd12.rlc | F | Z = R 2 + (Z L − Z C ) 2 ; L = 1 π H; C = 10−4 π F
+cd12.y-hoc | T | $I = I_0e^{-\mu x}$; $eU = hf_{max} = \dfrac{hc}{\lambda_{min}}$; $Z = \rho v$; $\alpha = \dfrac{I_r}{I_0} = \dfrac{(Z_2 - Z_1)^2}{(Z_2 + Z_1)^2}$; $\mu = 0,2\text{ cm}^{-1}$
+cd12.y-hoc | U | I = I₀e^(−μx); eU = hf_max = hc/λ_min; Z = ρv; μ = 0,2 cm⁻¹
+cd12.luong-tu | T | $\varepsilon = hf = \dfrac{hc}{\lambda}$; $h = 6,625.10^{-34}\text{ J.s}$; $hf = A + \dfrac{1}{2}mv_{0max}^2$; $\lambda_0 = \dfrac{hc}{A}$; $A = 4,14\text{ eV}$
+cd12.luong-tu | T | $h = 6{,}626 \times 10^{-34}\,\mathrm{J \cdot s}$; $\varepsilon = \dfrac{6,625.10^{-34}.3.10^8}{0,5.10^{-6}} = 3,975.10^{-19}\text{ J} \approx 2,48\text{ eV}$; $W_{đ0max} = eU_h$
+cd12.luong-tu | T | $\lambda = \dfrac{h}{p} = \dfrac{h}{mv}$; $E_n - E_m = hf$; $E_n = -\dfrac{13,6}{n^2}\text{ eV}$; $r_n = n^2r_0$; $\lambda = 1\ \text{Å} = 10^{-10}\text{ m}$; $r_0 = 0,53\ \mathring{A}$
+cd12.luong-tu | U | ε = hf = hc/λ; h = 6,625.10⁻³⁴ J.s; hf = A + ½mv²₀max; λ₀ = hc/A; E_n = −13,6/n² eV; λ = 1 Å
+cd12.luong-tu | F | h = 6,625.10−34 J.s; ε = hc λ = 3,975.10−19 J
+cd12.luong-tu | B | \varepsilon = \frac{hc}{\lambda} = \frac{6,625.10^{-34}.3.10^8}{0,6.10^{-6}} = 3,3125.10^{-19} J
+# ───── Các kiểu viết khó dùng chung (AI hay dùng)
+chung.he-pt | T | $\begin{cases} v = v_0 + at \\ d = v_0t + \dfrac{1}{2}at^2 \end{cases}$
+chung.he-pt | T | $\left\{ \begin{array}{l} x = v_0t \\ y = \dfrac{1}{2}gt^2 \end{array} \right.$
+chung.he-pt | T | $\left\{\begin{matrix} p_1V_1 = p_2V_2 \\ V_2 = V_1 - 2 \end{matrix}\right. \Rightarrow V_1 = 6\text{ l}$
+chung.he-pt | T | $$\begin{aligned} Q &= mc\Delta t \\ &= 2.4200.50 = 4,2.10^5\text{ J} \end{aligned}$$
+chung.he-pt | T | $\left[ \begin{array}{l} x = 2\text{ cm} \\ x = -2\text{ cm} \end{array} \right.$
+chung.he-pt | T | $\left. \begin{array}{l} F = ma \\ F = 10\text{ N} \end{array} \right\} \Rightarrow a = 5\text{ m/s}^2$
+chung.khoang-trang | T | $v = 10\,\text{m/s}$; $v = 10\;\text{m/s}$; $v = 10\ \text{m/s}$; $v = 10~\text{m/s}$; $v=10\quad\text{m/s}$; $v = 10\!\text{ m/s}$; $v = 10\:\mathrm{m/s}$
+chung.si | T | $v = \SI{10}{m/s}$; $g = \qty{9.8}{m/s^2}$; $m = 2\,\unit{kg}$; $t = 27\,\si{\celsius}$; $R = 10\,\si{\ohm}$
+chung.khac | T | $\tag{1} F = ma$; $F = ma \quad (1)$; $\boxed{v = 10\text{ m/s}}$; $\underbrace{F_1 + F_2}_{F_{hl}}$; $\cancel{m}$; $\textbf{F}$; $\mathbf{F}$; $\bm{F}$
+chung.khac | T | $a \parallel b$; $a // b$; $\widehat{AOB} = 60^\circ$; $\overset{\frown}{AB}$; $\angle AOB$; $AB \perp CD$; $\triangle ABC$; $\Delta ABC$
+chung.khac | T | $\operatorname{tg}\alpha$; $\text{tg}\alpha$; $\tg\alpha$; $\cotg\alpha$; $\text{cotg}\,\alpha$; $\arctan\dfrac{3}{4}$; $\text{arctan}$; $\sin^{2}\alpha + \cos^{2}\alpha = 1$; $\cos2\alpha$
+chung.khac | T | $\Delta t = t_2 - t_1 > 0$; $0 < t < \dfrac{T}{4}$; $v \geqslant 0$; $a \leqslant 0$; $x \ne 0$; $m_1 \gg m_2$; $F \sim a$; $T \propto \sqrt{l}$; $v \to 0$; $t \rightarrow \infty$
+chung.khac | T | $10\%$; $H = 80 \%$; $\delta = 2{,}5\%$; $25\,\%$; $5‰$; $x \approx 3{,}14$; $1.200$; $1\,200\text{ kg}$; $3 \times 10^{8}$; $3\cdot10^8$; $3.10^{8}$; $3 \cdot 10^{-3}$
+chung.khac | T | $\frac12mv^2$; $\frac{1}{2}mv^{2}$; $\tfrac{1}{2}mv^2$; $\sqrt2$; $\sqrt[3]{V}$; $x^{2}$; $v_{0}$; $v_0^2$; $v^2_0$; $v_{0}^{2}$; ${v_0}^2$; $v_{0x}$; $v_{0,x}$
+chung.khac | T | $F_{12}$; $F_{1,2}$; $F_{21}'$; $v'_1$; $v_1'$; $v_1^\prime$; $v^{\prime}$; $A'B'$; $\vec{v}\,'$; $\vec{v'}$; $t''$
+chung.khac | T | $\Delta l$; $\Delta\ell$; $\triangle l$; $\vartriangle l$; $∆l$; $\delta l$; $\text{d}t$; $\mathrm{d}x$; $\dfrac{dq}{dt}$; $\dfrac{\Delta \Phi}{\Delta t}$
+chung.khac | B | \Rightarrow v = \sqrt{2gh} = \sqrt{2.10.5} = 10 m/s => Chọn A.
+chung.khac | B | Ta có: \frac{1}{2}mv^2 = mgh \Leftrightarrow v = \sqrt{2gh}. Thay số: v = 10 m/s.
+chung.khac | B | a) Đúng vì F = ma = 2.3 = 6 N. b) Sai vì v_0 = 0 nên s = \frac{1}{2}at^2 = 24 m.
+chung.dv-chu | T | Vật $m = 2\text{ kg}$ chịu lực $F = 10\text{ N}$; quãng đường $s = 5\text{ m}$; thời gian $t = 2\text{ s}$; biên độ $A = 5\text{ cm}$; chu kì $T = 2\text{ s}$; cảm ứng từ $B = 0,5\text{ T}$
+chung.dv-chu | T | $m = 2kg$; $F = 10N$; $s = 5m$; $t = 2s$; $A = 5cm$; $T = 2s$; $B = 0,5T$; $I = 2A$; $U = 12V$; $q = 2C$; $C = 2F$; $L = 2H$; $P = 100W$; $E = 10J$; $T = 300K$
+chung.dv-chu | T | $S = 4A$; $s = 2A + A\sqrt{2}$; $t = 2T + T/4$; $F = 2P$; $v = 2gt$; $A = mgs$; $Q = 2mc$; $W = 3mgh$; $U = 2E$; $x = 2A\cos\varphi$; $d = 5m + 2$; $F = kq^2$
+chung.dv-chu | U | m = 2 kg; F = 10 N; I = 2 A; U = 12 V; q = 2 C; C = 2 F; L = 2 H; B = 0,5 T; T = 300 K; S = 4A; t = T/4
+# ───── BỔ SUNG — số mũ, đơn vị dính chữ, biến ≠ đơn vị, độ, Unicode trong $ (23–24/12/2026)
+bo-sung | T | $∆l = 2 cm$; $Δt = 0,5 s$; $R = 10 Ω$; $λ = 0,5 μm$; $α = 30°$; $x² + y²$; $v₀ = 5 m/s$; $t = 27 °C$; $ω = 2π/T$; $C = 5 µF$
+bo-sung | T | $v = 20\pi cm/s$; $a = 2 cm/s^2$; $\omega = 4\pi rad/s$; $x = 5\cos(4\pi t) cm$; $i = 2\cos(100\pi t) A$; $u = 220\sqrt{2}\cos(100\pi t) V$
+bo-sung | T | $v = 20 cm/s$; $a = 80\pi^2 cm/s^2$; $\lambda = 0,6 \mu m$; $q = 5 \mu C$; $C = 10 \mu F$; $f = 50 Hz$; $P = 2 kW$; $E = 4 MeV$
+bo-sung | T | $S = 4A$; $s = 2A$; $L = 2A = 10 cm$; $t = 2T$; $\Delta t = 3T/4$; $C_b = 2C$; $T' = 2T$; $V_2 = 3V$; $I = 2A$; $q = 2C$; $B = 0,5T$; $U = 12V$; $F_2 = 3F$
+bo-sung | U | Quãng đường S = 4A = 20 cm; thời gian t = 2T = 4 s; cường độ I = 2A; điện tích q = 2C.
+bo-sung | T | $\alpha = 30^0$; $\sin 30^0 = 0,5$; $\cos 60^o$; $t = 27^0C$; $27^{0}C$; $27^{o}C$; $100^0\text{C}$; $10^0$; $2^0 = 1$; $\alpha = 45^{0}$, $\beta = 60^0$.
+bo-sung | T | $t = 27\,^\circ\text{C}$; $t = 27 ^\circ C$; $t = 27^{\circ}\text{C}$; $T = 300\,K$; $0\ ^\circ\text{C}$; $-273{,}15\,^{\circ}\mathrm{C}$
+bo-sung | T | $m = 5m_0$; $v = 2m/s$; $F = 5N.m$; $h = 5m$; $s = 5t + 2t^2$; $x = 10 + 5t (m)$; $v = 3s/t$; $A = 5g$; $E = 5eV$; $d = 2l$; $t = 2h$; $H = 2h$
+bo-sung | T | $W = 2J$; $P = 5W$; $F = 5N$ và $N = 5F$; $p = 2.10^5Pa$; $R = 5Ω$; $R=5\Omega$; $I = 2mA$; $U = 5kV$; $\mathscr{P} = 2kW$
+bo-sung | T | $m_{\text{nước}} = 2\text{ kg}$, $t_{\text{cân bằng}} = 30^\circ\text{C}$, $v = 5\text{ m/s với } t = 2\text{ s}$, $x = 2 \text{ hoặc } x = 3$, $A \text{ và } B$
+bo-sung | T | $10^5 Pa$; $10^{-3} m^3$; $2.10^{-6} C$; $3.10^8 m/s$; $6,02.10^{23} mol^{-1}$; $1,6.10^{-19} C$; $9.10^9 Nm^2/C^2$; $9.10^9 N.m^2/C^2$; $6,67.10^{-11} Nm^2/kg^2$
+bo-sung | T | $g = 10 m/s^2$; $g = 9,8 m/s^{2}$; $\rho = 1000 kg/m^3$; $D = 1 g/cm^3$; $S = 2 cm^2$; $V = 3 dm^3$; $I = 10^{-12} W/m^2$; $c = 4200 J/kg.K$; $c = 4200 J/(kg.K)$; $n = 5 mol$
+bo-sung | U | ω = 2π/T = 4π rad/s nên T = 0,5 s. Khi đó v_max = ωA = 20π cm/s ≈ 62,8 cm/s.
+bo-sung | U | Vì Δt = 0,25 s = T/2 nên S = 2A = 10 cm ⇒ Chọn B.
+bo-sung | U | Nhiệt lượng Q = mcΔt = 2.4200.(100 − 25) = 630000 J = 630 kJ.
+bo-sung | U | Áp dụng p₁V₁ = p₂V₂ ⇒ V₂ = p₁V₁/p₂ = 4 lít.
+bo-sung | U | Hạt nhân ₉₂²³⁵U có 92 proton; ⁶⁰Co; ¹⁴C; tia β⁻; hạt α là ⁴₂He.
+bo-sung | U | Lực F⃗ = ma⃗; trọng lực P⃗ = mg⃗; v⃗₀ hợp với phương ngang góc α = 30°.
