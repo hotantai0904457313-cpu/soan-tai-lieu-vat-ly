@@ -721,6 +721,69 @@ def api_ai_figures():
                     'hinh_loi': {i: l for i, (im, l) in kq.items() if not im}, 'notices': route.notices})
 
 
+# ── Tạo câu tương tự, đổi số liệu (core/rut_khuon.py, docs/de-tuong-tu/) ──────
+# AI viết khuôn một lần cho mỗi câu, lưu theo băm nội dung; chọn số, tính đáp án là việc của mã.
+def _tt_keys():
+    """Khóa cho core.rut_khuon; chỉ gọi tới khi thật sự phải hỏi AI (khuôn đã có trong kho thì không cần mạng)."""
+    if not check_internet():
+        raise RuntimeError('Không có kết nối internet — tính năng AI tạm dừng.')
+    st = get_settings()
+    keys = (gemini_keys.joined(st), st.get('claude_api_key', ''), st.get('niner_router_key', ''))
+    if not any(keys):
+        raise RuntimeError('Chưa cấu hình API key. Vào Cài đặt → AI để nhập.')
+    return keys, st.get('niner_router_url', 'http://localhost:20128/v1'), st.get('model_exercise', config.VISION_MODELS[0])
+
+
+@app.route('/api/tuongtu/khuon', methods=['POST'])
+def api_tuongtu_khuon():
+    """{document, qid, force}: AI viết khuôn cho một câu, trả dần từng bước (SSE). Câu đã có khuôn thì 0 lượt AI."""
+    import json as _json
+    data = request.get_json(force=True, silent=True) or {}
+    if 'document' not in data or not data.get('qid'):
+        return jsonify({'error': 'Thiếu dữ liệu'}), 400
+    from core.rut_khuon import rut
+    doc = Document.from_dict(data['document'])
+
+    def _generate():
+        try:
+            for ev in rut(doc, data['qid'], keys=_tt_keys, force=bool(data.get('force'))):
+                yield f"data: {_json.dumps(ev, ensure_ascii=False)}\n\n"
+        except Exception as e:  # noqa: BLE001
+            yield f"data: {_json.dumps({'type': 'error', 'text': str(e)[:400]}, ensure_ascii=False)}\n\n"
+
+    return Response(stream_with_context(_generate()), content_type='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+@app.route('/api/tuongtu/sinh', methods=['POST'])
+def api_tuongtu_sinh():
+    """{bam, dot, document?, qid?}: đợt câu mới thứ `dot` từ khuôn đã lưu, không gọi AI."""
+    data = request.get_json(force=True, silent=True) or {}
+    from core import rut_khuon as RK
+    try:
+        ra = RK.sinh_dot(str(data.get('bam') or ''), max(0, int(data.get('dot') or 0)))
+        if data.get('document') and data.get('qid'):
+            doc = Document.from_dict(data['document'])
+            for c in ra['cau']:
+                c['level_ai'] = RK.muc_do_chep(doc, data['qid'], c)      # mức của câu gốc, làm đề xuất
+        return jsonify(ra)
+    except (RK.T.LoiKhuon, ValueError) as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/tuongtu/kiem', methods=['POST'])
+def api_tuongtu_kiem():
+    """{bam, dot, lai}: AI giải lại các câu của đợt khi không thấy đáp án, mã đối chiếu từng ô."""
+    data = request.get_json(force=True, silent=True) or {}
+    from core import rut_khuon as RK
+    try:
+        return jsonify(RK.kiem_dot(str(data.get('bam') or ''), max(0, int(data.get('dot') or 0)), keys=_tt_keys, lai=bool(data.get('lai'))))
+    except (RK.T.LoiKhuon, ValueError) as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'error': f'AI chưa giải lại được: {str(e)[:300]}'}), 502
+
+
 @app.route('/api/ai/review', methods=['POST'])
 def api_ai_review():
     data = request.get_json()

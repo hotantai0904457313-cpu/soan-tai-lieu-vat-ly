@@ -839,6 +839,13 @@ function insertQuestion(secIdx, pos, ref) {
   sec.questions = sec.questions || [];
   const qs = sec.questions;
   const nq = newQuestion(questionKind(sec, ref), ref);
+  chenCau(qs, pos, nq);
+  // Không toast: toast góc dưới phải che đúng nút "Xoá câu" của thẻ kế
+  afterStructureEdit(`#card-${nq.id} .q-text`);
+}
+
+// Đặt câu nq vào vị trí pos của danh sách câu rồi đánh số
+function chenCau(qs, pos, nq) {
   const prev = qs[pos - 1], next = qs[pos];
   nq.number = prev ? qNum(prev) + 1 : (next ? Math.max(1, qNum(next) - 1) : 1);
   // Chèn GIỮA 2 câu của cùng một nhóm câu ghép → câu mới cũng dùng dữ liệu chung
@@ -849,8 +856,6 @@ function insertQuestion(secIdx, pos, ref) {
     if (qNum(qs[j]) > qNum(qs[j - 1])) break;
     qs[j].number = qNum(qs[j - 1]) + 1;
   }
-  // Không toast: toast góc dưới phải che đúng nút "Xoá câu" của thẻ kế
-  afterStructureEdit(`#card-${nq.id} .q-text`);
 }
 
 function deleteQuestion(secIdx, qIdx) {
@@ -3803,6 +3808,7 @@ function ctxStatusHtml(q) {
   return row('Đáp án Thầy chọn', dapAn ? escHtml(dapAn) : 'chưa chọn', dapAn ? 'ok' : 'muted')
        + row('Lời giải', coGiai ? (q.show_solution === false ? 'có · đang ẩn' : 'có') + ((q.solution_images || []).length ? ' · kèm hình' : '') : 'chưa có', coGiai ? 'ok' : 'muted')
        + row('Hình', hinh || 'không có', hinh ? '' : 'muted')
+       + (q.nguon_goc ? row('Nguồn', 'đổi số từ câu gốc', '') : '')
        + (g ? row('Dữ liệu dùng chung', 'Câu ' + g.members.map(m => escHtml(String(m.number))).join(', '), '') : '');
 }
 
@@ -3848,6 +3854,17 @@ function ctxRender() {
   bVe.onclick = () => veHinhChoCau(q, bVe);
   quick.appendChild(bVe);
   qb(ic('mat') + ' Ẩn / hiện lời giải', 'Ẩn hoặc hiện lời giải của câu này', '.q-toggle-btn');
+  const bTT = el('button', 'tl-btn nhom-ai', ic('doi') + ' Tạo câu tương tự');
+  bTT.id = 'ctx-tuongtu';
+  bTT.title = 'Cùng dạng, đổi số liệu. AI chỉ đọc câu một lần để viết khuôn; app chọn số mới, tính đáp án và nhờ AI giải lại để kiểm';
+  bTT.onclick = () => ttMo(q.id);
+  quick.appendChild(bTT);
+  if (q.nguon_goc && q.nguon_goc.goc) {
+    const bTra = el('button', 'tl-btn', ic('hoan-tac') + ' Trả lại câu gốc');
+    bTra.title = 'Bỏ câu đổi số này, đưa câu gốc trở lại đúng chỗ';
+    bTra.onclick = () => ttTraLai(q.id);
+    quick.appendChild(bTra);
+  }
   body.appendChild(quick);
 
   body.appendChild(el('div', 'ctx-sec', 'Dòng kẻ và mức độ'));
@@ -3858,6 +3875,220 @@ function ctxRender() {
 
   body.appendChild(el('div', 'ctx-sec', 'Thêm, đổi, xoá'));
   body.appendChild(buildEditBar(q, f.secIdx, f.qIdx));
+}
+
+// ── Tạo câu tương tự, đổi số liệu (core/rut_khuon.py) ─────────────
+// Khuôn của câu lưu ở máy chủ theo nội dung câu; mỗi đợt 4 câu mới, cả đợt được AI giải lại một lượt.
+// luot: mỗi lần mở / đóng tăng 1, câu trả lời về muộn của lần trước bị bỏ qua.
+const tt = { luot: 0, qid: '', bam: '', dot: 0, i: 0, cau: [], het: false, goc: null, dangKiem: false, loiKiem: '' };
+const TT_NHAN = { sgk: 'theo SGK', uoc_luong: 'ước lượng' };
+
+// Chữ có ⟦số đổi⟧ và \htmlClass trong công thức → HTML đã tô màu
+function ttHien(box, s) {
+  box.innerHTML = escHtml(s || '').replace(/⟦([^⟧]*)⟧/g, '<span class="so-doi">$1</span>');
+  if (typeof renderMathInElement === 'undefined') return;
+  renderMathInElement(box, { delimiters: [{ left: '$', right: '$', display: false }], throwOnError: false, strict: false,
+    trust: c => c.command === '\\htmlClass' });
+}
+
+function ttBao(chu, loai) {              // loai: 'cho' (đang làm) · 'loi' · '' (xoá)
+  const b = $('tt-bao');
+  b.className = 'trang-thai' + (loai === 'loi' ? ' ghi-chu vang' : '');
+  b.innerHTML = '';
+  if (!chu) return;
+  const d = el('div', loai === 'cho' ? 'tt-dang' : '', loai === 'cho' ? ic('dong-ho') + ' <span></span>' : '<span></span>');
+  d.lastChild.textContent = chu;
+  b.appendChild(d);
+}
+
+async function ttGoi(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({ error: 'Máy chủ trả lời không hợp lệ' }));
+  if (d.error) throw new Error(d.error);
+  return d;
+}
+
+// Chỉ gửi câu đang chọn (và các câu cùng nhóm) kèm phạm vi đã học, không gửi cả đề
+function ttTaiLieu(f) {
+  const d = state.currentDoc, g = groupInfo(f.q);
+  return { title: d.title, grade: d.grade, ai_scope: d.ai_scope || {}, level_note: d.level_note || '',
+    sections: [{ ...f.sec, images: [], questions: g ? g.members : [f.q] }] };
+}
+
+async function ttMo(qid, force) {
+  const f = ctxFind(qid);
+  if (!f) return;
+  const luot = ++tt.luot;
+  Object.assign(tt, { qid, bam: '', dot: 0, i: 0, cau: [], het: false, goc: null, dangKiem: false, loiKiem: '' });
+  $('tt-tieu-de').textContent = `Tạo câu tương tự từ ${f.q.kind === 'vi_du' ? 'Ví dụ' : 'Câu'} ${f.q.number}`;
+  ttVe();
+  ttBao('Đang mở khuôn của câu này…', 'cho');
+  $('tuongtu-modal').classList.add('show');
+  $('tt-giu').focus();
+  let kq = null;
+  try {
+    const r = await fetch('/api/tuongtu/khuon', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document: ttTaiLieu(f), qid, force: !!force }) });
+    if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error) || 'Máy chủ không trả lời');
+    await docSuKien(r, ev => {
+      if (luot !== tt.luot) return;
+      if (ev.type === 'buoc') ttBao(ev.text + '…', 'cho');
+      else if (ev.type === 'notice') showToast(ev.text, 'warning', 12000);
+      else if (ev.type === 'error') kq = { loiGoi: ev.text };
+      else if (ev.type === 'done') kq = ev;
+    });
+    if (luot !== tt.luot) return;
+    if (!kq) throw new Error('Máy chủ dừng giữa chừng');
+    if (kq.loiGoi) throw new Error(kq.loiGoi);
+  } catch (e) {
+    if (luot === tt.luot) { ttBao('Chưa viết được khuôn: ' + e.message, 'loi'); ttNutThuLai(qid, 'Thử lại'); }
+    return;
+  }
+  tt.bam = kq.bam;
+  if (kq.trang_thai === 'dat') { ttTaiDot(0); return; }
+  const li = kq.trang_thai === 'loi' ? kq.loi : kq.nhac;
+  ttBao(kq.trang_thai === 'loi' ? 'AI viết khuôn hai lần đều chưa qua được bước thử, nên app không tạo câu mới:' : 'Câu này nên giữ nguyên:', 'loi');
+  const ul = el('ul', 'tt-li-do');
+  (li || []).slice(0, 5).forEach(x => { const m = el('li'); m.textContent = x; ul.appendChild(m); });
+  $('tt-bao').appendChild(ul);
+  if (kq.bam) ttNutThuLai(qid);          // không có băm: app từ chối trước khi hỏi AI (có hình, Đúng–Sai…), hỏi lại cũng vậy
+}
+
+function ttNutThuLai(qid, ten) {
+  const b = el('button', 'btn btn-secondary nho nhom-ai', ic('giai-lai') + ' ' + (ten || 'Nhờ AI viết lại khuôn'));
+  b.onclick = () => ttMo(qid, true);
+  $('tt-bao').appendChild(b);
+}
+
+async function ttTaiDot(dot) {
+  const luot = tt.luot, f = ctxFind(tt.qid);
+  if (!f) { closeModal('tuongtu-modal'); return; }
+  $('tt-doi').disabled = true;
+  ttBao('Đang chọn số mới…', 'cho');
+  try {
+    const d = await ttGoi('/api/tuongtu/sinh', { bam: tt.bam, dot, document: ttTaiLieu(f), qid: tt.qid });
+    if (luot !== tt.luot) return;
+    d.cau.forEach((c, i) => { c.thu = dot * 4 + i + 1; });
+    const daCo = new Set(tlAllQuestions().map(q => q.text)), cau = d.cau.filter(c => !daCo.has(c.text));   // bộ số đã nhận vào đề thì thôi
+    if (!cau.length) {
+      if (!d.het) { ttTaiDot(dot + 1); return; }
+      tt.cau = []; ttBao('Đã dùng hết các bộ số hợp lí của câu này.', 'loi'); ttVe(); return;
+    }
+    Object.assign(tt, { dot, i: 0, cau, het: d.het, goc: d.goc, loiKiem: '' });
+    ttBao('');
+    ttVe();
+    ttKiem();
+  } catch (e) {
+    if (luot === tt.luot) { ttBao('Không tạo được câu mới: ' + e.message, 'loi'); ttVe(); }
+  }
+}
+
+async function ttKiem(lai) {
+  const luot = tt.luot, dot = tt.dot;
+  if (!lai && tt.cau.every(c => c.kiem && c.kiem.kq !== 'chua')) return;
+  tt.dangKiem = true; tt.loiKiem = '';
+  if (lai) tt.cau.forEach(c => { if (c.kiem && c.kiem.kq === 'lech') c.kiem = null; });
+  ttVe();
+  let d = null, loi = '';
+  try { d = await ttGoi('/api/tuongtu/kiem', { bam: tt.bam, dot, lai: !!lai }); } catch (e) { loi = e.message; }
+  if (luot !== tt.luot || dot !== tt.dot) return;
+  tt.dangKiem = false; tt.loiKiem = loi;
+  if (d) {
+    (d.notices || []).forEach(t => showToast(t, 'warning', 12000));
+    tt.cau.forEach(c => { c.kiem = (d.kiem || {})[String(c.nguon_goc.hat_giong)] || c.kiem; });
+  }
+  ttVe();
+}
+
+function ttKhung(box, to, options, dung) {
+  box.innerHTML = '';
+  const t = el('div', 'tt-de'); ttHien(t, to.text); box.appendChild(t);
+  (to.sub_items || []).concat(options || []).forEach(o => {
+    const d = el('div', 'tt-pa' + (dung && (options || []).includes(o) && o.trim().startsWith(dung) ? ' dung' : ''));
+    ttHien(d, o); box.appendChild(d);
+  });
+}
+
+function ttVe() {
+  const c = tt.cau[tt.i], co = !!c, f = ctxFind(tt.qid);
+  ['tt-cot', 'tt-cho', 'tt-doi', 'tt-nhan'].forEach(x => { $(x).hidden = !co; });
+  $('tt-kiem').innerHTML = $('tt-them').innerHTML = '';
+  if (!co || !f) return;
+  const kq = c.kiem && c.kiem.kq !== 'chua' ? c.kiem.kq : '';
+  ttKhung($('tt-goc'), c.to_goc, tt.goc.options, String(f.q.correct_answer || '').trim());
+  ttKhung($('tt-moi'), c.to, c.options, c.correct_answer);
+  $('tt-thu').textContent = `bộ số ${c.thu}`;
+  $('tt-doi').disabled = false;
+  $('tt-nhan').disabled = !(kq === 'khop' || kq === 'nghi_van');
+  $('tt-nhan').title = $('tt-nhan').disabled ? 'Chỉ nhận được khi AI giải lại ra đúng đáp án app tính' : '';
+
+  // Kết quả giải lại
+  const k = $('tt-kiem');
+  k.className = 'tt-kq ' + (kq || 'cho');
+  const [bt, chu] = kq === 'khop' ? ['duyet', 'AI giải lại (không được thấy đáp án) ra đúng đáp án app tính.']
+    : kq === 'nghi_van' ? ['thong-tin', 'Đáp án khớp, nhưng Thầy xem thêm: ' + c.kiem.chu]
+    : kq === 'lech' ? ['canh-bao', 'AI giải lại KHÔNG khớp: ' + c.kiem.chu + '. Câu này không nhận được, Thầy bấm Đổi số khác.']
+    : tt.dangKiem ? ['dong-ho', 'AI đang giải lại để đối chiếu đáp án…']
+    : ['canh-bao', tt.loiKiem || 'AI chưa giải lại được câu này.'];
+  k.innerHTML = ic(bt) + ' <span></span>';
+  k.lastChild.textContent = chu;
+  if (!tt.dangKiem && (kq === 'lech' || !kq)) {
+    const b = el('button', 'btn btn-secondary nho nhom-ai', ic('giai-lai') + ' Giải lại lần nữa');
+    b.onclick = () => ttKiem(true);
+    k.appendChild(b);
+  }
+
+  // Đáp án, lời giải, lỗi của từng phương án, nguồn của con số
+  const them = $('tt-them');
+  const khoi = (ten, mo) => { const d = el('details', 'tt-khoi', '<summary></summary><div></div>'); d.open = mo; d.firstChild.textContent = ten; them.appendChild(d); return d.lastChild; };
+  ttHien(khoi('Lời giải câu mới', true), c.ai_solution);
+  if ((c.loi_nhieu || []).some(Boolean)) {
+    const b = khoi('Vì sao học sinh hay chọn phương án sai', false);
+    c.loi_nhieu.forEach((l, i) => { if (l) { const d = el('div'); d.textContent = `${getLetter(i)}: ${l}`; b.appendChild(d); } });
+  }
+  if ((c.nhan || []).length) {
+    const b = khoi('Con số lấy từ đâu', false);
+    c.nhan.forEach(n => { const d = el('div', '', '<span class="tt-nhan-so"></span> <span></span>'); d.firstChild.textContent = TT_NHAN[n.loai] || n.loai; d.lastChild.textContent = n.chu; b.appendChild(d); });
+  }
+}
+
+function ttDoiSo() {
+  ttBao('');
+  if (tt.i < tt.cau.length - 1) { tt.i++; ttVe(); $('tt-moi').closest('.modal-body').scrollTop = 0; }
+  else if (!tt.het) ttTaiDot(tt.dot + 1);
+  else { showToast('Đã đi hết các bộ số hợp lí, quay lại bộ đầu', 'info'); if (tt.dot) ttTaiDot(0); else { tt.i = 0; ttVe(); } }
+}
+
+function ttNhan() {
+  const c = tt.cau[tt.i], f = ctxFind(tt.qid);
+  if (!c || !f || $('tt-nhan').disabled) return;
+  const thay = document.querySelector('input[name="tt-vi-tri"]:checked').value === 'thay', q = f.q, qs = f.sec.questions;
+  const moi = Object.assign(newQuestion('', q), {
+    text: c.text, options: [...c.options], option_images: c.options.map(() => []), sub_items: [...c.sub_items],
+    correct_answer: c.correct_answer, ai_solution: c.ai_solution, kind: q.kind || '', nguon_goc: { ...c.nguon_goc, kiem: c.kiem.kq },
+  });
+  if (tlOwn(q)) moi.answer_lines = q.answer_lines;
+  if (c.level_ai) moi.level_ai = c.level_ai;             // mức của câu gốc làm đề xuất, Thầy vẫn phải duyệt
+  if (thay) {
+    moi.number = q.number;
+    moi.nguon_goc.goc = q;                                // giữ nguyên câu gốc để trả lại được
+    qs.splice(f.qIdx, 1, moi);
+  } else chenCau(qs, f.qIdx + 1, moi);
+  closeModal('tuongtu-modal');
+  state.selQid = moi.id;
+  afterStructureEdit();
+  $('card-' + moi.id)?.scrollIntoView({ block: 'center' });
+  showToast(thay ? `Đã thay Câu ${moi.number}. Muốn lấy lại câu cũ: ngăn phải, Trả lại câu gốc` : `Đã thêm câu tương tự thành Câu ${moi.number}`, 'success', 5000);
+}
+
+function ttTraLai(qid) {
+  const f = ctxFind(qid), goc = f && f.q.nguon_goc && f.q.nguon_goc.goc;
+  if (!goc) return;
+  goc.number = f.q.number;
+  f.sec.questions.splice(f.qIdx, 1, goc);
+  state.selQid = goc.id;
+  afterStructureEdit();
+  showToast('Đã trả lại câu gốc', 'success');
 }
 
 // F6: nhảy giữa câu đang chọn ở vùng soạn và ngăn phải (đi bằng Tab phải qua hết các câu phía sau)
@@ -3887,6 +4118,7 @@ function ctxFormatState() {
 
 function closeModal(id) {
   $(id).classList.remove('show');
+  if (id === 'tuongtu-modal') tt.luot++;        // câu trả lời của AI về sau lúc này thì bỏ qua
   if (id === 'xuat-modal') {
     xuatLuot++;
     // Đáp án / mức độ vừa đổi trong bảng soát Azota → vẽ lại thẻ câu trong editor

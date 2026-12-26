@@ -1,6 +1,7 @@
 # Kế hoạch: tạo câu tương tự, đổi số liệu
 
-> Bản nháp 26/12/2026, chưa viết mã nào vào app. Số đo lấy từ tài liệu Bài 16 của Thầy (140 câu) và một bản thử chạy ngoài app.
+> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). **Giai đoạn 1: Thầy DUYỆT 26/12/2026 (mục 14).** Việc kế: giai đoạn 2, phiên mới. Bảy câu ở mục 12 Thầy đã chốt.
+> Số đo ở mục 1–10 lấy từ tài liệu Bài 16 của Thầy (140 câu) và một bản thử chạy ngoài app.
 > Kí hiệu: **[đo]** đã chạy mã, **[đọc]** đọc mã nguồn hoặc nguồn web, **[ước]** ước tính hay suy đoán.
 
 ## 1. Kết luận
@@ -79,7 +80,7 @@ câu gốc (chữ + hình)
 
 ## 6. Kho đại lượng
 
-File `core/kho_dai_luong.json`, Thầy sửa được như `core/chuong_trinh.py`. Mỗi dòng: tên, đơn vị, khoảng, bước nhảy, chủ đề, nguồn, `da_doi_chieu`. Dòng chưa đối chiếu SGK thì câu mới mang ghi chú "khoảng giá trị ước lượng". Giai đoạn 0 cần khoảng 60 dòng; các dòng đã tra được:
+File `core/kho_dai_luong.json` (đã có, bảng dưới là số liệu lúc lập kế hoạch), Thầy sửa được như `core/chuong_trinh.py`. Mỗi dòng: tên, đơn vị, khoảng, bước nhảy, chủ đề, nguồn, `da_doi_chieu`. Dòng chưa đối chiếu SGK thì câu mới mang ghi chú "khoảng giá trị ước lượng". Giai đoạn 0 cần khoảng 60 dòng; các dòng đã tra được:
 
 | Đại lượng | Khoảng / giá trị | Bước | Nguồn |
 |---|---|---|---|
@@ -100,7 +101,8 @@ Số liệu là *sự thật của vật cụ thể* (khoảng cách trong nguy�
 1. **Đồ thị** (đường thẳng, hình sin, hypebol, gấp khúc v–t, p–V, V–T): khuôn ghi loại đồ thị và tham số; mã vẽ trục, vạch chia, lưới, đường. Sau khi vẽ, mã đọc ngược ảnh rồi so với tham số. Bản thử vẽ 15 đồ thị a–x, sai lệch hệ số góc dưới 0,001 %. **[đo]** Phép đọc ngược không bắt được nhãn trục ghi sai, nên phải kiểm riêng danh sách nhãn.
 2. **Bảng số liệu:** tính từng ô từ khuôn, có thể thêm sai số đo có hạt giống; ghi thành bảng Markdown như app đang dùng.
 3. **Hình bố trí điện tích, lực, con lắc, mặt phẳng nghiêng, mạch điện đơn giản:** dùng bộ vẽ chung của phần lời giải.
-4. **Hình minh hoạ không mang số** (thanh thuỷ tinh, DNA): giữ nguyên hình cũ.
+4. **Hình minh hoạ không mang số** (thanh thuỷ tinh, DNA): ~~giữ nguyên hình cũ~~. Thầy yêu cầu đề mới không bao giờ đi với hình cũ,
+   nên từ giai đoạn 0 mã cấm hẳn: câu loại này giữ nguyên câu gốc. Có mở ngoại lệ hay không thì Thầy quyết ở giai đoạn 3.
 5. **Hình mang số mà chưa vẽ lại được** (ảnh cân điện tử, ảnh chụp dụng cụ): không sinh câu mới, ghi "giữ nguyên vì hình chứa số 45,3 g". Không bao giờ để đề mới đi với hình cũ.
 
 ## 8. Ba ví dụ đã kiểm
@@ -133,7 +135,7 @@ Hình vectơ kiểu Phần II câu 7 cũng vẽ thử được với số mới 
 
 - **Bảng mới `khuon`** trong SQLite: băm nội dung câu gốc, khuôn, kết quả thử khuôn, model, ngày. Khoá theo **băm nội dung**, không theo tài liệu, vì Thư viện đang có 0 tài liệu; nhập lại đề cũ vẫn dùng lại khuôn, không tốn AI.
 - **`Question.nguon_goc`** mới: id câu gốc, khuôn, hạt giống, bộ số. Phải thêm vào `to_dict` và `from_dict` (`core/document_model.py`), nếu không sẽ mất khi lưu. `Image` thêm `mo_ta` (tham số hình) và thêm vào `_KEYS`.
-- **Mã mới:** `core/tuong_tu.py` (thử khuôn, chọn số, lắp câu), `core/rut_khuon.py` (prompt, bộ đọc JSON), `core/kho_dai_luong.json`.
+- **Mã:** `core/tuong_tu.py` (thử khuôn, chọn số, lắp câu), `core/bieu_thuc.py`, `core/kho_dai_luong.json` đã có từ giai đoạn 0; `core/rut_khuon.py` (prompt, bộ đọc JSON) ở giai đoạn 1.
 - **Điểm cuối:** `POST /api/tuongtu/khuon` (rút khuôn, báo tiến độ), `POST /api/tuongtu/sinh` (sinh câu, không gọi AI), `POST /api/tuongtu/kiem` (giải lại), `GET/PUT /api/kho-dai-luong`.
 - **Giao diện:** ngăn phải "Câu đang chọn" thêm nút **Tạo câu tương tự**; bảng Công cụ thêm **Tạo đề tương tự**. Hộp thoại hai cột: câu gốc | câu mới, số đổi được tô màu, dưới là phép tính và khoảng thực tế; mỗi câu có Nhận, Đổi số khác, Giữ câu gốc. Đầu hộp ghi "đổi 16 · giữ nguyên 11 · cần xem 1".
 - Kết quả ra **tài liệu mới** "… – Đề 2" có sẵn đáp án, dùng ngay các đường xuất hiện có. File Word gốc có MathType: câu mới là LaTeX nên phải qua VPT hoặc AIOMT.
@@ -152,23 +154,120 @@ Hình vectơ kiểu Phần II câu 7 cũng vẽ thử được với số mới 
 
 | Giai đoạn | Làm gì | Nghiệm thu |
 |---|---|---|
-| 0 | Kho đại lượng, bộ chọn số, bộ thử khuôn; 10 khuôn viết tay từ Bài 16. Không AI, chưa giao diện | 10/10 khuôn tái tạo đúng đề gốc; 200 bộ số mỗi khuôn, 0 lỗi; Thầy đọc 20 câu mới, không câu nào phi lí |
-| 1 | AI rút khuôn cho trắc nghiệm, trả lời ngắn, tự luận không hình; nút Tạo câu tương tự | 40 câu: ít nhất 90 % khuôn đúng ngay hoặc tự báo không làm được; **0 câu sai lọt qua** hai lần kiểm |
+| 0 (xong, Thầy đã duyệt) | Kho đại lượng, bộ chọn số, bộ thử khuôn; 10 khuôn viết tay từ Bài 16. Không AI, chưa giao diện | 10/10 khuôn tái tạo đúng đề gốc; 200 bộ số mỗi khuôn, 0 lỗi; Thầy đọc 20 câu mới, không câu nào phi lí |
+| 1 (xong, Thầy đã duyệt) | AI rút khuôn cho trắc nghiệm, trả lời ngắn, tự luận không hình; nút Tạo câu tương tự | 40 câu: ít nhất 90 % khuôn đúng ngay hoặc tự báo không làm được; **0 câu sai lọt qua** hai lần kiểm |
 | 2 | Đúng–sai, câu ghép, cả đề; tài liệu "Đề 2"; xuất Word, Azota | một đề 28 câu đi trọn đường; bộ soát sạch |
 | 3 | Đồ thị, bảng, hình bố trí (dùng chung bộ vẽ) | 20 câu có hình: hình khớp số 20/20; câu không vẽ được thì báo |
 | 4 (tuỳ chọn) | Đổi bối cảnh, biến thể câu định tính, nhiều mã đề, bản skill | Thầy quyết sau giai đoạn 3 |
 
-## 12. Rủi ro và câu cần Thầy quyết
+## 12. Rủi ro và bảy câu Thầy đã chốt
 
 Rủi ro chính: khuôn hiểu sai đề (chặn bằng phép thử số gốc); đề gốc sai (báo, không tự sửa); số quen thuộc biến mất làm câu khó hơn (giữ đáp án tròn, giữ số bước); hình cũ đi với số mới (cấm bằng mã); đề có dòng "liên hệ tác giả trước khi sao chép" thì bản đổi số vẫn dựa trên câu của họ, app ghi nguồn để Thầy cân nhắc.
 
-1. **Số thực tế tới mức nào?** Đề nghị: ưu tiên khoảng đo được (nC); câu gốc theo kiểu SGK (µC) thì giữ cỡ của câu gốc và hiện nhãn "theo SGK".
-2. **Câu định tính (chừng 1/3 đề):** giữ nguyên, bỏ, hay cho AI viết câu khác để Thầy duyệt? Đề nghị giữ nguyên tới giai đoạn 4.
-3. **Câu có hình không vẽ lại được:** giữ câu gốc hay bỏ khỏi đề mới? Đề nghị giữ và đánh dấu.
-4. **Mức độ nhận thức:** đổi số làm băm nội dung đổi, mức đã duyệt hết hiệu lực. Đề nghị chép mức câu gốc làm *đề xuất*, Thầy bấm duyệt cả loạt.
-5. **Đúng–Sai:** giữ mẫu Đ/S gốc hay trộn lại để học sinh không chép được đáp án? Đề nghị có nút chọn, mặc định trộn khi tạo cả đề.
-6. **Rút khuôn bằng khóa Claude** khi Gemini hết lượt: có cho tự chạy (có tính tiền) như chức năng Giải bài không?
-7. **Bảng số liệu chuẩn:** Thầy dùng bảng của bộ sách nào (KNTT, CTST, Cánh diều)?
+Thầy chốt 26/12/2026, cả bảy câu theo đề nghị:
+
+1. **Số thực tế:** ưu tiên khoảng đo được (nC). Câu gốc theo kiểu SGK (µC) thì giữ cỡ của câu gốc và hiện nhãn "theo SGK".
+2. **Câu định tính:** giữ nguyên tới giai đoạn 4.
+3. **Câu có hình chưa vẽ lại được:** giữ câu gốc trong đề mới, có đánh dấu.
+4. **Mức độ nhận thức:** chép mức của câu gốc làm *đề xuất*, Thầy bấm duyệt cả loạt.
+5. **Đúng–Sai:** có nút chọn; mặc định trộn lại khi tạo cả đề.
+6. **Rút khuôn khi Gemini hết lượt:** tự dùng khóa Claude, có báo tính tiền, như chức năng Giải bài.
+7. **Bảng số liệu:** theo bộ Kết nối tri thức.
+
+## 13. Giai đoạn 0: đã làm gì (26/12/2026)
+
+Không gọi AI lần nào, tốn 0 đồng. Chưa có gì hiện trên giao diện app.
+
+| File | Nội dung |
+|---|---|
+| `core/tuong_tu.py` | thử khuôn, chọn số, lắp câu, vẽ lại hình, dựng lại câu đã sinh |
+| `core/bieu_thuc.py` | bộ tính biểu thức an toàn. Viết riêng thay vì dùng `tinh()` của skill, vì bản đó chưa chặn `9**9**9` và skill phải chạy độc lập với app |
+| `core/kho_dai_luong.json` | 57 đại lượng, 12 hằng số, 7 bảng tra (41 chất). Thầy sửa thẳng được, sai cú pháp thì app báo chỗ sai |
+| `KHUON.md` | cách viết khuôn; nền cho lời dặn AI ở giai đoạn 1 |
+| `test_data/tuong_tu/khuon_bai16.json` | 10 khuôn và nguyên văn 10 câu gốc (câu 8, 12, 36, 72, 88, 107, 129, 134, 137, 138 của Bài 16) |
+| `test_tuong_tu.py` | 74 mục kiểm, khoảng 35 giây |
+| `data/tuong_tu/20 câu mới Bài 16 (giai đoạn 0).pdf` | bản cho Thầy đọc: câu gốc, hai câu mới, lời giải, lỗi của từng phương án (không vào kho GitHub) |
+
+**Nghiệm thu**
+
+- 10/10 khuôn dựng lại đúng từng chữ đề gốc và đúng đáp án gốc. Ba lỗi gõ chữ của đề gốc được sửa và báo ra (ví dụ "Điện thích").
+- Tám khuôn sinh thử 200 câu mới mỗi khuôn, 0 lỗi. Hai khuôn không đủ 200 bộ số (câu 107 có 69, câu 138 có 59) thì thử hết số câu lắp được.
+  Đáp án được **giải lại bằng một chương trình khác**, chỉ đọc số in trên đề mới.
+- 20 câu mới trong bản PDF: đáp số đã tính tay lại, khớp cả. Thầy duyệt 26/12/2026.
+- `chay_kiem_tra.py`: 28/28 bộ đạt (lúc đó một phiên khác đang sửa phần nhập đề và PDF→Word trong cùng thư mục).
+
+**Làm khác bản kế hoạch**
+
+- Chọn kiểu đáp án theo căn bậc hai số bộ, không chọn đều: chọn đều thì kiểu hiếm lặp lại vài bộ số mãi.
+- Thêm điều kiện: bộ số chỉ đổi chỗ hoặc đổi dấu số cũ thì bỏ; phương án lệch đáp án dưới 5 %, ý sai lệch dưới 10 % thì bỏ.
+- Khuôn mà đáp án đúng luôn là số lớn nhất hoặc nhỏ nhất thì bị cảnh báo.
+
+**Chưa kiểm, chưa làm**
+
+- Kho: mới 3/57 đại lượng (tốc độ ô tô, điện tích quả cầu nhỏ, điện trường trong không khí) và 13/41 dòng bảng tra (nhiệt dung riêng, hằng số điện môi…,
+  lấy từ tài liệu của Thầy) có nguồn. Phần còn lại là ước lượng, ghi "chưa đối chiếu", câu mới mang nhãn "ước lượng". Bảng của SGK Kết nối tri thức
+  trên mạng chỉ có dạng ảnh nên không tra được; cần Thầy dò với sách.
+- Hình mới vẽ được là hình điện tích và hình ba lực. Lời giải câu 36 (ba lực cùng phương thẳng đứng) chưa có hình; đồ thị và bảng để giai đoạn 3.
+- Mới thử trên chủ đề điện tích. Khuôn chủ đề khác chưa viết.
+- Câu mới chưa xuất thật ra Word / Azota (mới kiểm công thức bằng bộ soát); đường này thuộc giai đoạn 2.
+
+**Nhiệt dung riêng:** Thầy chốt 26/12/2026 theo sách Kết nối tri thức (nước 4200, sắt 440, đồng 390); kho đã sửa.
+
+**Thầy chưa trả lời:** có đưa `khuon_bai16.json` (nguyên văn 10 câu gốc) lên kho GitHub công khai không.
+
+## 14. Giai đoạn 1: đã làm gì (Thầy duyệt 26/12/2026)
+
+**Dùng thế nào:** bấm vào một câu, ngăn phải có nút **Tạo câu tương tự**. Hộp thoại hiện câu gốc và câu mới cạnh nhau, số đổi được tô vàng, dưới là
+kết quả AI giải lại, lời giải, lỗi của từng phương án sai, nguồn của con số. Nút **Nhận** chỉ bật khi AI giải lại ra đúng đáp án app tính.
+Nhận thì chọn *Thêm dưới câu gốc* (mặc định) hoặc *Thay câu gốc*; đã thay vẫn lấy lại được bằng nút **Trả lại câu gốc** ở ngăn phải.
+
+| File | Nội dung |
+|---|---|
+| `core/rut_khuon.py` | lời dặn AI, lắp khuôn, thử khuôn, sinh câu, giải lại, đối chiếu |
+| `core/soat_loi_giai.py` | bấm lại từng phép tính "… = …" trong lời giải |
+| `core/tuong_tu.py` | thêm dạng số `t` (mã tự chọn cách in), bỏ ngoặc thừa quanh số dương |
+| `core/db.py` | bảng `khuon`: khuôn lưu theo băm nội dung câu, kèm kết quả giải lại |
+| `core/document_model.py` | `Question.nguon_goc`: câu gốc, khuôn, bộ số |
+| `app.py` | `/api/tuongtu/khuon` (trả dần từng bước), `/sinh`, `/kiem` |
+| `test_rut_khuon.py` | 121 mục, AI giả, khoảng 5 giây |
+| `kiem_tra_tuong_tu.py` | đo bằng AI thật; `--uoc` báo trước số tiền, `--lai` chấm lại không gọi AI |
+
+**Quy tắc chính**
+
+- AI không chép lại đề. Nó chỉ ra đoạn có số, mã đặt ô trống đúng chỗ, nên chữ của đề không thể bị AI sửa.
+- Khuôn sai thì hỏi lại AI một lần kèm lỗi, vẫn sai thì báo Thầy và giữ câu gốc.
+- Người giải lại chỉ thấy đề, phương án, hằng số. AI đưa phép tính, **máy bấm lại**, vì AI nhỏ hay bấm nhầm số (lần thử đầu 5/12 câu đúng bị báo lệch oan).
+- Câu lệch được hỏi thêm một lượt bằng model mạnh hơn. Lần hai khớp thì cho nhận nhưng hiện cảnh báo vàng; vẫn lệch thì không nhận được.
+- Khóa Gemini trước, hết lượt thì khóa Claude và có báo tính tiền. Claude: Sonnet viết khuôn, Haiku giải lại. Câu đã có khuôn thì mở lại không tốn lượt, kể cả lúc mất mạng.
+
+**Nghiệm thu bằng AI thật** (40 câu: 15 điện tích, 9 dao động và sóng, 9 điện xoay chiều, 4 câu chủ đề khác, 3 câu bẫy)
+
+| Tiêu chí | Kết quả |
+|---|---|
+| Khuôn đạt ngay lượt đầu | 29/40 |
+| Đạt sau một lần máy tự hỏi lại | thêm 7 → 36/40 |
+| Báo không làm được, giữ câu gốc | 4/40: cả ba câu bẫy (đề sai, thiếu dữ kiện, câu định tính) và TD12 (hai đáp số dạng a.10^n) |
+| Đúng hoặc tự báo (kế hoạch đòi ít nhất 90 %) | 40/40 khi tính cả lần hỏi lại; 33/40 nếu chỉ tính lượt đầu |
+| Câu sai lọt qua hai lần kiểm (kế hoạch đòi 0) | **0/144** câu mới |
+
+Mỗi câu mới được chấm bằng công thức viết tay chỉ đọc chữ in trên đề: 143 câu máy chấm, 1 câu tính tay. Lượt chấm đầu báo sai 13 câu; xem lại thì
+công thức chấm chưa đọc số ghi bằng chữ ("bậc hai", "sáu vân sáng", "cùng dấu") và đơn vị mN, app đúng cả 13. Đã sửa máy chấm rồi chấm lại toàn bộ.
+Vì không câu nào sai nên lần đo này **chưa cho biết** bước giải lại bắt lỗi tốt tới đâu với AI thật; việc bắt câu sai mới kiểm bằng AI giả.
+
+**Tiền:** cả phiên 1,35 USD (đo 40 câu 1,15). Một câu mới chừng 0,03 USD và 20–60 giây; đổi số khác trên câu đã có khuôn: 4 câu một lượt, dưới 0,001 USD.
+
+`chay_kiem_tra.py`: 29/29 bộ đạt.
+
+**Đã bấm thử trên trình duyệt** (bản sao app, AI giả): nhận thêm, nhận thay, trả lại, đổi số qua nhiều đợt, câu lệch, câu bị từ chối, thiếu khóa, lưu rồi mở lại, cửa sổ hẹp.
+
+**Chưa kiểm, chưa làm**
+
+- Khuôn do **Gemini** viết: mới thử được 1 câu (đạt), hôm đo cả hai khóa hết lượt. Lần đo 40 câu là bằng khóa Claude.
+- 72 câu mới xuất Word và Azota: `soat_word.py` báo sạch, Azota nhận đủ đáp án. Chưa chạy VPT / AIOMT thật và chưa tải lên Azota.
+- Số là sự thật vật lí mà kho không có thì app không biết: câu electron trong nguyên tử hydrogen ra khoảng cách 8.10⁻¹⁰ m, tính đúng nhưng không ứng với quỹ đạo nào.
+- Đúng–Sai, câu ghép, câu có hình, bảng: app từ chối trước khi hỏi AI và nói lí do.
+
+**Việc kế tiếp (phiên mới):** giai đoạn 2.
 
 ## Nguồn
 

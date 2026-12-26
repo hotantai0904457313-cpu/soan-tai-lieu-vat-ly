@@ -52,6 +52,20 @@ def init_db():
             value TEXT
         )''')
 
+        # Khuôn đổi số (core/rut_khuon.py), khoá theo BĂM NỘI DUNG CÂU chứ không theo tài liệu:
+        # nhập lại đề cũ vẫn dùng lại khuôn, không tốn lượt AI. kiem: các câu mới AI đã giải lại.
+        c.execute('''CREATE TABLE IF NOT EXISTS khuon (
+            bam        TEXT PRIMARY KEY,
+            cau_goc    TEXT,
+            khuon      TEXT,
+            trang_thai TEXT,
+            ket_qua    TEXT,
+            model      TEXT,
+            tra_loi    TEXT,
+            kiem       TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )''')
+
         # Nạp cài đặt mặc định nếu chưa có
         for k, v in DEFAULT_SETTINGS.items():
             c.execute('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', (k, str(v)))
@@ -163,4 +177,36 @@ def delete_ai_history(history_id=None):
             conn.execute('DELETE FROM ai_history WHERE id=?', (history_id,))
         else:
             conn.execute('DELETE FROM ai_history')
+        conn.commit()
+
+
+# ── Khuôn đổi số ──────────────────────────────────────────────────
+
+def get_khuon(bam: str) -> Optional[Dict]:
+    with closing(get_conn()) as conn:
+        r = conn.execute('SELECT * FROM khuon WHERE bam=?', (bam,)).fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    for k in ('cau_goc', 'khuon', 'ket_qua', 'kiem'):
+        d[k] = json.loads(d[k]) if d[k] else None
+    return d
+
+
+def save_khuon(bam: str, cau_goc: Dict, khuon: Optional[Dict], trang_thai: str, ket_qua: Dict,
+               model: str = '', tra_loi=None):
+    """Ghi đè khuôn cũ của câu này; kết quả giải lại của khuôn cũ bỏ theo."""
+    with closing(get_conn()) as conn:
+        conn.execute('''INSERT OR REPLACE INTO khuon
+                        (bam, cau_goc, khuon, trang_thai, ket_qua, model, tra_loi, kiem)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, NULL)''',
+                     (bam, *(json.dumps(x, ensure_ascii=False) if x is not None else None for x in (cau_goc, khuon)),
+                      trang_thai, json.dumps(ket_qua, ensure_ascii=False), model,
+                      json.dumps(tra_loi, ensure_ascii=False) if tra_loi is not None else None))
+        conn.commit()
+
+
+def save_kiem(bam: str, kiem: Dict):
+    with closing(get_conn()) as conn:
+        conn.execute('UPDATE khuon SET kiem=? WHERE bam=?', (json.dumps(kiem, ensure_ascii=False), bam))
         conn.commit()

@@ -1675,6 +1675,38 @@ body:has(#xuat-modal.show) #toast-container { right: auto; left: 20px; }
 .sol-hinh-o:hover .sol-hinh-xoa, .sol-hinh-xoa:focus-visible { opacity: 1; }
 #loading-dung { margin-top: 4px; }
 
+/* ══ Hộp thoại Tạo câu tương tự: câu gốc | câu mới, số đổi được tô màu ══ */
+#tuongtu-modal .modal-box { width: 1080px; }
+#tuongtu-modal .modal-header > .ic:first-child { background: var(--ai-bg); color: var(--ai-dark); }
+#tuongtu-modal .modal-header > span { flex: 1; margin-left: 10px; }
+#tuongtu-modal [hidden] { display: none; }
+.tt-dang { display: flex; align-items: center; gap: 8px; color: var(--ai-dark); }
+.tt-li-do { margin: 0; padding-left: 20px; }
+.tt-cot { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tt-o { min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.tt-o-moi { border-color: var(--ai-line); background: var(--white); }
+.tt-o h4 { margin: 0 0 8px; font-size: 13px; color: var(--text-muted); }
+.tt-o-moi h4 { color: var(--ai-dark); }
+.tt-o h4 small { font-weight: 500; color: var(--text-faint); }
+.tt-de, .tt-pa, .tt-khoi > div { font-family: var(--font-doc); font-size: var(--doc-fs); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tt-pa { margin-top: 4px; padding: 2px 8px; border-left: 3px solid transparent; }
+.tt-pa.dung { border-left-color: var(--green); background: var(--green-bg); }
+#tuongtu-modal .katex { font-size: var(--doc-katex); }
+.so-doi { padding: 0 2px; border-radius: 3px; background: var(--amber-bg); box-shadow: inset 0 -2px 0 var(--amber-line); }
+.tt-kq { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.tt-kq .btn { margin-left: auto; flex: none; }
+.tt-kq.khop { border-color: var(--green-line); background: var(--green-bg); color: var(--green); }
+.tt-kq.nghi_van { border-color: var(--amber-line); background: var(--amber-bg); color: var(--amber-fg); }
+.tt-kq.lech { border-color: var(--red-line); background: var(--red-bg); color: var(--red-dark); }
+.tt-khoi { padding: 8px 0; border-top: 1px solid var(--border); }
+.tt-khoi > summary { font-size: 13px; font-weight: 600; color: var(--navy); cursor: pointer; }
+.tt-khoi > div { margin-top: 6px; font-size: var(--doc-fs-s); }
+.tt-nhan-so { padding: 1px 8px; border-radius: 999px; background: var(--ly-bg); color: var(--ly-dark); font-family: var(--font-ui); font-size: 11px; font-weight: 600; }
+.tt-cho { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-right: auto; font-size: 13px; }
+.tt-cho label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+#tt-nhan:disabled, #tt-doi:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 860px) { .tt-cot { grid-template-columns: 1fr; } }
+
 /* Khối ẩn sẵn — JS hiện bằng style.display. Để CUỐI tệp cho thắng các display ở trên. */
 .an-san { display: none; }
 .modal-body.nhip > .an-san { display: none; }

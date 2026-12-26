@@ -111,6 +111,9 @@ class Question:
     # Số DÒNG KẺ cho học sinh làm bài dưới câu này trong tài liệu bài tập (gói tai_lieu/): 0…40;
     # None = chưa đặt riêng → theo Document.answer_lines_default của loại câu. Bản GV in lời giải ở đó.
     answer_lines: Optional[int] = None
+    # Câu tạo bằng cách đổi số liệu (core/rut_khuon.py): băm câu gốc, khuôn, hạt giống, bộ số — đủ để dựng
+    # lại đúng câu này. 'goc' = nội dung câu gốc khi câu mới ĐÃ THAY câu gốc trong tài liệu (để trả lại được).
+    nguon_goc: Optional[Dict[str, Any]] = None
 
     def ensure_option_images(self) -> List[List[Image]]:
         """Đưa option_images về đúng độ dài options (thêm [] / cắt bớt)."""
@@ -146,6 +149,7 @@ class Question:
             'levels': self.levels,
             'kind': self.kind,
             'answer_lines': self.answer_lines,
+            'nguon_goc': self.nguon_goc,
         }
 
     @staticmethod
@@ -166,6 +170,7 @@ class Question:
             levels=d.get('levels') if isinstance(d.get('levels'), dict) else {},
             kind=d.get('kind') if d.get('kind') in ('vi_du',) else '',
             answer_lines=clean_answer_lines(d.get('answer_lines')),   # tài liệu cũ không có → None
+            nguon_goc=d.get('nguon_goc') if isinstance(d.get('nguon_goc'), dict) else None,
         )
         q.shared_images = [Image.from_dict(i) for i in (d.get('shared_images') or [])]
         q.images = [Image.from_dict(i) for i in d.get('images', [])]

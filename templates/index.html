@@ -422,6 +422,34 @@
   </div>
 </div>
 
+<!-- ══ MODAL TẠO CÂU TƯƠNG TỰ, ĐỔI SỐ LIỆU (core/rut_khuon.py) ══ -->
+<div class="modal-overlay" id="tuongtu-modal">
+  <div class="modal-box" role="dialog" aria-labelledby="tt-tieu-de">
+    <div class="modal-header">
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-doi"></use></svg> <span id="tt-tieu-de">Tạo câu tương tự</span>
+      <button onclick="closeModal('tuongtu-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
+    </div>
+    <div class="modal-body nhip">
+      <div class="trang-thai" id="tt-bao" role="status" aria-live="polite"></div>
+      <div class="tt-cot" id="tt-cot" hidden>
+        <section class="tt-o"><h4>Câu gốc</h4><div id="tt-goc"></div></section>
+        <section class="tt-o tt-o-moi"><h4>Câu mới <small id="tt-thu"></small></h4><div id="tt-moi"></div></section>
+      </div>
+      <div id="tt-kiem" role="status" aria-live="polite"></div>
+      <div id="tt-them"></div>
+    </div>
+    <div class="modal-footer">
+      <div class="tt-cho" id="tt-cho" hidden>
+        <label><input type="radio" name="tt-vi-tri" value="duoi" checked> Thêm dưới câu gốc</label>
+        <label><input type="radio" name="tt-vi-tri" value="thay"> Thay câu gốc</label>
+      </div>
+      <button class="btn btn-secondary" id="tt-giu" onclick="closeModal('tuongtu-modal')">Giữ câu gốc</button>
+      <button class="btn btn-secondary" id="tt-doi" onclick="ttDoiSo()" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-giai-lai"></use></svg> Đổi số khác</button>
+      <button class="btn btn-primary" id="tt-nhan" onclick="ttNhan()" hidden disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-duyet"></use></svg> Nhận</button>
+    </div>
+  </div>
+</div>
+
 <!-- ══ MODAL TÁCH BẢN HS / GV TỪ BẢN GỐC ĐÃ CHẠY VPT ════════════ -->
 <div class="modal-overlay" id="tach-modal">
   <div class="modal-box">
