@@ -1,6 +1,6 @@
 # Kế hoạch: tạo câu tương tự, đổi số liệu
 
-> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). Giai đoạn 1: Thầy đã DUYỆT (mục 14). Giai đoạn 2: Thầy đã DUYỆT (mục 15). Giai đoạn 3: Thầy đã DUYỆT (mục 16). Bảy câu ở mục 12 Thầy đã chốt.
+> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). Giai đoạn 1: Thầy đã DUYỆT (mục 14). Giai đoạn 2: Thầy đã DUYỆT (mục 15). Giai đoạn 3: Thầy đã DUYỆT (mục 16). Giai đoạn 4: đã làm xong, chờ Thầy duyệt (mục 17). Bảy câu ở mục 12 Thầy đã chốt.
 > Số đo ở mục 1–10 lấy từ tài liệu Bài 16 của Thầy (140 câu) và một bản thử chạy ngoài app.
 > Kí hiệu: **[đo]** đã chạy mã, **[đọc]** đọc mã nguồn hoặc nguồn web, **[ước]** ước tính hay suy đoán.
 
@@ -158,7 +158,7 @@ Hình vectơ kiểu Phần II câu 7 cũng vẽ thử được với số mới 
 | 1 (xong, Thầy đã duyệt) | AI rút khuôn cho trắc nghiệm, trả lời ngắn, tự luận không hình; nút Tạo câu tương tự | 40 câu: ít nhất 90 % khuôn đúng ngay hoặc tự báo không làm được; **0 câu sai lọt qua** hai lần kiểm |
 | 2 (xong, Thầy đã duyệt) | Đúng–sai, câu ghép, cả đề; tài liệu "Đề 2"; xuất Word, Azota | một đề 28 câu đi trọn đường; bộ soát sạch |
 | 3 (xong, Thầy đã duyệt) | Đồ thị, bảng, hình bố trí (dùng chung bộ vẽ) | 20 câu có hình: hình khớp số 20/20; câu không vẽ được thì báo |
-| 4 (tuỳ chọn) | Đổi bối cảnh, biến thể câu định tính, nhiều mã đề, bản skill | Thầy quyết sau giai đoạn 3 |
+| 4 (xong, chờ Thầy duyệt) | Đổi bối cảnh, biến thể câu lí thuyết, nhiều mã đề, bản skill | 0 câu sai lọt qua hai lần kiểm; mã đề nào cũng tự so lại với đề gốc; skill chạy trọn đường từ bản giải nén |
 
 ## 12. Rủi ro và bảy câu Thầy đã chốt
 
@@ -167,7 +167,7 @@ Rủi ro chính: khuôn hiểu sai đề (chặn bằng phép thử số gốc);
 Thầy chốt 26/12/2026, cả bảy câu theo đề nghị:
 
 1. **Số thực tế:** ưu tiên khoảng đo được (nC). Câu gốc theo kiểu SGK (µC) thì giữ cỡ của câu gốc và hiện nhãn "theo SGK".
-2. **Câu định tính:** giữ nguyên tới giai đoạn 4.
+2. **Câu định tính:** giữ nguyên tới giai đoạn 4. (27/12/2026: Thầy giao làm giai đoạn 4, nay AI soạn được, mặc định tắt khi làm cả đề.)
 3. **Câu có hình chưa vẽ lại được:** giữ câu gốc trong đề mới, có đánh dấu.
 4. **Mức độ nhận thức:** chép mức của câu gốc làm *đề xuất*, Thầy bấm duyệt cả loạt.
 5. **Đúng–Sai:** có nút chọn; mặc định trộn lại khi tạo cả đề.
@@ -394,6 +394,63 @@ app vẽ hình mới bằng đúng số mới, hiện hình cũ và hình mới 
 
 **Một câu chờ Thầy quyết.** Hình minh hoạ không ghi số nào mà app không vẽ lại được (thanh thuỷ tinh, DNA, khối phổ kế): có cho giữ nguyên hình cũ trong đề mới không?
 Đề nghị: **chưa mở**. Mã không tự biết chắc trên hình không có số, và câu loại này ít; Thầy muốn thì mở kèm điều kiện Thầy bấm xác nhận từng câu "hình này không mang số liệu".
+
+## 17. Giai đoạn 4: đã làm gì (làm xong 27/12/2026, chờ Thầy duyệt)
+
+**Dùng thế nào**
+
+- *Tạo câu tương tự* (ngăn phải): câu lí thuyết trắc nghiệm hoặc Đúng–Sai nay cũng ra câu mới, nhãn "AI soạn". Câu có số thì có thêm ô "Đổi thêm bối cảnh".
+- *Tạo đề tương tự* (bảng Công cụ): hai ô "Làm thêm": câu lí thuyết, đổi bối cảnh. Mặc định tắt, app nhớ lựa chọn lần trước, số lượt và số tiền báo lại ngay khi đánh dấu.
+- *Nhiều mã đề* (bảng Công cụ): từ đề đang mở ra 2–8 mã, mỗi mã một file, kèm `Bảng đáp án.xlsx`. Không cần AI, trừ khi chọn mỗi mã một bộ số mà bộ số chưa được giải lại.
+- Skill `de-tuong-tu`: Claude làm trọn gói ở nơi không mở app.
+
+| File | Nội dung |
+|---|---|
+| `core/dinh_tinh.py` (mới) | câu lí thuyết: kho mệnh đề, xét lại độc lập, ghép câu |
+| `core/boi_canh.py` (mới) | viết lại lời văn quanh các ô số; khuôn mới lưu riêng ở khoá `<băm>~1` |
+| `core/ma_de.py`, `static/ma_de.js` (mới) | nhiều mã đề (quy tắc M1–M10 ở đầu tệp) |
+| `core/rut_khuon.py`, `de_tuong_tu.py`, `app.py`, `static/app.js`, `templates/index.html` | móc hai việc trên vào câu lẻ và cả đề; hộp thoại Nhiều mã đề |
+| `skill/de-tuong-tu/` (mới), `dong_goi_skill.py` | skill và cách đóng gói |
+| `test_bien_the.py`, `test_ma_de.py`, `test_skill_tuong_tu.py` (mới) | 200, 260, 21 mục, AI giả |
+| `kiem_tra_bien_the.py`, `test_data/tuong_tu/do_ly_thuyet.json` (mới) | công cụ đo bằng AI thật, 16 câu lí thuyết tự viết |
+
+**Quy tắc chính**
+
+- **Câu lí thuyết.** AI chỉ soạn kho mệnh đề có nhãn đúng / sai (hoặc vài bộ câu hỏi, đáp án, phương án sai). Một AI khác xét lại từng mệnh đề mà không thấy nhãn; hai bên lệch hay bên xét thấy mơ hồ thì bỏ mệnh đề ấy. Mã ghép câu, nên đáp án là do mã biết. Hai mệnh đề cùng một ý không bao giờ vào cùng một câu. Câu ghép xong vẫn phải qua lần giải lại, xét riêng từng phương án.
+- **Câu gốc được xét lại trong cùng lượt**, không cho thấy đáp án. Lệch với đáp án của đề thì dừng và báo Thầy.
+- **Đổi bối cảnh** chỉ là viết lại lời văn. Ô số, đơn vị sau ô, công thức, con số viết sẵn, cách làm tròn phải y như cũ, mã đối chiếu từng đoạn. AI phải xét hai đầu khoảng giá trị với vật mới và khai giới hạn; không vật nào hợp thì giữ lời văn cũ và nói lí do.
+- **Nhiều mã đề** không sửa chữ của câu, trừ số câu và chữ cái đã đảo; dựng xong mã nào tự so mã ấy với đề gốc theo nội dung phương án đúng, sai là không xuất.
+- Vẫn giữ câu gốc: câu lí thuyết dạng trả lời ngắn, tự luận, có hình, câu ghép. Câu có hình, có bảng, câu ghép chỉ đổi số, chưa đổi bối cảnh.
+
+**Đo bằng AI thật (khóa Claude, tổng chừng 1,40 USD)**
+
+| | Câu lí thuyết | Đổi bối cảnh |
+|---|---|---|
+| Câu gốc đưa vào | 15, thêm 1 câu ghi sai đáp án có chủ ý | 14 câu có tình huống |
+| Đạt ngay lượt đầu | 15/15; câu ghi sai đáp án thì app báo | 14/14 |
+| Câu mới | 124 | 56 |
+| AI giải lại lệch | 0 | 0 |
+| Người chấm mù độc lập ra cùng đáp án | 124/124 | 28/28 (hai câu đầu mỗi khuôn) |
+
+Người chấm mù chê hai chỗ, đã sửa lời dặn rồi đo lại 3 câu lí thuyết và 8 câu bối cảnh: mệnh đề viết gượng, tự đúng vì câu chữ (nay người xét loại luôn loại ấy); bối cảnh có số liệu không thực, thí dụ sóng trong bể bơi chạy 7,2 m/s (nay hai câu như vậy được giữ lời văn cũ kèm lí do). Chừng 0,045 USD mỗi câu lí thuyết, dùng lại được cho Đề 3, Đề 4; chừng 0,015 USD mỗi câu đổi bối cảnh.
+
+**Đã kiểm**
+
+- Soi độc lập bốn lượt: ba người lượt đầu (30 lỗi), hai người lượt hai (27 lỗi, phần lớn do chính lần sửa trước sinh ra), hai người riêng cho phần nhiều mã đề (18 lỗi), hai người lượt chót trên bản đã gộp (19 lỗi, một lỗi nặng: skill vỡ khi đề có câu ghép). Đã sửa, có ca kiểm, trừ các điểm ghi ở "Biết mà chưa làm". Phần sửa sau lượt chót chỉ qua bộ kiểm và bấm thử, không soi thêm lượt nữa.
+- Nhiều mã đề: sáu đề tự soạn (28 câu kiểu 2025, có hình, câu ghép, tự luận, thiếu đáp án), mở lại từng file Word, PDF, Excel đối chiếu từng câu: sạch. Một mã mở bằng Word thật: đúng bố cục.
+- Phép soi "lời văn mới còn gọi vật của đề cũ" thử trên 62 cặp đề viết lại tự nhiên và 24 cặp hỏng cố ý: trả oan 0 (hai cặp bị trả lại vì tự thêm số), lọt 2.
+- Mọi câu trả lời AI thật đã lưu (46 câu) chấm lại bằng bộ kiểm cuối cùng: không câu nào đang đạt bị loại.
+- Giao diện: Chrome chạy ẩn trên bản sao app, AI giả, bấm thật từng nút của ba hộp thoại, không lỗi JS.
+- Skill: giải nén bản đóng gói ra một chỗ không có app, chạy trọn đường tới Đề 2, Đề 3, ba mã đề, file Word qua bộ soát.
+
+**CHƯA kiểm:** khuôn, kho mệnh đề do Gemini viết (hai khóa hết lượt lúc đo); VPT, AIOMT, Azota thật trên file nhiều mã; in giấy; skill trên claude.ai (chưa đưa lên); câu lí thuyết trên đề nhiều chủ đề của Thầy.
+
+**Biết mà chưa làm**
+
+- Đề mới còn sót tên vật của đề gốc trong phần đề ("đoàn tàu… gia tốc của ô tô"): app chỉ nhắc Thầy, không trả lại, vì nhiều khi hai vật cùng có mặt là đúng ("dây cao su, coi như lò xo").
+- Lời giải ghi số trung gian đã làm tròn bằng dấu "=" (có từ giai đoạn 1): AI được dặn viết gộp phép tính, máy chỉ chặn khi lệch quá mức làm tròn.
+- "Nhiều mã đề" với mỗi mã một bộ số: câu lí thuyết và câu chưa có khuôn dùng chung câu gốc ở mọi mã; app nói rõ câu nào.
+- Đổi bối cảnh cho câu ghép, câu có hình, có bảng.
 
 ## Nguồn
 

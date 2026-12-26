@@ -31,7 +31,7 @@ import re
 import threading
 import unicodedata
 
-from core import bieu_thuc as B, hinh_khuon as H, nhom_tuong_tu as N, tuong_tu as T
+from core import bieu_thuc as B, dinh_tinh as L, hinh_khuon as H, nhom_tuong_tu as N, tuong_tu as T
 from core.bieu_thuc import HAM
 from core.ai_solver import _SolveRoute
 
@@ -40,7 +40,7 @@ MOI_DOT = 4                     # số câu mới mỗi đợt; cả đợt gi�
 CAN_BO = 12                     # ít bộ số hơn mức này thì nới "đáp án tròn"
 THU_THEM = 12                   # số câu sinh thử để soát lời giải
 SOL_MAX = 1800
-EFFORT_KHUON, EFFORT_SOI, EFFORT_KIEM = 'medium', 'low', {'kiem': 'medium', 'kiem2': 'low'}      # mức suy nghĩ của Claude (đo bằng kiem_tra_tuong_tu.py)
+EFFORT_KHUON, EFFORT_SOI, EFFORT_XET, EFFORT_KIEM = 'medium', 'low', 'medium', {'kiem': 'medium', 'kiem2': 'low'}      # mức suy nghĩ của Claude (đo bằng kiem_tra_tuong_tu.py)
 KIEU = {'mcq': 'trac_nghiem', 'tf': 'dung_sai', 'short': 'tra_loi_ngan', 'essay': 'tu_luan'}
 HAT_TRON = 't'                  # hạt giống của các câu có mẫu Đ/S trộn lại; không trộn thì là 0
 _KHOA_KIEM = threading.Lock()
@@ -278,6 +278,24 @@ def _de_co_so(s) -> bool:
     return _co_so_doi(re.sub(r'(?<![\d,.])0(?![\d,.]*\d)', ' ', s)) or bool(re.search(r'(?<!\w)(?:hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|nửa|đôi)(?!\w)', s, re.I))
 
 
+_TI_SO = re.compile(r'(?<!\w)(?:gấp|rưỡi|một nửa|phần tư|phần ba|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s+(?:lần|giây|phút|giờ|ngày|mét|vòng|bậc|độ|ki-?lô|cen|mi-?li|niu|jun|vôn|ôm|oát))', re.I)
+
+
+_SO_CHU_DAN = re.compile(r'(?<!\w)(?:nửa(?!\s+(?:chu kì|chu kỳ|bước sóng))|một phần (?:hai|ba|tư|bốn|năm|sáu|bảy|tám|chín|mười)|(?:thứ|bậc)\s+(?:hai|ba|tư|bốn|năm|sáu|bảy|tám|chín|mười)'
+                         r'|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s+(?:chu kì|chu kỳ)|(?:ba|bốn|năm|sáu|bảy|tám|chín|mười)\s+(?:dao động|bụng|nút|bó|điện trở|tụ|pin|nguồn|bóng|đèn|lò xo|lớp|vật|quả|electron|êlectron|proton|nơtron|hạt))(?!\w)', re.I)
+
+
+def _khong_so_that(goc) -> bool:
+    """Câu lí thuyết dù có vài chữ số vô hại ("định luật 2 Newton", "bằng 0") hay chữ "hai" đếm vật. Tỉ số ("gấp đôi") là dữ kiện, trừ khi chỉ nằm ở một ý của câu Đúng–Sai."""
+    dan, y = goc['text'], goc['sub_items'] if goc['kieu'] == 'dung_sai' else []
+    if goc['kieu'] == 'trac_nghiem' and _SO_CHU_DAN.search(re.sub(r'(?:định luật|định lí)\s+(?:\w+\s+){0,2}?thứ\s+\w+', ' ', dan, flags=re.I)) \
+            and any(re.search(r'[1-9]', re.sub(r'_\s*(?:\{[^{}]*\}|\w)', ' ', T._bo_nhan(o))) for o in goc['options']):
+        return False                                      # "sau ba chu kì bán rã", "nửa biên độ": dữ kiện viết bằng chữ, phương án là con số
+    bo = lambda s: re.sub(r'(?:định luật|định lí)\s+(?:\d|I{1,3})(?!\w)|(?<![\d,.])0(?![\d,.]*\d)', ' ', s, flags=re.I)  # noqa: E731
+    so = lambda s: bool(re.search(r'\d', re.sub(r'_\s*(?:\{[^{}]*\}|\w)|(?<![\d.,])[A-Za-z]\d+', ' ', bo(T._bo_nhan(s)))))  # noqa: E731
+    return not so(dan) and not _TI_SO.search(dan) and not any(so(s) for s in y) and sum(bool(_TI_SO.search(s)) for s in y) < 2
+
+
 def _xet_mot(e) -> tuple:
     """Một câu (mục của muc_do.collect), chưa xét chuyện nằm trong nhóm → (câu gốc dạng dict, lí do không làm được)."""
     from core import azota_export as AZ
@@ -364,9 +382,10 @@ def _chu_cau(g) -> str:
     return '\n'.join([g['text'], *g['options'], *g['sub_items']])
 
 
-def xet(doc, qid, ds=None) -> tuple:
+def xet(doc, qid, ds=None, ly_thuyet=False) -> tuple:
     """→ (câu gốc dạng dict, mục của muc_do.collect, lí do không làm được). Không gọi AI. Câu nằm trong nhóm câu ghép thì trả cả nhóm:
-    {'kieu': 'nhom', 'dan': "Dùng dữ liệu sau cho Câu 5 và Câu 6: ", 'chung': đoạn dữ liệu, 'nhom': [câu gốc…], 'qids'}. ds: muc_do.collect(doc) đã có sẵn."""
+    {'kieu': 'nhom', 'dan': "Dùng dữ liệu sau cho Câu 5 và Câu 6: ", 'chung': đoạn dữ liệu, 'nhom': [câu gốc…], 'qids'}. ds: muc_do.collect(doc) đã có sẵn.
+    ly_thuyet: câu không có số liệu thì nhận để soạn câu khác cùng kiến thức (core/dinh_tinh.py), câu gốc mang 'dinh_tinh': True."""
     if ds is None:
         from core.muc_do import collect
         ds = collect(doc)
@@ -385,11 +404,19 @@ def xet(doc, qid, ds=None) -> tuple:
     n = nhac_cau(q) if goc else []
     if n:
         return None, e, f'câu dùng số liệu của câu khác ("{n[0][1]}") mà chưa ghép nhóm: Thầy ghép nhóm hai câu trước, rồi đổi số cả nhóm'
-    if goc and not goc['images'] and not _co_so_doi(_chu_cau(goc)):          # câu có hình: số liệu có thể chỉ nằm trên hình
-        goc, vi = None, 'câu không có con số nào để đổi'
-    if goc and goc['kieu'] == 'trac_nghiem' and not goc['images'] and not _de_co_so(goc['text']):
-        goc, vi = None, 'câu lí thuyết: đề không cho số liệu nào để đổi'
-    return goc, e, vi
+    if goc and not goc['images']:                                          # câu có hình: số liệu có thể chỉ nằm trên hình
+        if not _co_so_doi(_chu_cau(goc)):
+            vi = 'câu không có con số nào để đổi'
+        elif goc['kieu'] == 'trac_nghiem' and not _de_co_so(goc['text']):
+            vi = 'câu lí thuyết: đề không cho số liệu nào để đổi'
+        elif ly_thuyet and goc['kieu'] in ('trac_nghiem', 'dung_sai') and _khong_so_that(goc):
+            vi = 'câu lí thuyết'
+        if vi and ly_thuyet and goc['kieu'] in ('trac_nghiem', 'dung_sai'):
+            goc.pop('quy_uoc', None)
+            return {**goc, 'dinh_tinh': True}, e, ''
+        if vi and ly_thuyet:
+            vi = f'câu lí thuyết dạng {TEN_KIEU[goc["kieu"]].split(" (")[0]}: app chưa soạn được câu khác mà chắc chắn đúng, nên giữ câu gốc'
+    return (None if vi else goc), e, vi
 
 
 _NHAC_CAU = re.compile(r'(?<!\w)(?:câu|bài(?:\s+(?:toán|tập))?|ví\s+dụ)\s+(?:số\s+)?(?:(\d{1,3})(?![\d,.]*\d)|(?:ở\s+|ngay\s+)?(?:trên|trước)(?!\w))', re.I)
@@ -441,6 +468,8 @@ def bam_cau(goc) -> str:
     x = [PHIEN_BAN, *mot(goc)] + [mot(g) for g in goc.get('nhom') or []]
     if goc.get('quy_uoc'):
         x.append(T._gon_chu(goc['quy_uoc']))
+    if goc.get('dinh_tinh'):
+        x.append('ly_thuyet')
     if co_hinh(goc):                                                      # cùng chữ mà khác hình là câu khác
         x.append([[H.bam_anh(f) for f in g.get('images') or []] for g in [goc, *(goc.get('nhom') or [])]])
     return hashlib.sha1(json.dumps(x, ensure_ascii=False).encode()).hexdigest()[:16]
@@ -488,7 +517,7 @@ def _mau_do(bang, la_chu, trong=(), dung=None) -> tuple:
     o, rx, cuoi = [], [], 0
     for m in _O_AI.finditer(bang):
         rx.append(re.escape(_chuan(bang[cuoi:m.start()])[0]))
-        rx.append('(' + re.escape(dung[m.group(1)]) + ')' if dung and m.group(1) in dung else '(.*?)' if m.group(1) in trong else '(.+?)' if la_chu(m.group(1)) else f'({_SO_C}|{"|".join(T.SO_CHU[1:])})')
+        rx.append('(' + re.escape(dung[m.group(1)]) + ')' if dung and m.group(1) in dung else '(.*?)' if m.group(1) in trong else '(.+?)' if la_chu(m.group(1)) else f'({_SO_C}|{"|".join([*T.SO_CHU[1:], *T.SO_THU])})')
         o.append((m.group(1), m.group(2) or '', m.group(3) or ''))
         cuoi = m.end()
     rx.append(re.escape(_chuan(bang[cuoi:])[0]))
@@ -508,8 +537,8 @@ def _doan(goc, vt, a, b) -> tuple:
 
 def _gia_tri(lit):
     """'1,8.10^-4' → 1.8e−4 (chuỗi đã chuẩn hoá); 'hai' → 2."""
-    if lit in T.SO_CHU[1:]:
-        return float(T.SO_CHU.index(lit))
+    if lit in T.SO_CHU[1:] or lit in T.SO_THU:
+        return float(T.SO_THU.get(lit) or T.SO_CHU.index(lit))
     s = T._gon_chu(lit.replace('x10^', '.10^').replace('+10^', '10^'))
     v = T.doc_so(s.replace('+', '') if s.startswith('+') else s)
     if v is None and re.fullmatch(r'-?\d+\.\d{3}', s):                                    # 1.200 = một nghìn hai trăm
@@ -526,8 +555,8 @@ def _so_le(lit) -> int:
 
 def _dang(lit, x):
     """Dạng số để in x ra đúng như con số "lit" của đề gốc; None nếu không dạng nào ra được."""
-    if lit in T.SO_CHU[1:]:
-        return 'c' if T.in_so(x, 'c') == lit else None
+    if lit in T.SO_CHU[1:] or lit in T.SO_THU:
+        return 'c' if x == _gia_tri(lit) else None
     s = T._gon_chu(lit.replace('x10^', '.10^'))
     m = re.fullmatch(r'([+-]?)(\d+)?(?:,(\d+))?(?:\.?10\^\{(-?\d+)\})?', s)
     if not m:
@@ -1240,7 +1269,7 @@ class _Lap:
     def _loi_giai(self, s) -> str:
         def mac_dinh(t):
             f = self.dang_de.get(t, 't')
-            return 't' if re.search(r'\.|~[1-3]', f) else f
+            return 't' if f == 'c' or re.search(r'\.|~[1-3]', f) else f              # đề viết "bốn pin" thì lời giải vẫn tính bằng số 4
         s = _O_AI.sub(lambda m: self._o(m, mac_dinh), s)
         # \frac{{{m}}} bình thường; "{{{m}}}" dính thêm ngoặc của LaTeX vẫn đọc được vì ô trống luôn là cặp ngoặc trong cùng
         return re.sub(r'\n?\s*(?:=>\s*)?(?:Chọn|Đáp án)\s*[A-D]\s*\.?\s*$', '', s).strip()
@@ -1468,6 +1497,8 @@ def _ngan(s, n=300) -> str:
 
 def lap_khuon(ai: dict, goc: dict, ma='') -> tuple:
     """Câu trả lời của AI + câu gốc → (khuôn, ghi chú). Ném T.LoiKhuon nếu không lắp được."""
+    if goc.get('dinh_tinh'):
+        return L.lap(ai, goc, ma)
     if not isinstance(ai, dict):
         raise T.LoiKhuon('AI không trả về JSON đọc được')
     if _chu(ai.get('giu_nguyen')):
@@ -1483,10 +1514,25 @@ def lap_khuon(ai: dict, goc: dict, ma='') -> tuple:
     return dau
 
 
+def _don_vi_la(ai) -> str:
+    """Mọi đơn vị app chưa biết, báo một lượt: chỉ có một lần sửa nên không được nêu từng lỗi một."""
+    cau = [ai, *_ds_dict(ai.get('cau'))]
+    ds = [(_chu(x.get('ten')), _chu(x.get('don_vi'))) for c in cau for nhom in (*(_ds_dict(c.get(a)) for a in ('bien', 'suy_ra', 'so_do')), *(_ds_dict(b.get('cot')) for b in _ds_dict(c.get('bo')))) for x in nhom]
+    for n, c in enumerate(cau):                                           # ý chỉ cần đơn vị khi có ô {{KD}} in ra con số
+        if not _chu(c.get('giu_nguyen')):
+            ds += [((f'câu {n}, ' if n else '') + f'ý {"abcd"[i % 4]}', _chu(y.get('don_vi'))) for i, y in enumerate(_ds_dict(c.get('y'))) if not y.get('chu') and any('{{KD' in _chu(z.get('bang')) for z in _ds_dict(y.get('thay')))]
+    ds += [(f'ô {{{{{a}@{b}}}}}', b.split(':')[0].strip()) for a, b in re.findall(r'\{\{\s*(\w+)\s*@\s*([^{}]+?)\s*\}\}', json.dumps(ai, ensure_ascii=False))]
+    la = [f'{t}: "{d}"' for t, d in dict.fromkeys(ds) if d and T._dv(d) not in T.DON_VI]
+    return f'đơn vị lạ, app chưa biết: {"; ".join(la)}. Để "don_vi" trống, giữ chữ đơn vị trong đề như cũ và đưa hệ số đổi vào biểu thức' if la else ''
+
+
 def _lap_mot(ai, goc, ma, noi_that=False) -> tuple:
     """→ ((khuôn, ghi chú) hoặc None, lỗi hoặc None, bảng có ô tính từ ô khác không)."""
     x = None
     try:
+        la = _don_vi_la(ai)
+        if la:
+            raise T.LoiKhuon(la)
         x = _Lap(_doi_ten(ai), goc, ma, noi_that)
         kh = x.chay()
         return (_khoa_chu(_khoa_thua(kh, x.nhac), x.nhac), x.nhac), None, x.co_noi
@@ -1519,14 +1565,14 @@ def _co_so(x, ds, lech=.015, doi_don_vi=False) -> bool:
 
 def mo(khuon):
     """Khuôn đã lưu → T.Khuon hoặc N.Nhom; nhớ lại vì chọn số cho một khuôn mất tới một giây."""
-    if not isinstance(khuon, dict) or khuon.get('kieu') != 'nhom':
+    if not isinstance(khuon, dict) or khuon.get('kieu') not in ('nhom', L.KIEU):
         return T._khuon(khuon)
     T.kho()
     ma = (json.dumps(khuon, sort_keys=True, ensure_ascii=False), T._kho['moc'])
     if ma not in mo.dem:
         if len(mo.dem) > 200:
             mo.dem.clear()
-        mo.dem[ma] = N.Nhom(json.loads(ma[0]))
+        mo.dem[ma] = (L.Kho if khuon['kieu'] == L.KIEU else N.Nhom)(json.loads(ma[0]))
     return mo.dem[ma]
 
 
@@ -1534,11 +1580,15 @@ mo.dem = {}
 
 
 def sinh_nhieu(k, n, hat_giong=0, mau_ds='goc', thu_ve=False) -> list:
+    if k.kieu == L.KIEU:
+        return k.sinh_nhieu(n, hat_giong, mau_ds)
     return N.sinh_nhieu(k, n, hat_giong, mau_ds, thu_ve) if k.kieu == 'nhom' else T.sinh_nhieu(k, n, hat_giong, mau_ds=mau_ds, ve_hinh=False, thu_ve=thu_ve)
 
 
 def co_ds(k) -> bool:
     """Khuôn có câu Đúng–Sai nào không."""
+    if k.kieu == L.KIEU:
+        return k.dang == 'dung_sai'
     return any(x and x.kieu == 'dung_sai' for x, _ in k.cau) if k.kieu == 'nhom' else k.kieu == 'dung_sai'
 
 
@@ -1558,6 +1608,8 @@ def _doan_de(k: T.Khuon) -> list:
 
 def thu(khuon: dict, goc: dict) -> dict:
     """thu_khuon() của giai đoạn 0 rồi soát thêm những chỗ AI hay sai. Không gọi AI."""
+    if goc.get('dinh_tinh'):
+        return L.thu(khuon, goc)
     nhom = goc['kieu'] == 'nhom' and not khuon.get('giu_nguyen')
     kq = N.thu_nhom(khuon, goc) if nhom else T.thu_khuon(khuon, goc)
     kq['nhac'] = [x for x in kq['nhac'] if 'không kèm đáp án' not in x]
@@ -1919,6 +1971,8 @@ TAM = 'lỗi tạm thời của máy'
 
 def _soi(khuon, goc, kq, cu=None, goi=None) -> dict:
     """Khuôn đã đạt của câu có hình: AI soi hình vẽ lại cạnh hình gốc. cu: lần soi trước ({'bam', 'khac'}), còn đúng thì dùng lại. goi: None là chưa được gọi AI."""
+    if goc.get('dinh_tinh'):
+        return L.xet_lai(khuon, goc, kq, cu, goi and (lambda s, chu, schema: goi(s, chu, schema, None, EFFORT_XET)))
     if kq['trang_thai'] != 'dat' or not co_hinh(goc):
         return kq
     cap = _cap_hinh(khuon, goc)
@@ -1959,12 +2013,12 @@ class Dung(BaseException):
 _DANG_VIET, _KHOA_VIET = {}, threading.Lock()
 
 
-def rut(doc, qid, keys=('', '', ''), niner_url='http://localhost:20128/v1', model='', force=False, route=None, goc=None, dung=None):
+def rut(doc, qid, keys=('', '', ''), niner_url='http://localhost:20128/v1', model='', force=False, route=None, goc=None, dung=None, ly_thuyet=False):
     """Khuôn cho một câu. Yield {'type': 'buoc', 'text'} · {'type': 'notice', 'text'} · cuối cùng
     {'type': 'done', 'trang_thai': 'dat' | 'loi' | 'giu_nguyen', 'bam', 'loi', 'nhac', 'nhan', 'so_bo', 'model', 'luot', 'tu_kho'}.
     route: đường gọi, hoặc hàm trả đường gọi (chỉ gọi tới khi phải hỏi AI). goc: câu gốc đã qua xet(). dung: hàm cho biết đã bấm Dừng chưa.
     Mỗi câu (theo băm) chỉ một lượt viết khuôn: lượt đến sau chờ rồi dùng luôn khuôn ấy, không trả tiền hai lần."""
-    goc, vi = (goc, '') if goc else xet(doc, qid)[::2]
+    goc, vi = (goc, '') if goc else xet(doc, qid, None, ly_thuyet)[::2]
     xong = {'type': 'done', 'trang_thai': 'giu_nguyen', 'bam': '', 'loi': [], 'nhac': [vi], 'nhan': [], 'so_bo': 0, 'model': '', 'luot': 0, 'tu_kho': False, 'dap_an_goc': ''}
     if vi:
         yield xong
@@ -1993,7 +2047,7 @@ def cham_lai(goc, cu) -> dict:
     khuon, kq = _cham(tra, goc, cu['bam'])
     kq = _soi(khuon, goc, kq, cu['ket_qua'].get('soi'))
     if kq['trang_thai'] == 'loi':
-        return {**cu, 'trang_thai': 'loi', 'ket_qua': kq}
+        return {**cu, 'trang_thai': 'loi', 'ket_qua': {**kq, **({'cho_sua': True} if cu['ket_qua'].get('cho_sua') and not kq.get('goc_lech') else {})}}
     db.save_khuon(cu['bam'], cau_luu(goc), khuon, kq['trang_thai'], kq, cu['model'], tra_loi=tra)
     return db.get_khuon(cu['bam'])
 
@@ -2003,6 +2057,11 @@ def _theo_goc(khuon, goc) -> dict:
     return {**khuon, 'cau': [{**c, 'goc': {**c['goc'], **{a: g[a] for a in ('correct_answer', 'tham_khao')}}} if c.get('kieu') == 'giu' else c for c, g in zip(khuon['cau'], goc['nhom'])]}
 
 
+def da_sua_dap_an(goc, r) -> bool:
+    """AI soạn câu lí thuyết từng từ chối (hay chê đáp án câu gốc sai), nay đề ghi đáp án khác: hỏi lại."""
+    return bool(goc.get('dinh_tinh') and r['trang_thai'] == 'giu_nguyen' and goc['correct_answer'] and goc['correct_answer'] != r['cau_goc'].get('correct_answer'))
+
+
 def _khong_dap_an(goc) -> dict:
     return {**goc, 'correct_answer': '', 'dap_an_ghi': '', 'tham_khao': '', 'loi_giai': '', **({'nhom': [_khong_dap_an(g) for g in goc['nhom']]} if goc.get('nhom') else {})}
 
@@ -2010,6 +2069,8 @@ def _khong_dap_an(goc) -> dict:
 def _rut(doc, goc, xong, keys, niner_url, model, force, route):
     from core import db
     bam, cu, kq_cu = xong['bam'], db.get_khuon(xong['bam']), None
+    if cu and da_sua_dap_an(goc, cu):
+        cu = None
     if cu and cu['trang_thai'] == 'dat' and goc.get('nhom'):
         kh = _theo_goc(cu['khuon'], goc)
         if kh != cu['khuon'] or cau_luu(goc) != cu['cau_goc']:
@@ -2017,18 +2078,29 @@ def _rut(doc, goc, xong, keys, niner_url, model, force, route):
             if kh == cu['khuon'] and cu['kiem']:                          # chỉ lời dẫn "Câu 5 và Câu 6" đổi: kết quả giải lại vẫn còn giá trị
                 db.save_kiem(bam, cu['kiem'])
             cu = db.get_khuon(bam)
+    if cu and cu['trang_thai'] == 'dat' and goc.get('dinh_tinh'):
+        kh = L.theo_goc(cu['khuon'], goc)
+        if kh != cu['khuon']:
+            db.save_khuon(bam, cau_luu(goc), kh, 'dat', cu['ket_qua'], cu['model'], tra_loi=json.loads(cu['tra_loi']) if cu['tra_loi'] else None)
+            con = {h: x for h, x in (cu['kiem'] or {}).items() if str(h).startswith(HAT_TRON)}      # câu trộn lại Đ/S không theo đáp án câu gốc: kết quả giải lại vẫn còn giá trị
+            if con:
+                db.save_kiem(bam, con)
+            cu = db.get_khuon(bam)
     if cu and cu['trang_thai'] == 'dat':
         kq_cu = thu(cu['khuon'], goc)
+        if goc.get('dinh_tinh'):                                          # đáp án câu gốc có thể vừa đổi: so lại với lần xét cũ, không tốn lượt AI
+            kq_cu = _soi(copy.deepcopy(cu['khuon']), goc, kq_cu, cu['ket_qua'].get('soi'))
     if cu and not force and cu['tra_loi'] and (cu['trang_thai'] == 'loi' or kq_cu and kq_cu['trang_thai'] != 'dat'):
         moi = cham_lai(goc, cu)
         if moi['trang_thai'] != 'loi' or cu['trang_thai'] == 'loi':
             cu, kq_cu = moi, moi['ket_qua'] if moi['trang_thai'] == 'dat' else None
     if cu and cu['trang_thai'] == 'dat':
         if kq_cu['trang_thai'] != 'dat' and thu(cu['khuon'], _khong_dap_an(goc))['trang_thai'] == 'dat':      # khuôn vẫn đúng với đề, chỉ đáp án ghi ở câu này là khác
-            yield {**xong, **{a: kq_cu[a] for a in ('loi', 'nhac', 'nhan')}, 'trang_thai': 'loi', 'model': cu['model'], 'tu_kho': True}
+            yield {**xong, **{a: kq_cu[a] for a in ('loi', 'nhac', 'nhan', 'goc_lech') if a in kq_cu}, 'trang_thai': 'loi', 'model': cu['model'], 'tu_kho': True}
             return
     cho_soi = bool(cu and not force and cu['ket_qua'].get('cho_soi'))
-    if cu and not force and not cho_soi and (kq_cu is None or kq_cu['trang_thai'] == 'dat'):  # kho đại lượng đã sửa mà khuôn không còn đạt: viết lại
+    cho_sua = bool(cu and not force and not cho_soi and cu['trang_thai'] == 'loi' and cu['ket_qua'].get('cho_sua') and cu['tra_loi'])      # lần đầu chưa đạt, lượt sửa chưa kịp hỏi
+    if cu and not force and not cho_soi and not cho_sua and (kq_cu is None or kq_cu['trang_thai'] == 'dat'):  # kho đại lượng đã sửa mà khuôn không còn đạt: viết lại
         yield {**xong, **(kq_cu or cu['ket_qua']), 'trang_thai': cu['trang_thai'], 'model': cu['model'], 'tu_kho': True}
         return
     if route is None:
@@ -2037,36 +2109,47 @@ def _rut(doc, goc, xong, keys, niner_url, model, force, route):
         route = _KhuonRoute(model, *keys, niner_url)
     elif callable(route):
         route = route()
-    hinh, bang = co_hinh(goc), co_bang(goc)
+    hinh, bang, lt = co_hinh(goc), co_bang(goc), bool(goc.get('dinh_tinh'))
     anh = anh_goc(goc) if hinh else []
 
-    def goi_soi(system, chu, schema, anh_):
+    def goi_soi(system, chu, schema, anh_, effort=EFFORT_SOI):
         xong['luot_soi'] = xong.get('luot_soi', 0) + 1
-        return route.call((system, chu, schema, EFFORT_SOI, 'soi', anh_))
+        return route.call((system, chu, schema, effort, 'soi', *([anh_] if anh_ else [])))
+    dang_soi = 'Một AI khác đang xét lại từng mệnh đề, không thấy nhãn' if lt else 'Máy đã vẽ lại hình, AI đang soi với hình gốc'
     truoc, loi, told = None, [], 0
     if cho_soi:                                                           # khuôn cũ lắp lại ra mô tả hình khác lần soi trước: chỉ cần soi lại
-        yield {'type': 'buoc', 'text': 'AI đang soi hình vẽ lại với hình gốc'}
+        yield {'type': 'buoc', 'text': dang_soi if lt else 'AI đang soi hình vẽ lại với hình gốc'}
         truoc = json.loads(cu['tra_loi'])
         khuon, kq = _cham(truoc, goc, bam)
-        kq = _soi(khuon, goc, kq, None, goi_soi)
+        kq = _soi(khuon, goc, kq, cu['ket_qua'].get('soi') if lt else None, goi_soi)
+        if kq.get('goc_lech'):                                            # đáp án câu gốc phải để Thầy xem, soạn lại cũng vậy
+            db.save_khuon(bam, cau_luu(goc), None, 'loi', kq, cu['model'], tra_loi=truoc)
+            yield {**xong, **kq, 'model': cu['model'], 'tu_kho': True}
+            return
         if kq['trang_thai'] == 'dat':
             db.save_khuon(bam, cau_luu(goc), khuon, 'dat', kq, cu['model'], tra_loi=truoc)
             yield {**xong, **kq, 'model': cu['model'], 'tu_kho': True}
             return
         loi = kq['loi']
         if kq.get('cho_soi'):
+            if lt:                                                        # mục nào đã xét thì lần sau khỏi hỏi lại
+                db.save_khuon(bam, cau_luu(goc), None, 'loi', kq, cu['model'], tra_loi=truoc)
             yield {**xong, **kq, 'model': cu['model'], 'tu_kho': True}
             return
-    for lan in (1, 2):
-        yield {'type': 'buoc', 'text': 'AI đang đọc câu và viết khuôn' if lan == 1 else 'Khuôn chưa đạt, AI đang sửa lại'}
-        raw = route.call((_loi_dan(goc['kieu'], hinh, bang), cau_hoi(goc, doc, truoc, loi), khuon_json(goc['kieu'], hinh, bang), EFFORT_KHUON, 'khuon', *([anh] if anh else [])))
+    if cho_sua:
+        truoc = json.loads(cu['tra_loi'])
+        loi = cu['ket_qua']['loi']
+    for lan in (2,) if cho_sua else (1, 2):
+        yield {'type': 'buoc', 'text': ('AI đang soạn các mệnh đề cùng kiến thức' if lt else 'AI đang đọc câu và viết khuôn') if lan == 1 else 'Chưa đạt, AI đang soạn lại' if lt else 'Khuôn chưa đạt, AI đang sửa lại'}
+        raw = route.call((L.loi_dan(), cau_hoi(goc, doc, truoc, loi), L.khuon_json(goc['kieu']), EFFORT_KHUON, 'khuon') if lt else
+                         (_loi_dan(goc['kieu'], hinh, bang), cau_hoi(goc, doc, truoc, loi), khuon_json(goc['kieu'], hinh, bang), EFFORT_KHUON, 'khuon', *([anh] if anh else [])))
         xong['luot'], xong['model'] = lan, route.used()
         truoc = doc_json(raw)
         khuon, kq = _cham(truoc, goc, bam)
-        if hinh and kq['trang_thai'] == 'dat':
-            yield {'type': 'buoc', 'text': 'Máy đã vẽ lại hình, AI đang soi với hình gốc'}
+        if (hinh or lt) and kq['trang_thai'] == 'dat':
+            yield {'type': 'buoc', 'text': dang_soi}
             if not (kq_cu and kq_cu['trang_thai'] == 'dat'):              # khuôn đã trả tiền: lượt soi hỏng hay Thầy bấm Dừng thì lần sau chỉ phải soi
-                db.save_khuon(bam, cau_luu(goc), None, 'loi', {**kq, 'trang_thai': 'loi', 'loi': [CHO_SOI], 'cho_soi': True}, xong['model'], tra_loi=truoc)
+                db.save_khuon(bam, cau_luu(goc), None, 'loi', {**kq, 'trang_thai': 'loi', 'loi': [L.CHO_XET if lt else CHO_SOI], 'cho_soi': True}, xong['model'], tra_loi=truoc)
             kq = _soi(khuon, goc, kq, None, goi_soi)
             khuon = khuon if kq['trang_thai'] == 'dat' else None
         loi = kq['loi']
@@ -2074,11 +2157,12 @@ def _rut(doc, goc, xong, keys, niner_url, model, force, route):
             if lan == 2:                                                  # viết lại mà không đạt: khuôn cũ đang tốt thì giữ
                 kq = {**{a: kq_cu[a] for a in kq if a in kq_cu}, 'nhac': kq_cu['nhac'] + ['khuôn viết lại không đạt nên app giữ khuôn cũ: ' + '; '.join(loi)[:200]]}
         elif kq['trang_thai'] != 'loi' or lan == 2 or truoc:             # lưu trước khi báo ra ngoài: Thầy đóng hộp đúng lúc này cũng không mất khuôn đã trả tiền
-            db.save_khuon(bam, cau_luu(goc), khuon, kq['trang_thai'], kq, xong['model'], tra_loi=truoc)
+            con_sua = lan == 1 and kq['trang_thai'] == 'loi' and not kq.get('cho_soi') and not kq.get('goc_lech')      # mất mạng, bấm Dừng ngay sau đây: lần sau hỏi tiếp lượt sửa
+            db.save_khuon(bam, cau_luu(goc), khuon, kq['trang_thai'], {**kq, 'cho_sua': True} if con_sua else kq, xong['model'], tra_loi=truoc)
         for t in route.notices[told:]:
             yield {'type': 'notice', 'text': t}
         told = len(route.notices)
-        if kq['trang_thai'] != 'loi' or kq.get('cho_soi'):
+        if kq['trang_thai'] != 'loi' or kq.get('cho_soi') or kq.get('goc_lech'):
             break
     yield {**xong, **kq}
 
@@ -2088,6 +2172,8 @@ def cau_luu(goc) -> dict:
     ra = {a: goc[a] for a in ('kieu', 'text', 'options', 'sub_items', 'correct_answer', 'so_y')}
     if goc.get('quy_uoc'):
         ra['quy_uoc'] = goc['quy_uoc']
+    if goc.get('dinh_tinh'):
+        ra['dinh_tinh'] = True
     if goc['kieu'] == 'nhom':
         ra.update(dan=goc['dan'], chung=goc['chung'], nhom=[cau_luu(g) for g in goc['nhom']])
     return ra
@@ -2143,11 +2229,14 @@ def sinh_dot(bam: str, dot: int = 0, mau_ds='goc') -> dict:
     if not r or r['trang_thai'] != 'dat':
         raise T.LoiKhuon('câu này chưa có khuôn dùng được')
     k = mo(r['khuon'])
-    het = k.so_bo() <= (dot + 1) * MOI_DOT
     ds = co_ds(k)
+    if ds and mau_ds == 'goc' and k.kieu == L.KIEU and not k.bo('goc'):  # kho không ghép được câu nào giữ đúng mẫu Đ/S của câu gốc: trộn lại
+        mau_ds = 'tron'
+    so_bo = k.so_bo(mau_ds if ds else 'goc') if k.kieu == L.KIEU else k.so_bo()
+    het = so_bo <= (dot + 1) * MOI_DOT
     ra = [_goi_cau(k, c, r) for c in sinh_nhieu(k, (dot + 1) * MOI_DOT, HAT_TRON if ds and mau_ds == 'tron' else 0, mau_ds if ds else 'goc', thu_ve=True)[dot * MOI_DOT:]]
     goc = r['cau_goc']
-    return {'cau': ra, 'het': het or len(ra) < MOI_DOT, 'goc': {'options': goc['options'], 'nhom': [{'options': g['options']} for g in goc.get('nhom') or []]}, 'so_bo': k.so_bo(), 'co_ds': ds}
+    return {'cau': ra, 'het': het or len(ra) < MOI_DOT, 'goc': {'options': goc['options'], 'nhom': [{'options': g['options']} for g in goc.get('nhom') or []]}, 'so_bo': so_bo, 'co_ds': ds}
 
 
 def lay_cau(bam: str, hat_giong: str) -> dict:
@@ -2167,12 +2256,13 @@ def _mot_cau(k, c, env, cau_goc, mau_de, chung='') -> dict:
     n = cau_goc.get('so_y') or 0
     text, y = _tach_y(c['text'], n)
     to, yto = _tach_y(_to(k, env, mau_de, k.goc), n)
-    goc, ygoc = _tach_y(_to(k, k.goc, mau_de, env), n)
+    bc = k.d.get('boi_canh')                                              # khuôn đã đổi bối cảnh: bên câu gốc vẫn in lời văn cũ
+    goc, ygoc = _tach_y(_to(k, k.goc, bc['de'] if bc else mau_de, env), n)
     if k.kieu == 'dung_sai':
         y = c['sub_items']
         cu = [f'{"abcd"[i]}) {T._mot_y(k, x, k.goc, None, "goc")[0]}' for i, x in enumerate(k.d['y'])]
         yto = [f'{"abcd"[i]}) ' + _to_y(k, x, env, k.goc, y[i], cu[i]) for i, x in enumerate(k.d['y'])]
-        ygoc = [f'{"abcd"[i]}) ' + _to_y(k, x, k.goc, env, cu[i], y[i]) for i, x in enumerate(k.d['y'])]
+        ygoc = [f'{"abcd"[i]}) ' + (T._mot_y(k, bc['y'][i], k.goc, None, 'goc')[0] if bc else _to_y(k, x, k.goc, env, cu[i], y[i])) for i, x in enumerate(k.d['y'])]
     return {**{x: c[x] for x in ('type', 'options', 'correct_answer', 'ai_solution', 'dap_an', 'loi_nhieu')}, 'images': _anh(c), 'text': text, 'sub_items': y, 'dap_so': _dap_so(k, c, env),
             'to': {'text': to, 'sub_items': yto}, 'to_goc': {'text': goc, 'sub_items': ygoc}, 'da_goc': k.kieu == 'dung_sai' and _ds_goc(k) or ''}
 
@@ -2210,7 +2300,9 @@ def _goi_cau(k, c, r) -> dict:
     ki = (r.get('kiem') or {}).get(str(ng['hat_giong']))
     if ki and (ki.get('khuon') != k.bam or ki.get('bo_so') != ng['bo_so']):        # kho hoặc khuôn đã sửa: lần giải lại cũ không còn giá trị
         ki = None
-    chung = {'doi': c['doi'], 'nhan': c['nhan'], 'nguon_goc': ng, 'kiem': ki and {a: ki.get(a) for a in ('kq', 'chu', 'model', 'de')}}
+    chung = {'doi': c['doi'], 'nhan': c['nhan'], 'nguon_goc': ng, 'boi_canh': (k.d.get('boi_canh') or {}).get('ten', ''), 'kiem': ki and {a: ki.get(a) for a in ('kq', 'chu', 'model', 'de')}}
+    if k.kieu == L.KIEU:
+        return {**L.goi_cau(k, c, r), **chung}
     if k.kieu != 'nhom':
         return {**_mot_cau(k, c, env, r['cau_goc'], k.d['de']), **chung}
     ds = []
@@ -2245,6 +2337,8 @@ def cac_muc(k, c: dict) -> list:
 def phieu(m: _Muc) -> str:
     """Phiếu đáp án để trống: mẫu đáp án với các ô [1], [2]…; không lộ giá trị nào."""
     k, o = m.k, []
+    if k is not None and k.kieu == L.KIEU:
+        return k.phieu()
 
     def them(t):
         o.append(f'[{len(o) + 1}] ' + ('chữ, chọn một: ' + ' / '.join(f'"{x}"' for x in k.chu[t]) if t in k.chu else 'số'))
@@ -2316,6 +2410,8 @@ def so_sanh(m: _Muc, tra) -> dict:
         nghi = ''
     if k is None:
         return {**_so_sanh_giu(c, o, tra, nghi), 'giai': giai}
+    if k.kieu == L.KIEU:
+        return {**k.so_sanh(c, tra, nghi), 'giai': giai}
     lech = []
     for i, (t, dang) in enumerate(_o_dap_an(k)):
         ghi = o[i] if i < len(o) else ''
@@ -2498,7 +2594,7 @@ def muc_do_chep(doc, qid, cau: dict, chung='', ds=None, anh_chung=()):
         c = cu.get(y) or {}
         if c.get('level') == muc:
             it.update({a: c[a] for a in ('cho_san', 'decisions', 'high_order', 'competencies', 'context') if c.get(a)})
-        it['rationale'] = f'Chép mức {"Thầy đã duyệt" if duyet.get(y) else "AI đề xuất"} cho câu gốc (câu này chỉ đổi số liệu).'
+        it['rationale'] = f'Chép mức {"Thầy đã duyệt" if duyet.get(y) else "AI đề xuất"} cho câu gốc ({"câu này cùng kiến thức" if cau.get("ly_thuyet") else "câu này chỉ đổi số liệu và bối cảnh" if cau.get("boi_canh") else "câu này chỉ đổi số liệu"}).'
         ds.append(it)
     if not ds:
         return None

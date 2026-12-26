@@ -82,6 +82,9 @@
     <button role="menuitem" onclick="closeRailMenu();dtMo()">
       <i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-doi"></use></svg></i><span><b>Tạo đề tương tự</b><small>Đổi số liệu cả đề đang mở → tài liệu mới "… – Đề 2", có đáp án</small></span>
     </button>
+    <button role="menuitem" onclick="closeRailMenu();mdMo()">
+      <i class="ic-o mau-lam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ma-de"></use></svg></i><span><b>Nhiều mã đề</b><small>Đảo câu, đảo phương án thành 2–8 mã, kèm bảng đáp án Excel</small></span>
+    </button>
     <button role="menuitem" onclick="closeRailMenu();openTach()">
       <i class="ic-o mau-vang"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tach"></use></svg></i><span><b>Tách bản HS / GV</b><small>Bản gốc đã chạy VPT → Bản HS + Bản GV</small></span>
     </button>
@@ -439,6 +442,9 @@
         <label><input type="radio" name="tt-mau" value="goc" checked onchange="ttDoiMau('goc')"> giữ ý nào đúng, ý nào sai như câu gốc</label>
         <label><input type="radio" name="tt-mau" value="tron" onchange="ttDoiMau('tron')"> trộn lại</label>
       </div>
+      <div class="tt-cho" id="tt-bc-hop" hidden>
+        <label title="AI viết lại lời văn cho một tình huống khác; công thức và cách tính giữ nguyên"><input type="checkbox" id="tt-bc" onchange="ttMo(tt.qid, false, this.checked)"> Đổi thêm bối cảnh (thêm chừng hai lượt AI)</label>
+      </div>
       <div class="tt-cot" id="tt-cot" hidden>
         <section class="tt-o"><h4>Câu gốc</h4><div id="tt-goc"></div></section>
         <section class="tt-o tt-o-moi"><h4>Câu mới <small id="tt-thu"></small></h4><div id="tt-moi"></div></section>
@@ -472,6 +478,11 @@
         <label><input type="radio" name="dt-mau" value="tron" checked onchange="dt.mau='tron'"> trộn lại</label>
         <label><input type="radio" name="dt-mau" value="goc" onchange="dt.mau='goc'"> giữ như câu gốc</label>
       </div>
+      <div class="tt-cho" id="dt-them" role="group" aria-label="Làm thêm" title="Chọn trước khi bấm Bắt đầu" hidden>
+        <b>Làm thêm:</b>
+        <label title="Câu không có số liệu: AI soạn câu khác cùng kiến thức, một AI khác xét lại từng mệnh đề"><input type="checkbox" id="dt-lt" onchange="dtDoiThem()"> câu lí thuyết</label>
+        <label title="Câu có số liệu: AI viết lại lời văn cho một tình huống khác"><input type="checkbox" id="dt-bc" onchange="dtDoiThem()"> đổi bối cảnh</label>
+      </div>
     </div>
     <div class="modal-body nhip">
       <div class="trang-thai" id="dt-bao" role="status" aria-live="polite"></div>
@@ -483,6 +494,69 @@
       <button class="btn btn-primary" id="dt-chay" onclick="dtBam()" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg> Bắt đầu</button>
       <button class="btn btn-secondary" id="dt-nhan-het" onclick="dtNhanHet()" hidden></button>
       <button class="btn btn-primary" id="dt-tao" onclick="dtTao()" hidden disabled></button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL NHIỀU MÃ ĐỀ (static/ma_de.js) ═══════════════════════ -->
+<div class="modal-overlay" id="made-modal">
+  <div class="modal-box" role="dialog" aria-labelledby="md-tieu-de">
+    <div class="modal-header">
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ma-de"></use></svg> <span id="md-tieu-de">Nhiều mã đề</span>
+      <button onclick="mdDong()" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
+    </div>
+    <div class="modal-body nhip">
+      <div class="form-hang md-chon">
+        <div class="form-group">
+          <label for="md-so">Số mã</label>
+          <select id="md-so" onchange="mdSoMa()"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+        </div>
+        <div class="form-group form-rong">
+          <label for="md-ma">Danh sách mã</label>
+          <input type="text" id="md-ma" value="101, 102, 103, 104" autocomplete="off" oninput="mdGoMa()">
+        </div>
+      </div>
+      <div class="tt-cho md-chon" role="radiogroup" aria-label="Cách tạo mã đề">
+        <label><input type="radio" name="md-kieu" value="dao" checked onchange="mdHen(0)"> Chỉ đảo thứ tự</label>
+        <label title="Mã đầu giữ số của đề gốc, mỗi mã sau một bộ số riêng"><input type="radio" name="md-kieu" value="so" onchange="mdHen(0)"> Đảo thứ tự và đổi số liệu</label>
+      </div>
+      <div class="hang md-chon">
+        <label class="o-tick"><input type="checkbox" id="md-cau" checked onchange="mdHen(0)"> Đảo câu trong từng phần</label>
+        <label class="o-tick"><input type="checkbox" id="md-pa" checked onchange="mdHen(0)"> Đảo phương án A–D</label>
+        <label class="o-tick" title="Câu có ý dựa vào ý trước thì app không đảo"><input type="checkbox" id="md-y" onchange="mdHen(0)"> Đảo ý a)–d) câu Đúng–Sai</label>
+      </div>
+      <div class="ghi-chu hang" id="md-thieu" hidden>
+        <span id="md-thieu-chu"></span>
+        <button class="btn btn-secondary nhom-ai nho" id="md-ai" onclick="mdNhoAI()"></button>
+      </div>
+      <details class="ghi-chu vang" id="md-nhac" open hidden>
+        <summary id="md-nhac-dau"></summary>
+        <ul class="tt-li-do" id="md-nhac-ds"></ul>
+      </details>
+      <div class="hang" id="md-xem" hidden>
+        <div class="tt-cho" role="radiogroup" aria-label="Bảng hiện gì">
+          <label><input type="radio" name="md-xem" value="dap_an" checked onchange="mdNhin('dap_an')"> Đáp án</label>
+          <label><input type="radio" name="md-xem" value="goc" onchange="mdNhin('goc')"> Là câu nào của đề gốc</label>
+        </div>
+        <span class="md-co-so" id="md-co-so" hidden><i class="so-moi"></i> câu có bộ số mới</span>
+      </div>
+      <div id="md-bang"></div>
+    </div>
+    <div class="md-chan">
+      <div class="hang md-chon">
+        <b>File cần xuất:</b>
+        <label class="o-tick"><input type="checkbox" id="md-word" checked> Word học sinh</label>
+        <label class="o-tick"><input type="checkbox" id="md-pdf"> PDF học sinh</label>
+        <label class="o-tick"><input type="checkbox" id="md-giai"> Word đáp án, lời giải</label>
+        <span class="goi-y">Bảng đáp án Excel luôn có</span>
+      </div>
+      <div class="trang-thai" id="md-bao" role="status" aria-live="polite"></div>
+    </div>
+    <div class="modal-footer">
+      <label class="md-cach" title="Cùng đề, cùng lựa chọn, cùng số này thì ra đúng bộ đề cũ. Số được ghi ở Bảng đáp án.xlsx">Cách đảo số <input type="number" id="md-hat" min="1" max="99999" step="1" value="1" oninput="mdGoHat()" onblur="mdNut()"></label>
+      <button class="btn btn-secondary" onclick="mdDong()">Đóng</button>
+      <button class="btn btn-secondary" id="md-dao" onclick="mdDaoLai()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-giai-lai"></use></svg> Đảo lại</button>
+      <button class="btn btn-primary" id="md-xuat" onclick="mdXuat()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-xuat"></use></svg> Xuất</button>
     </div>
   </div>
 </div>
@@ -1168,5 +1242,6 @@
 
 <script src="/static/math_input.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/ma_de.js"></script>
 </body>
 </html>

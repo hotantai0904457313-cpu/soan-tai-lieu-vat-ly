@@ -182,3 +182,19 @@ cu  = T.dung_lai(khuon, cau['nguon_goc'])      # dựng lại đúng câu đã l
 
 Câu trả về có `text`, `options`, `sub_items`, `correct_answer`, `ai_solution`, `images`, `solution_images` như một câu trong app, thêm
 `loi_nhieu` (lỗi ứng với từng phương án / ý), `doi` (số cũ, số mới), `nhan` (theo SGK / ước lượng) và `nguon_goc`.
+
+## 10. Hai loại khuôn thêm ở giai đoạn 4
+
+**Khuôn câu lí thuyết** (`"kieu": "menh_de"`, `core/dinh_tinh.py`): không có biến. AI soạn kho, mã ghép câu.
+
+| Trường | Ý nghĩa |
+|---|---|
+| `dang` | `trac_nghiem` hoặc `dung_sai` |
+| `cach` | `menh_de`: ghép từ kho mệnh đề; `cau`: vài bộ câu hỏi, đáp án, phương án sai (câu hỏi đơn vị, công thức, dụng cụ) |
+| `hoi` | câu dẫn khi hỏi phát biểu đúng / sai; `dan`: câu dẫn của câu Đúng–Sai |
+| `menh_de[]` | `y` (mã ý: hai mệnh đề cùng ý không đứng chung một câu), `chu`, `dung`, `li_do` |
+| `cau[]` | `hoi`, `dung`, `li_do`, `sai[]` gồm `chu`, `li_do` |
+
+Kho chỉ dùng được khi một AI khác đã xét lại từng mệnh đề mà không thấy nhãn. Khoá trong bảng `khuon` vẫn là băm của câu gốc.
+
+**Khuôn đổi bối cảnh** (`core/boi_canh.py`): chép nguyên khuôn đổi số, thay lời văn, thêm giới hạn cho vật mới, lưu ở khoá `<băm>~1`. Trường thêm: `boi_canh` gồm `ten`, `khuon` (dấu của khuôn đổi số đã dựa vào: khuôn ấy đổi thì phải viết lại lời văn), `de`, `y` (lời văn cũ, để thử lại với số gốc).

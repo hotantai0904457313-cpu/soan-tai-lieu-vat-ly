@@ -302,6 +302,9 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
         # Tiêu đề tài liệu
         if doc.title:
             story.append(Paragraph(_xml(doc.title), style_title))
+        if settings.get('ma_de'):
+            story.append(Paragraph(_xml(f"Mã đề: {settings['ma_de']}"), style_title))
+        if doc.title or settings.get('ma_de'):
             story.append(HRFlowable(width='100%', thickness=1,
                                     color=NAVY, spaceAfter=6))
 
@@ -407,10 +410,11 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                     q_block.extend(_math_paragraph(sub, style_sub, tmp_dir, fontsize=12))
 
                 # Lời giải
-                if show_solutions and q.show_solution and q.ai_solution:
+                giai, nhan_giai = _giai_in(q)
+                if show_solutions and q.show_solution and giai:
                     sol_items = _math_paragraph(
-                        q.ai_solution, style_sol, tmp_dir,
-                        fontsize=11, prefix='<i>Lời giải: </i>'
+                        giai, style_sol, tmp_dir,
+                        fontsize=11, prefix=f'<i>{nhan_giai}: </i>'
                     )
                     q_block.extend(sol_items)
                 if show_solutions and q.show_solution:
@@ -625,8 +629,18 @@ def _format_exam_text(text: str) -> str:
     return text
 
 
+def _giai_in(q) -> tuple:
+    """Chữ in dưới câu ở bản đáp án và nhãn của nó. Câu trả lời ngắn chỉ có đáp án thì in đáp án; câu có phương án, có ý đã gạch chân rồi."""
+    if (q.ai_solution or '').strip() or q.options or q.sub_items:
+        return q.ai_solution, 'Lời giải'
+    da = str(q.correct_answer or '').strip()
+    return (da if da != '—' else ''), 'Đáp án'
+
+
 def _correct_mc_letter(q) -> str | None:
     """Xác định đáp án đúng A/B/C/D: ưu tiên correct_answer, rồi parse từ lời giải."""
+    if getattr(q, 'correct_answer', '') == '—':     # core/ma_de.py: bảng đáp án ghi chưa có đáp án
+        return None
     if getattr(q, 'correct_answer', ''):
         m = re.search(r'[A-D]', str(q.correct_answer).upper())
         if m:
@@ -858,7 +872,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
             hdr_para.add_run('  ')
         except Exception:
             pass
-    r_teacher = hdr_para.add_run(f'GV: {teacher}')
+    r_teacher = hdr_para.add_run(f'GV: {teacher}' if teacher else '')
     set_font(r_teacher, bold=True, size=11)
     hdr_para.add_run('\t\t')
     r_school = hdr_para.add_run(school)
@@ -886,6 +900,11 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
     title_para.paragraph_format.space_after = Pt(8)
     r_title = title_para.add_run(doc.title)
     set_font(r_title, bold=True, size=14)
+    if settings.get('ma_de'):                      # core/ma_de.py: đề nhiều mã
+        p = docx.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_after = Pt(8)
+        set_font(p.add_run(f"Mã đề: {settings['ma_de']}"), bold=True, size=13)
 
     for section in doc.sections:
         if section.label:
@@ -991,12 +1010,13 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
 
             # Lời giải — dòng đầu cùng hàng "Lời giải:", các phần sau xuống dòng riêng;
             # nền xanh nhạt áp cho mọi dòng lời giải
-            if show_solutions and q.show_solution and q.ai_solution:
+            giai, nhan_giai = _giai_in(q)
+            if show_solutions and q.show_solution and giai:
                 psol = docx.add_paragraph()
                 psol.paragraph_format.left_indent = Cm(0.8)
-                r_lbl = psol.add_run('Lời giải: ')
+                r_lbl = psol.add_run(nhan_giai + ': ')
                 set_font(r_lbl, bold=True, size=11)
-                emit_field(q.ai_solution, size=11, indent_cm=0.8, lead_para=psol,
+                emit_field(giai, size=11, indent_cm=0.8, lead_para=psol,
                            split_answers=False, shade_fill='EBF4FF')
             if show_solutions and q.show_solution:
                 for img in q.solution_images or []:

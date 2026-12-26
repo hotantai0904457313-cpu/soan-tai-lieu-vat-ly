@@ -748,17 +748,17 @@ def _tt_keys():
 
 @app.route('/api/tuongtu/khuon', methods=['POST'])
 def api_tuongtu_khuon():
-    """{document, qid, force}: AI viết khuôn cho một câu, trả dần từng bước (SSE). Câu đã có khuôn thì 0 lượt AI."""
+    """{document, qid, force, boi_canh}: AI viết khuôn cho một câu, trả dần từng bước (SSE). Câu đã có khuôn thì 0 lượt AI. boi_canh: đổi thêm bối cảnh."""
     import json as _json
     data = request.get_json(force=True, silent=True) or {}
     if 'document' not in data or not data.get('qid'):
         return jsonify({'error': 'Thiếu dữ liệu'}), 400
-    from core.rut_khuon import rut
+    from core.boi_canh import rut
     doc = Document.from_dict(data['document'])
 
     def _generate():
         try:
-            for ev in rut(doc, data['qid'], keys=_tt_keys, force=bool(data.get('force'))):
+            for ev in rut(doc, data['qid'], keys=_tt_keys, force=bool(data.get('force')), boi_canh=bool(data.get('boi_canh')), ly_thuyet=True):
                 yield f"data: {_json.dumps(ev, ensure_ascii=False)}\n\n"
         except Exception as e:  # noqa: BLE001
             yield f"data: {_json.dumps({'type': 'error', 'text': str(e)[:400]}, ensure_ascii=False)}\n\n"
@@ -816,10 +816,11 @@ def _tt_doc(data):
 
 @app.route('/api/tuongtu/xem', methods=['POST'])
 def api_tuongtu_xem():
-    """{document}: câu nào đổi được, câu nào giữ nguyên và vì sao, cần chừng mấy lượt AI, đang dùng khóa nào. Không gọi AI."""
+    """{document, ly_thuyet, boi_canh}: câu nào đổi được, câu nào giữ nguyên và vì sao, cần chừng mấy lượt AI, đang dùng khóa nào. Không gọi AI."""
     from core import de_tuong_tu as DT, rut_khuon as RK
+    data = request.get_json(force=True, silent=True) or {}
     try:
-        ra = DT.xem(_tt_doc(request.get_json(force=True, silent=True) or {}))
+        ra = DT.xem(_tt_doc(data), bool(data.get('ly_thuyet')), bool(data.get('boi_canh')))
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     try:
@@ -833,7 +834,7 @@ def api_tuongtu_xem():
 
 @app.route('/api/tuongtu/de', methods=['POST'])
 def api_tuongtu_de():
-    """{document, de_so, mau_ds, chi?, viet_lai?}: chạy cả đề, trả dần từng câu (SSE). Trình duyệt ngắt kết nối là dừng."""
+    """{document, de_so, mau_ds, chi?, viet_lai?, ly_thuyet?, boi_canh?}: chạy cả đề, trả dần từng câu (SSE). Trình duyệt ngắt kết nối là dừng."""
     import json as _json
     data = request.get_json(force=True, silent=True) or {}
     from core import de_tuong_tu as DT
@@ -845,7 +846,7 @@ def api_tuongtu_de():
 
     def _generate():
         try:
-            for ev in DT.chay(doc, _tt_keys, de_so, _tt_mau(data), chi, bool(data.get('viet_lai'))):
+            for ev in DT.chay(doc, _tt_keys, de_so, _tt_mau(data), chi, bool(data.get('viet_lai')), ly_thuyet=bool(data.get('ly_thuyet')), boi_canh=bool(data.get('boi_canh'))):
                 yield f"data: {_json.dumps(ev, ensure_ascii=False)}\n\n"
         except Exception as e:  # noqa: BLE001
             yield f"data: {_json.dumps({'type': 'error', 'text': str(e)[:400]}, ensure_ascii=False)}\n\n"
@@ -869,6 +870,97 @@ def api_tuongtu_lap_de():
     ra['id'] = save_document(ra['document'])
     DT.ghi_dung(ra)
     return jsonify(ra)
+
+
+# ── Nhiều mã đề (core/ma_de.py): đảo câu, đảo phương án, bảng đáp án. Không gọi AI ──
+def _made_lap(data):
+    from core import ma_de as MD
+    return MD.lap(_tt_doc(data), data.get('ma') or [], str(data.get('hat_giong') or 1)[:40],
+                  *(data.get(k, mac) is True for k, mac in (('dao_cau', True), ('dao_pa', True), ('dao_y', False), ('doi_so', False))), 'goc' if data.get('mau_ds') == 'goc' else 'tron')
+
+
+def _made_ra(ra) -> dict:
+    return {**ra, 'ma': [{k: v for k, v in m.items() if k != 'document'} for m in ra['ma']]}
+
+
+def _made_loi(e):
+    """LoiMa, LoiKhuon… là câu nói cho Thầy; lỗi khác chỉ báo chung, không lộ đường dẫn."""
+    if isinstance(e, ValueError) and (type(e).__module__.startswith('core.') or str(e) == 'Thiếu dữ liệu'):
+        return jsonify({'error': str(e)[:600]}), 400
+    import traceback; traceback.print_exc()
+    return jsonify({'error': f'App gặp lỗi khi làm mã đề ({type(e).__name__}). Thầy thử lại, nếu còn lỗi thì tắt bớt một kiểu đảo.'}), 500
+
+
+@app.route('/api/made/xem', methods=['POST'])
+def api_made_xem():
+    """{document, ma, hat_giong, dao_cau, dao_pa, dao_y, doi_so, mau_ds}: bảng đáp án các mã + lời nhắc, không ghi file."""
+    try:
+        return jsonify(_made_ra(_made_lap(request.get_json(force=True, silent=True) or {})))
+    except Exception as e:  # noqa: BLE001
+        return _made_loi(e)
+
+
+@app.route('/api/made/xuat', methods=['POST'])
+def api_made_xuat():
+    """Như /xem, thêm {word, pdf, dap_an}: ghi các mã và Bảng đáp án.xlsx vào thư mục con mới "<Tên đề> - 4 mã đề" của từng thư mục lưu."""
+    data = request.get_json(force=True, silent=True) or {}
+    import tempfile
+    from core import ma_de as MD
+    settings, tmp = get_settings(), tempfile.mkdtemp(prefix='_made_', dir=EXPORT_DIR)
+    try:
+        ra = _made_lap(data)
+        ten = f"{_ten_ngan(data['document'].get('title'))} - {len(ra['ma'])} mã đề"
+        nguon = os.path.join(tmp, ten)
+        os.mkdir(nguon)
+        tep = MD.xuat(ra, nguon, settings, *(bool(data.get(k, mac)) for k, mac in (('word', True), ('pdf', False), ('dap_an', False))))
+        kq = {**_made_ra(ra), 'thu_muc': ten, 'tep': tep, 'tai': '', 'saved_to': [], 'khac': []}
+        for _khoa, d in _save_dirs(settings):
+            for n in range(20):                                       # bộ xuất trước cùng tên mà đáp án khác: nói để Thầy không chấm nhầm bảng
+                cu = f'{ten} ({n})' if n else ten
+                if cu not in kq['khac'] and MD.bang_khac(ra, os.path.join(d, cu, 'Bảng đáp án.xlsx')):
+                    kq['khac'].append(cu)
+            t = _chep_thu_muc(nguon, d)
+            if t:
+                kq['thu_muc'] = kq['thu_muc'] if kq['saved_to'] else t
+                kq['saved_to'].append(os.path.join(d, t))
+        if not kq['saved_to']:
+            z = _copy_new(shutil.make_archive(os.path.join(tmp, 'goi', ten), 'zip', nguon), EXPORT_DIR)
+            kq['tai'] = '/api/made/tai/' + quote(z)
+        return jsonify(kq)
+    except Exception as e:  # noqa: BLE001
+        return _made_loi(e)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _chep_thu_muc(nguon: str, vao: str) -> str:
+    """Chép cả thư mục vào `vao`, KHÔNG đè thư mục có sẵn: trùng tên → "Tên (1)". → tên thư mục ('' = không được)."""
+    goc = os.path.basename(nguon)
+    for n in range(1000):
+        ten = f'{goc} ({n})' if n else goc
+        try:
+            os.mkdir(os.path.join(vao, ten))
+        except FileExistsError:
+            continue
+        except OSError:
+            return ''
+        try:
+            shutil.copytree(nguon, os.path.join(vao, ten), dirs_exist_ok=True)
+            return ten
+        except (OSError, shutil.Error):
+            shutil.rmtree(os.path.join(vao, ten), ignore_errors=True)      # thư mục vừa tạo, chép dở
+            return ''
+    return ''
+
+
+@app.route('/api/made/tai/<path:name>', methods=['GET'])
+def api_made_tai(name):
+    """Tải gói .zip các mã đề khi không ghi được thư mục lưu nào."""
+    safe = os.path.basename(name)
+    path = os.path.join(EXPORT_DIR, safe)
+    if ' mã đề' not in safe or not safe.endswith('.zip') or not os.path.isfile(path):
+        return jsonify({'error': 'File không còn trên máy chủ'}), 404
+    return send_file(path, as_attachment=True, download_name=safe, mimetype='application/zip')
 
 
 @app.route('/api/ai/review', methods=['POST'])

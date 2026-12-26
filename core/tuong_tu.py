@@ -41,7 +41,7 @@ DON_VI = {  # hệ số về SI ('' = không đơn vị; góc và °C để nguy
     'm³': 1, 'dm³': 1e-3, 'lít': 1e-3, 'cm³': 1e-6, 'ml': 1e-6, 'tấn': 1e3, 'kg': 1, 'g': 1e-3, 'mg': 1e-6, 'µg': 1e-9, 'kg/m³': 1, 'g/cm³': 1e3,
     's': 1, 'ms': 1e-3, 'µs': 1e-6, 'min': 60, 'h': 3600, 'ngày': 86400, 'năm': 365.25 * 86400, 'm/s': 1, 'km/h': 1 / 3.6, 'cm/s': 1e-2, 'm/s²': 1, 'cm/s²': 1e-2,
     'rad/s': 1, 'Hz': 1, 'kHz': 1e3, 'MHz': 1e6, 'N': 1, 'mN': 1e-3, 'µN': 1e-6, 'nN': 1e-9, 'kN': 1e3, 'N/m': 1, 'N/cm': 100,
-    'J': 1, 'kJ': 1e3, 'MJ': 1e6, 'mJ': 1e-3, 'eV': 1.6e-19, 'MeV': 1.6e-13, 'W': 1, 'kW': 1e3, 'MW': 1e6, 'mW': 1e-3, 'Pa': 1, 'kPa': 1e3, 'MPa': 1e6, 'atm': 101325, 'bar': 1e5, 'mmHg': 133.322,
+    'J': 1, 'kJ': 1e3, 'MJ': 1e6, 'mJ': 1e-3, 'kWh': 3.6e6, 'eV': 1.6e-19, 'MeV': 1.6e-13, 'W': 1, 'kW': 1e3, 'MW': 1e6, 'mW': 1e-3, 'Pa': 1, 'kPa': 1e3, 'MPa': 1e6, 'atm': 101325, 'bar': 1e5, 'mmHg': 133.322,
     'J/kg': 1, 'kJ/kg': 1e3, 'J/(kg.K)': 1, 'mol': 1, 'C': 1, 'mC': 1e-3, 'µC': 1e-6, 'nC': 1e-9, 'pC': 1e-12, 'V': 1, 'kV': 1e3, 'mV': 1e-3, 'V/m': 1, 'kV/m': 1e3,
     'A': 1, 'mA': 1e-3, 'Ω': 1, 'kΩ': 1e3, 'Ω.m': 1, 'F': 1, 'µF': 1e-6, 'nF': 1e-9, 'pF': 1e-12, 'T': 1, 'mT': 1e-3, 'µT': 1e-6, 'Wb': 1, 'mWb': 1e-3, 'H': 1, 'mH': 1e-3}
 _SO_DEP = (1, 1.2, 1.5, 1.6, 1.8, 2, 2.4, 2.5, 2.7, 3, 3.2, 3.6, 4, 4.5, 4.8, 5, 5.4, 6, 6.4, 7.2, 7.5, 8, 9, 9.6)
@@ -175,6 +175,7 @@ def _tp(x, le=None) -> str:
 _DANG = re.compile(r'(\|)?(\+)?(?:~(\d)|\.(\d)|=(\d))?(e(-?\d+)?)?$')
 _DANG_TU = re.compile(r'(\|?\+?)t$')
 SO_CHU = ('', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín', 'mười')
+SO_THU = {'nhất': 1, 'tư': 4}             # "thứ nhất", "thứ tư": sau chữ "thứ" không nói "thứ một", "thứ bốn"
 
 
 def dang_dung(dang) -> bool:
@@ -268,7 +269,8 @@ def _chu_that(s, o_dau) -> str:
 def _dv(s) -> str:
     if s is not None and not isinstance(s, str):
         raise LoiKhuon(f'đơn vị lạ "{s}"')
-    return (s or '').replace('\u03bc', '\u00b5')            # μ Hi Lạp và µ "micro" là hai mã khác nhau
+    s = (s or '').replace('\u03bc', '\u00b5')               # μ Hi Lạp và µ "micro" là hai mã khác nhau
+    return {'phút': 'min', 'giờ': 'h', 'giây': 's', 'mét': 'm', 'độ': '°'}.get(nfc(s).strip(), s)
 
 
 # ── khuôn ────────────────────────────────────────────────────────────────────
@@ -552,6 +554,8 @@ class Khuon:
 
         def mot(m):
             s = self.hien(m.group(1), env, m.group(2) or '')
+            if m.group(2) == 'c' and re.search(r'(?<!\w)thứ\s+$', mau[:m.start()], re.I):
+                s = {'một': 'nhất', 'bốn': 'tư'}.get(s, s)
             if m.group(1) in self.chu:
                 return f'\x01{s.strip()}\x02'
             return f'${s}$' if '^' in s and mau.count('$', 0, m.start()) % 2 == 0 else s
@@ -882,7 +886,7 @@ def _xong(k, cau, env, i, hat_giong, mau_ds) -> dict:
 
 
 def _cac_so(s) -> list:
-    return sorted(re.findall(r'\d+(?:,\d+)?(?:\.10\^\{-?\d+\})?', s))
+    return sorted(re.findall(r'\d+(?:,\d+)?(?:\.10\^\{-?\d+\})?|(?<!\w)(?:' + '|'.join([*SO_CHU[1:], *SO_THU]) + r')(?!\w)', s.lower()))
 
 
 def _khac_goc(k, cau) -> bool:
