@@ -586,13 +586,21 @@ class ButChep:
                     tcpr.remove(x)
 
 
+_RT_RUOT = (RT.IMAGE, RT.OLE_OBJECT, RT.PACKAGE, RT.CHART, RT.DIAGRAM_DATA, RT.DIAGRAM_LAYOUT,
+            RT.DIAGRAM_COLORS, RT.DIAGRAM_QUICK_STYLE)
+
+
+def anh_thua(d) -> int:
+    """Số hình / công thức nhúng nằm trong gói file mà thân bài không dùng tới."""
+    dung = set(_rid_trong(d.element))
+    return sum(1 for rid, r in d.part.rels.items() if rid not in dung and r.reltype in _RT_RUOT)
+
+
 def don_quan_he(d) -> int:
     """Bỏ quan hệ (ảnh, công thức nhúng…) mà thân bài không còn dùng — sau khi xoá lời giải, công thức của lời
     giải không được nằm lại trong gói Bản HS. → số quan hệ đã bỏ."""
     dung = set(_rid_trong(d.element))
-    bo = [rid for rid, r in d.part.rels.items() if rid not in dung and r.reltype in
-          (RT.IMAGE, RT.OLE_OBJECT, RT.PACKAGE, RT.CHART, RT.DIAGRAM_DATA, RT.DIAGRAM_LAYOUT,
-           RT.DIAGRAM_COLORS, RT.DIAGRAM_QUICK_STYLE)]
+    bo = [rid for rid, r in d.part.rels.items() if rid not in dung and r.reltype in _RT_RUOT]
     for rid in bo:
         del d.part.rels[rid]
     return len(bo)

@@ -19,6 +19,7 @@ import shutil
 import tempfile
 
 from docx import Document as DocxDoc
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -71,7 +72,12 @@ class _But:
 
     # ── đoạn + chữ ───────────────────────────────────────────────────────────
     def doan(self, kieu, dau_khung: bool = False):
-        p = self.d.add_paragraph(style=kieu)
+        # Nhớ tên kiểu → mã kiểu: python-docx quét lại mọi kiểu của file (file nguồn có khi ~2.000 kiểu) ở mỗi đoạn
+        nho = self.__dict__.setdefault('_ma_kieu', {})
+        if kieu not in nho:
+            nho[kieu] = self.d.part.get_style_id(kieu, WD_STYLE_TYPE.PARAGRAPH)
+        p = self.d.add_paragraph()
+        p._p.style = nho[kieu]
         if self.vd:
             self._khung_vd(p, kieu, dau_khung)
         return p
@@ -296,7 +302,7 @@ class _But:
     def loi_giai(self, c):
         """Khối chỉ-Bản-GV: "Đáp án: B. Lời giải. …" — mọi đoạn đều mang kiểu TL-LoiGiai."""
         dap = c.chu_dap_an()
-        if not dap and not c.loi_giai:
+        if not dap and not c.loi_giai and not c.hinh_giai:
             return []
         p = self.doan(mau.K_LOI_GIAI)       # trong ví dụ: _khung_vd đã đổi thanh sang màu vàng
         if not self.vd:
@@ -310,6 +316,11 @@ class _But:
                 p.add_run(' ')
             chu(p.add_run('Lời giải.'), dam=True, mau_chu=mau.NAVY)
             ra += self.van_ban(c.loi_giai, mau.K_LOI_GIAI, lead=p, kieu_bang=mau.K_LOI_GIAI)
+        if c.hinh_giai:                     # cùng kiểu đoạn lời giải → Bản HS xoá cả đoạn
+            h = self.hinh(c.hinh_giai, kieu=mau.K_LOI_GIAI, max_w=_app.rong_hinh_giai(c.hinh_giai), max_h=6.0)
+            if h is not None:
+                h.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                ra.append(h)
         return ra
 
     def cau(self, c):
@@ -469,7 +480,7 @@ def dung_tai_lieu(doc, duong_ra: str, *, tieu_de: str = None, khoi=None, so_dong
         for c in caus:
             for m in c.muc_do.values():
                 dem[m] += 1
-        chua = sum(c.chua_duyet for c in caus if not c.vi_du) if muc_do != 'khong' else 0
+        chua = sum(c.chua_duyet for c in caus) if muc_do != 'khong' else 0
         co_muc = any(dem.values())
         b.truoc_bang_dap_an()
         if bang_dap_an:

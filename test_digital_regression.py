@@ -57,6 +57,13 @@ def check(cond, label, detail=""):
         print(f"  FAIL  {label}  {detail}")
 
 
+def co_doc_san(p):
+    """PDF do bộ tài liệu bài tập tạo ra: app lấy đề từ bản đọc sẵn, không đi qua khâu phân loại trang (trang chỉ có dòng kẻ
+    + logo chìm trông như trang scan)."""
+    with fitz.open(p) as d:
+        return 'vatly-doc-san.json' in d.embfile_names()
+
+
 def old_classify(pdf_path, idxs):
     """Bản sao LUẬT CŨ (trước khi thay bộ nhận diện scan), gồm luật 2 cũ:
     'text < 50 ký tự + có ảnh → trang phức tạp'."""
@@ -104,7 +111,8 @@ def old_classify(pdf_path, idxs):
 
 # ── 1. Không file digital nào bị gắn nhãn scan ───────────────────
 print("\n[1] Nhận diện scan không báo nhầm trên file digital")
-digital = [f for f in sorted(glob.glob(f"{ORIG}/*.pdf"))
+digital = [f for f in sorted(glob.glob(f"{ORIG}/*.pdf")) if not co_doc_san(f)]
+digital = [f for f in digital
            if os.path.basename(f)[:-4] not in SCAN_FILES]
 bad = []
 for f in digital:

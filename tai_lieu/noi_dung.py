@@ -67,6 +67,7 @@ class Cau:
     chua_duyet: int = 0              # số ý chưa có mức được in
     du_lieu_chung: str = ''
     hinh_chung: list = field(default_factory=list)
+    hinh_giai: list = field(default_factory=list)   # hình của lời giải: chỉ Bản GV
     hinh: list = field(default_factory=list)
     phan: str = ''                   # tên gọn của phần chứa câu ('Dạng 1', 'Phần II') — cho bảng đáp án
     lv: dict = None                  # thông tin mức độ của core.muc_do.row_info (băm, đã duyệt, AI) — cho app
@@ -226,7 +227,7 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
              muc_lon=None) -> dict:
     """→ {'khoi': [...], 'cau': [Cau…], 'ghi_chu': [...]}. khoi: dict có khoá 'loai' ∈
     'muc_lon' | 'tieu_muc' | 'phuong_phap' | 'van_ban' | 'hinh' | 'cau'."""
-    from ._app import plan_question, section_kind, group_leader, img_missing
+    from ._app import plan_question, group_leader, img_missing
     secs = [s for s in (doc.sections or [])
             if s.questions or (s.intro or '').strip() or s.images or (s.label or '').strip()]
     nhoms, truoc = [], None
@@ -260,7 +261,6 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
         if sec.images:
             khoi.append({'loai': 'hinh', 'hinh': list(sec.images)})
 
-        az_kind = section_kind(sec)
         if not getattr(sec, 'noi_tiep', False):         # phần nối tiếp: chữ xen giữa hai câu của cùng một phần
             if danh_so == 'theo_phan':
                 so_cau = 0
@@ -271,7 +271,6 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
             vd = _la_vi_du(q)
             kind = _kieu_cau(sec, q)
             it = plan_question(sec, q, kind, n)
-            it_az = it if az_kind in (None, kind) else plan_question(sec, q, az_kind, n)
             goc = _so_goc(q) if danh_so == 'giu' else 0
             if vd:
                 so_vd += 1
@@ -284,7 +283,7 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
             so_in = getattr(q, 'so_in', '') if danh_so == 'giu' else ''
             if so_in:
                 nhan = f'{nhan.rsplit(" ", 1)[0]} {so_in}'
-            md, chua = _muc_do(it_az if az_kind else None, muc_do)
+            md, chua = _muc_do(it if it['lv'] else None, muc_do)      # cùng băm với core.muc_do.collect
             dau_nhom = group_leader(sec, q) is q
             c = Cau(q=q, kind=kind, vi_du=vd, so=so, nhan=nhan, de=(it['text'] or '').strip(),
                     muc=list(it['items'][:4]) if kind in ('mcq', 'tf') else [],
@@ -295,11 +294,11 @@ def lap_khoi(doc, so_dong=None, so_dong_cau=None, danh_so: str = None, muc_do: s
                     du_lieu_chung=(it['ctx'] or '').strip() if dau_nhom else '',
                     hinh_chung=list(it['ctx_imgs']) if dau_nhom else [],
                     hinh=list(q.images or []), phan=ten_phan,
-                    lv=(it_az.get('lv') if az_kind else None), so_in=so_in,
-                    nhan_goc=(it_az.get('src_level') or '') if az_kind else '')
+                    hinh_giai=list(getattr(q, 'solution_images', None) or []),
+                    lv=it['lv'], so_in=so_in, nhan_goc=(it['src_level'] or '') if it['lv'] else '')
             caus.append(c)
             khoi.append({'loai': 'cau', 'cau': c})
-            thieu = [im.filename or '?' for im in c.hinh + c.hinh_chung + [x for _, l in c.muc for x in l]
+            thieu = [im.filename or '?' for im in c.hinh + c.hinh_chung + c.hinh_giai + [x for _, l in c.muc for x in l]
                      if img_missing(im)]
             if thieu:
                 ghi_chu.append(f'{nhan}: thiếu file hình ' + ', '.join(thieu))

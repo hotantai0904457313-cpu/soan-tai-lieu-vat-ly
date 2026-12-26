@@ -27,8 +27,8 @@ CONG_CU = 'tai-lieu-bai-tap-cong-cu'
 # Phần của app mà gói tai_lieu chạm tới (đo bằng danh sách mô-đun nạp khi dựng bộ ba). Thiếu một file là
 # phần F của test_tai_lieu.py đỏ ngay.
 CORE = ['config.py', 'core/__init__.py'] + [f'core/{m}.py' for m in (
-    'ai_solver', 'azota_export', 'chu_viet', 'chuong_trinh', 'document_model', 'docx_walk', 'exporter', 'importer',
-    'latex_normalize', 'model_chain', 'muc_do', 'page_gate', 'question_kind', 'shared_stem')]
+    'ai_solver', 'azota_export', 'chu_viet', 'chuong_trinh', 'document_model', 'docx_walk', 'exporter', 'hinh_giai', 'importer',
+    'latex_normalize', 'model_chain', 'muc_do', 'page_gate', 'question_kind', 'shared_stem', 've_vecto')]
 
 
 def tep_bo_may() -> list:

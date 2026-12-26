@@ -114,6 +114,9 @@ def main(argv=None) -> int:
         print(f'  {ten}: {bc[k]}')
     if not a.khong_pdf:
         print(f'  PDF Bản HS: {bc["pdf_hs"]} ({bc["so_trang_hs"]} trang)' if bc['pdf_hs'] else f'  ! PDF: {bc["pdf_loi"]}')
+        from tai_lieu.doc_san import dong_bao_cao
+        for x in dong_bao_cao(bc.get('doc_san')):
+            print('  ' + x)
     print('BỘ SOÁT: ' + ('SẠCH' if not bc['loi'] else f'{len(bc["loi"])} chỗ sai\n  ' + '\n  '.join(bc['loi'])))
     return 1 if bc['loi'] else 0
 

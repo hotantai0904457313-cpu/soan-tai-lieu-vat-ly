@@ -2,7 +2,8 @@
 chay_kiem_tra.py — chạy MỌI bộ kiểm tra offline (không gọi AI) của bộ quy tắc cố định.
 Chạy sau BẤT KỲ thay đổi nào ở core/ (đổi model, sửa prompt, sửa quy tắc): đỏ là dừng.
 
-    python chay_kiem_tra.py
+    python chay_kiem_tra.py                  lần lượt (~10 phút)
+    python chay_kiem_tra.py --song-song 4    4 bộ cùng lúc (~3 phút)
 """
 import os
 import re
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 APP = os.path.dirname(os.path.abspath(__file__))
 if sys.stdout:
@@ -42,6 +44,8 @@ TESTS = [
     ('test_tai_lieu.py', 'tài liệu bài tập: dàn trang mẫu trung tâm, dòng chấm, mức độ, tách Bản HS / Bản GV (kể cả sau VPT); từ Word có sẵn giữ nguyên MathType'),
     ('test_file_xuat.py', 'mỗi lần xuất PDF / Word / Azota / bảng đáp án ra đúng một file, không đè file có sẵn'),
     ('test_tai_lieu_app.py', 'tài liệu bài tập trong app: số dòng từng câu, giữ số câu gốc, xem trước, xuất bộ ba, tách bản'),
+    ('test_doc_san.py', 'PDF do bộ tài liệu bài tập tạo ra nhập vào app: đề lấy từ bản đọc sẵn, 0 lượt AI, hình đúng câu, chọn trang; MathType / Equation → LaTeX'),
+    ('test_hinh_giai.py', 'hình vectơ của lời giải: AI chỉ khai dữ kiện, máy tính và vẽ; khai sai thì không vẽ; hình không lọt sang Bản HS'),
     ('test_tong_hop_de.py', 'skill tổng hợp đề ôn: không rơi câu, lọc trùng không gộp nhầm, ma trận báo ô thiếu, mức chỉ in khi duyệt, đáp số tính lại'),
 ]
 # Test dùng tempfile.mkdtemp mà không dọn → trước 16/10/2026 để lại hàng chục thư mục tmp*
@@ -63,29 +67,26 @@ def main():
     py = sys.executable
     # P2W_NHAT_KY=0: test không ghi vào nhật ký thời gian thật (data/p2w_thoi_gian.jsonl)
     env = dict(os.environ, PYTHONIOENCODING='utf-8', P2W_NHAT_KY='0')
-    fails = 0
-    t0 = time.time()
-    for fn, what in TESTS:
-        path = os.path.join(APP, fn)
+    t0, truoc = time.time(), _tmp_dirs()
+
+    def mot(bo):
+        fn, what = bo
+        path, t = os.path.join(APP, fn), time.time()
         if not os.path.exists(path):
-            print(f'  ??   {fn}: không có file')
-            fails += 1
-            continue
-        t = time.time()
-        truoc = _tmp_dirs()
+            print(f'  ??   {fn}: không có file', flush=True)
+            return False
         r = subprocess.run([py, '-W', 'ignore', path], cwd=APP, env=env,
                            capture_output=True, text=True, encoding='utf-8', errors='replace')
-        for n in _tmp_dirs() - truoc:
-            shutil.rmtree(os.path.join(TEMP, n), ignore_errors=True)
         out = r.stdout + r.stderr
-        n_fail = len(re.findall(r'^\s+FAIL\b', out, re.M))
-        ok = r.returncode == 0 and n_fail == 0
-        fails += not ok
-        tail = [l for l in out.splitlines() if re.search(r'PASS,|TIÊU CHÍ|FAIL', l)]
-        print(f'  {"ĐẠT " if ok else "LỖI "} {fn:28s} {time.time() - t:5.0f}s  {what}')
-        if not ok:
-            for l in tail[-8:]:
-                print('        ' + l.strip())
+        ok = r.returncode == 0 and not re.search(r'^\s+FAIL\b', out, re.M)
+        chi_tiet = [] if ok else [l.strip() for l in out.splitlines() if re.search(r'PASS,|TIÊU CHÍ|FAIL|Error', l)][-8:]
+        print('\n        '.join([f'  {"ĐẠT " if ok else "LỖI "} {fn:28s} {time.time() - t:5.0f}s  {what}'] + chi_tiet), flush=True)
+        return ok
+    n = int(sys.argv[2]) if sys.argv[1:2] == ['--song-song'] else 1
+    with ThreadPoolExecutor(max(1, min(n, 6))) as ex:
+        fails = sum(not ok for ok in ex.map(mot, TESTS))
+    for x in _tmp_dirs() - truoc:                           # dọn SAU CÙNG: chạy song song thì thư mục đang dùng là của bộ khác
+        shutil.rmtree(os.path.join(TEMP, x), ignore_errors=True)
     print(f'\n{len(TESTS) - fails}/{len(TESTS)} bộ kiểm tra đạt ({time.time() - t0:.0f}s)')
     sys.exit(1 if fails else 0)
 

@@ -8,6 +8,8 @@ hiệu lực (T17), không đổi mức cho đủ tỉ lệ (T18), nhãn gốc t
 sai, "Câu n (NB)." đúng cú pháp Azota, VDC → (VD).
 """
 import json
+import threading
+import time
 import os
 import re
 import shutil
@@ -205,6 +207,137 @@ try:
                 if q.id == qid:
                     q.level_ai = r
 
+    print('== không để một lần trục trặc làm mất cả lượt (26/12/2026)')
+    from core.ai_solver import _SolveRoute
+    dai = Document(title='Dài', grade=11, sections=[
+        Section(type='ly_thuyet', label='I. Lý thuyết', is_theory=True, questions=[
+            Question(number=1, text='Điện tích điểm là vật tích điện có kích thước rất nhỏ.'),
+            Question(number=1, text='Hai điện tích đặt cách nhau 3 cm. Tính lực điện.', kind='vi_du')]),
+        Section(type='trac_nghiem_lua_chon', label='I', questions=[
+            Question(number=i, text=f'Câu số {i} hỏi gì?', options=['A. 1', 'B. 2', 'C. 3', 'D. 4']) for i in range(1, 41)])])
+    ED = M.collect(dai)
+    check('ví dụ trong phần lý thuyết được xét, đoạn lý thuyết thuần thì không', len(ED) == 41 and ED[0]['q'].kind == 'vi_du')
+    khoa = threading.Lock()
+
+    def claude_gia(hong):
+        dem = []
+
+        def f(prompt, model, key, system=None, images=None, effort=None, **k):
+            with khoa:
+                dem.append(prompt)
+                n = len(dem)
+            e = hong(n, prompt)
+            if e:
+                raise e
+            return reply_for(prompt, lambda g, t: [Y(level='H')])
+        return f, dem
+
+    def het(*a, **k):
+        raise RuntimeError('429 quota: cả 2 khóa Gemini đều hết lượt (PerDay). Please retry in 9999s.')
+    goc = A._call_gemini, A._call_claude
+    HAI = dict(gemini_key='AIzaA\nAIzaB', claude_key='sk-ant-thu', model='gemini-3.8-flash')
+    try:
+        A._call_gemini = het
+        A._call_claude, dem = claude_gia(lambda n, p: RuntimeError('Overloaded') if n == 2 else None)
+        ev = list(M.classify_events(dai, **HAI))
+        r = ev[-1]
+        check('khóa Claude trục trặc một lần → vẫn đủ 41 câu, không báo lỗi', r['n_done'] == 41 and not r['errors']
+              and not r['missing'] and all(v['status'] == 'proposed' for v in r['results'].values()), (r['n_done'], r['errors']))
+        part = [e for e in ev if e['type'] == 'partial']
+        check('kết quả trả dần từng phần, không câu nào trả hai lần', len(part) >= 5 and part[-1]['done'] == 41
+              and sum(len(e['results']) for e in part) == 41, [e['done'] for e in part])
+        check('có báo là đã sang khóa tính tiền', any('tính tiền' in t for t in r['notices']), r['notices'])
+        q9 = ED[9]['q'].text
+        A._call_claude, dem = claude_gia(lambda n, p: RuntimeError('400 invalid image') if q9 in p else None)
+        r = M.classify_document(dai, **HAI)
+        check('một câu làm hỏng cả phần → chỉ phần nhỏ chứa câu đó thiếu, có nêu lí do', 0 < r['missing'] <= M.CHUNK_RETRY
+              and r['n_done'] == 41 - r['missing'] and 'invalid image' in r['errors'][0], (r['n_done'], r['missing'], r['errors']))
+        A._call_claude, dem = claude_gia(lambda n, p: RuntimeError('Your credit balance is too low to access the Anthropic API.'))
+        try:
+            M.classify_document(dai, **HAI)
+            check('khóa Claude hết tiền → báo ngay', False)
+        except RuntimeError as e:
+            check('khóa Claude hết tiền → báo ngay, không gọi đi gọi lại', 'credit balance' in str(e)
+                  and len(dem) <= M.WORKERS_CLAUDE, (str(e), len(dem)))
+        A._call_gemini = lambda prompt, *a, **k: (_ for _ in ()).throw(RuntimeError('finish_reason: RECITATION')) \
+            if q9 in prompt else reply_for(prompt, lambda g, t: [Y(level='H')])
+        A._call_claude, dem = claude_gia(lambda n, p: None)
+        r = M.classify_document(dai, **HAI)
+        check('Google chặn một phần → chỉ phần đó sang khóa Claude, phần khác vẫn miễn phí', r['n_done'] == 41
+              and len(dem) == 1 and any('riêng phần đó' in t for t in r['notices']), (len(dem), r['notices']))
+        # Câu thiếu hình: "insufficient_data" không được hiểu là hết hạn mức
+        thieu = lambda g, t: [Y(level=None, status='insufficient_data', van_de=['thiếu hình'])]  # noqa: E731
+        A._call_gemini, seen = (lambda prompt, *a, **k: reply_for(prompt, thieu)), []
+        A._call_claude = lambda *a, **k: seen.append(1) or '{}'
+        r = M.classify_document(dai, only_ids=[ED[0]['q'].id], **HAI)
+        check('trả lời ngắn "insufficient_data" vẫn là câu trả lời, không bỏ khóa Gemini', not seen and not r['notices']
+              and r['results'][ED[0]['q'].id]['status'] == 'insufficient_data', (seen, r['notices'], r['errors']))
+        # Mất mạng hẳn: dừng sau vài phần, không gọi cả nghìn lượt
+        A._call_gemini = het
+        import anthropic
+        import httpx
+        mat_mang = anthropic.APIConnectionError(request=httpx.Request('POST', 'http://x'))
+        A._call_claude, dem = claude_gia(lambda n, p: mat_mang)
+        try:
+            M.classify_document(dai, **HAI)
+            check('mất mạng hẳn → dừng sớm', False)
+        except RuntimeError as e:
+            check('mất mạng hẳn → dừng sớm, báo tiếng Việt', len(dem) <= M.WORKERS_CLAUDE + 3 and 'kết nối' in str(e), (len(dem), e))
+        # AI trả sai quy định: đếm riêng, không đè đề xuất đang tốt
+        A._call_claude, dem = claude_gia(lambda n, p: None)
+        tot = M.classify_document(dai, **HAI)['results']
+        for e in ED:
+            e['q'].level_ai = tot[e['q'].id]
+        A._call_claude = lambda *a, **k: 'không phải JSON'
+        r = M.classify_document(dai, force=True, **HAI)
+        check('AI trả rác khi phân tích lại → giữ đề xuất cũ, báo đủ số câu sai', not r['results'] and r['n_loi'] == 41
+              and r['n_done'] == 0, (len(r['results']), r['n_loi']))
+        for e in ED:
+            e['q'].level_ai = None
+        r = M.classify_document(dai, **HAI)
+        check('… chưa có đề xuất cũ thì ghi "loi", không tính là đã xong', r['n_done'] == 0 and r['n_loi'] == 41
+              and all(v['status'] == 'loi' for v in r['results'].values()))
+        check('JSON hỏng một câu → vẫn cứu các câu khác', len(M.parse_reply(
+            '{"cau":[{"so":1,"y":[{"y":"chung","can_cu":"nói "sai" chỗ"}]},{"so":2,"y":[{"y":"chung"}]},{"so":3,"y":[]}]}') or {}) >= 2)
+        # Dừng giữa chừng: các phần chưa gọi bị bỏ
+        A._call_claude, dem = claude_gia(lambda n, p: time.sleep(.05))
+        nhieu = Document(title='N', grade=11, sections=[Section(type='tu_luan', label='I', questions=[
+            Question(number=i, text=f'Bài {i}: tính lực.') for i in range(1, 161)])])
+        gen = M.classify_events(nhieu, **HAI)
+        for ev in gen:
+            if ev['type'] == 'partial':
+                break
+        gen.close()
+        n1 = len(dem)
+        time.sleep(.3)
+        check('bấm Dừng → không gọi tiếp các phần sau', len(dem) <= n1 + M.WORKERS_CLAUDE and len(dem) < 20, (n1, len(dem)))
+        # Dạng câu xét theo từng câu, không theo đa số của phần
+        lan = Section(type='bai_tap', label='Ví dụ', questions=[
+            Question(number=1, text='Xét hai điện tích.', sub_items=['a) Đẩy nhau.', 'b) Hút nhau.', 'c) F = 2 N.', 'd) F giảm.'], kind='vi_du'),
+            Question(number=2, text='Tính lực điện.', kind='vi_du'),
+            Question(number=3, text='Bài toán', sub_items=['a) Tính F.', 'b) Tính r.', 'c) Vẽ hình.', 'd) Nêu nhận xét.'], kind='vi_du')])
+        dl = Document(title='L', grade=11, sections=[lan])
+        E3 = M.collect(dl)
+        check('ví dụ Đúng–Sai có mức từng ý, bài nhiều câu hỏi nhỏ thì một mức chung', [e['kind'] for e in E3] == ['tf', 'essay', 'essay'])
+        lan.questions[0].correct_answer = 'ĐSĐS'
+        h = [e['hash'] for e in E3]
+        check('ghi đáp án không làm đổi băm', [e['hash'] for e in M.collect(dl)] == h)
+        lan.questions.pop(1)
+        check('xoá câu bên cạnh không làm đổi băm', [e['hash'] for e in M.collect(dl)] == [h[0], h[2]])
+        lt = Document(title='T', sections=[Section(type='ly_thuyet', is_theory=True, label='LT', questions=[
+            Question(text=t) for t in ('Tính chất của đường sức điện: không cắt nhau.', 'Điện tích là thuộc tính của vật.',
+                                       'Chú ý: vectơ lực được vẽ từ điểm đặt.', 'Tính lực giữa hai điện tích.')])])
+        check('đoạn lý thuyết có chữ "tính chất", "vẽ" không bị đem đi xét', [e['q'].text[:9] for e in M.collect(lt)] == ['Tính lực '])
+        rt = _SolveRoute('gemini-x', 'AIzaA', 'sk-ant-thu')
+        rt._invoke = lambda kind, mdl, p: (_ for _ in ()).throw(RuntimeError('trả về rỗng' if kind == 'gemini' else 'authentication_error'))
+        try:
+            rt.call('p')
+            check('mọi đường đều hỏng → dừng và báo lỗi', False)
+        except RuntimeError as e:
+            check('mọi đường đều hỏng → dừng và báo lỗi, không lặp mãi', 'authentication_error' in str(e) or 'rỗng' in str(e), e)
+    finally:
+        A._call_gemini, A._call_claude = goc
+
     print('== duyệt, sửa đề, ghi vào đề Azota')
     q1, q2, qtf = E[0]['q'], E[1]['q'], E[3]['q']
     q1.levels = {'chung': {'level': 'H', 'hash': E[0]['hash']}}
@@ -290,11 +423,32 @@ try:
             return [Y('a', 'B'), Y('b', 'B'), Y('c', 'VD', can_cu='x'), Y('d', 'B')]
         return good(g, text)
     A._call_gemini = fake(always_bad)
+    qtf.level_ai = None                   # chưa có đề xuất cũ (có rồi thì giữ, không đè bằng lỗi)
     res7 = M.classify_document(doc, force=True, **KEYS)
     r4 = res7['results'][qtf.id]
     check('vẫn sai → ý c "loi" mức null, giữ a/b/d hợp lệ',
           [x['level'] for x in r4['items']] == ['B', 'B', None, 'B'] and r4['items'][2]['status'] == 'loi'
           and r4['status'] == 'loi' and 'Phân tích lại' in r4['items'][2]['issues'][0], r4['items'][2])
+
+    dem_ = []
+
+    def moi_luot_mot_y(g, text):          # lượt đầu sai ý d, lượt hỏi lại đúng d nhưng sai c
+        if g == 4:
+            dem_.append(1)
+            sai = 'd' if len(dem_) == 1 else 'c'
+            return [Y(k, 'VD', can_cu='x') if k == sai else Y(k, 'B') for k in 'abcd']
+        return good(g, text)
+    A._call_gemini = fake(moi_luot_mot_y)
+    qtf.level_ai = None
+    r4 = M.classify_document(doc, force=True, **KEYS)['results'][qtf.id]
+    check('ghép ý đúng của hai lượt: đủ 4 ý thì xong, lượt sau không đè mất lượt trước',
+          [x['level'] for x in r4['items']] == ['B'] * 4 and r4['status'] != 'loi', r4['items'])
+    lt = Section(type='ly_thuyet', label='LÝ THUYẾT', is_theory=True, questions=[Question(number=i, text=t) for i, t in enumerate((
+        'Câu minh hoạ 1. Một vật khối lượng 2 kg chịu lực kéo 10 N, tính gia tốc của vật.', 'Luyện tập 1: Hai điện tích 2 μC và 3 μC cách nhau 3 cm, tính lực điện.',
+        'Bài toán: con lắc có g = 10 m/s², l = 1 m. Chu kì dao động là bao nhiêu', 'Tính chất của đường sức điện: không cắt nhau.',
+        'Điện tích là thuộc tính của vật, tính bằng đơn vị culông.'))])
+    check('bài tập lẫn trong phần lý thuyết được xét mức, đoạn lý thuyết thì không',
+          [bool(M.collect(Document(sections=[Section(type='ly_thuyet', is_theory=True, questions=[x])]))) for x in lt.questions] == [True] * 3 + [False] * 2)
 
     def boom(*a, **k):
         raise RuntimeError('Khóa Gemini hết hạn mức')

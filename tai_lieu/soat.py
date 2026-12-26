@@ -94,6 +94,11 @@ def soat_bo_ba(goc: str, hs: str, gv: str, chi_tiet: list = None, cong_thuc: boo
             loi.append(f'S1: Bản HS lộ lời giải / đáp án: {t[:60]!r}')
             break
 
+    from .kho_word import anh_thua
+    thua = anh_thua(DocxDoc(hs))
+    if thua:
+        loi.append(f'S1: ruột file Bản HS còn {thua} hình / công thức mà trang in không dùng (hình của lời giải)')
+
     # S3
     n = sum(1 for x in V['doan'] if x['loai'] == 'hs')
     if n:

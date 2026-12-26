@@ -822,7 +822,8 @@ try:
     check('ô nhập trên trang khớp trường ở máy chủ', tuple(re.findall(r"'(gemini_api_key\w*)'", o)) == G.KEY_FIELDS
           and all(f'id="{i}"' in html for i in re.findall(r"'(set-gemini[-\d]*)'", o)))
     check('cả ba nút gọi AI giải / nhận xét / mức độ đều hiện câu báo tính tiền',
-          js.count('(data.notices || []).forEach(t => showToast(t') == 3 and "event.type === 'notice'" in js)
+          js.count('(data.notices || []).forEach(t => showToast(t') == 2 and "event.type === 'notice'" in js
+          and "ev.type === 'notice'" in js)
     check('hai bảng chuyển PDF đều hiện dòng có tính tiền', js.count('p2wTinhTien(list, f);') == 2 and 'f.tinh_tien' in js)
     check('danh sách chọn model có model chính của khóa trực tiếp',
           html.count(f'<option value="{config.GEMINI_DIRECT_MODELS[0]}">') == 2)

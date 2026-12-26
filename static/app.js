@@ -111,9 +111,12 @@ function showToast(msg, type = 'info', duration = 3000) {
 const boEmoji = t => String(t || '').replace(/[\u231A-\u23FF\u2600-\u27BF\u{1F000}-\u{1FAFF}]\uFE0F?\s*/gu, '');
 
 // ── Loading overlay ───────────────────────────────────────────────
-function showLoading(text = 'Đang xử lý...') {
+// dung: hàm chạy khi Thầy bấm Dừng (việc lâu); không truyền thì không có nút
+function showLoading(text = 'Đang xử lý...', dung = null) {
   $('loading-overlay').classList.add('show');
   $('loading-text').textContent = text;
+  const b = $('loading-dung');
+  if (b) { b.hidden = !dung; b.onclick = dung; }
 }
 function hideLoading() {
   $('loading-overlay').classList.remove('show');
@@ -245,6 +248,7 @@ async function handleFileImport(file, fileType, pageRange = '') {
       pandoc:        ' — Pandoc (công thức giữ nguyên)',
       vision:        ' — AI đọc ảnh',
       image_vision:  ' — AI nhận diện từ ảnh',
+      doc_san:       ' — nội dung có sẵn trong PDF, không tốn lượt AI đọc',
       standard:      '',
     };
     const label = methodLabels[data.import_method] || '';
@@ -1160,10 +1164,88 @@ function buildSolutionBox(q) {
   text.textContent = q.ai_solution || '(Chưa có lời giải — bấm Giải toàn đề)';
   text.style.color = q.ai_solution ? 'var(--text)' : 'var(--text-faint)';
   if (q.ai_solution) rerenderMath(text);
-  text.addEventListener('input', () => { q.ai_solution = text.textContent; markUnsaved(); });
+  // Con trỏ vào: trả lại LaTeX gốc để sửa (không thì chữ của công thức đã hiện bị lưu đè lên $…$)
+  text.addEventListener('focus', () => { text.textContent = q.ai_solution || ''; text.style.color = 'var(--text)'; });
+  text.addEventListener('input', () => { q.ai_solution = text.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, ''); markUnsaved(); });
+  text.addEventListener('blur', () => {
+    if (q.ai_solution) rerenderMath(text);
+    else { text.textContent = '(Chưa có lời giải — bấm Giải toàn đề)'; text.style.color = 'var(--text-faint)'; }
+  });
+  text.addEventListener('paste', e => handleSmartPaste(e, blob => addImageToSolution(q, blob)));
+  const hinh = el('div', 'sol-hinh');
+  hinh.id = `sol-hinh-${q.id}`;
   box.appendChild(label);
   box.appendChild(text);
+  box.appendChild(hinh);
+  veHinhGiai(q, hinh);
   return box;
+}
+
+// Hình của lời giải (hình vectơ app tự vẽ hoặc Thầy dán vào ô lời giải) — chỉ in cùng lời giải
+function veHinhGiai(q, cho) {
+  const box = cho || $('sol-hinh-' + q.id);
+  if (!box) return;
+  box.innerHTML = '';
+  (q.solution_images || []).forEach(img => {
+    const w = el('figure', 'sol-hinh-o');
+    const im = el('img');
+    im.src = `/api/images/${img.filename}`; im.alt = 'Hình của lời giải'; im.loading = 'lazy';
+    // Hình app vẽ ở 300 dpi: hiện gần đúng cỡ in
+    if (img.mo_ta && img.width) im.style.width = Math.round(Math.min(img.width / 300 * 96 * 1.15, 420)) + 'px';
+    im.addEventListener('click', () => zoomImage(im.src));
+    const x = el('button', 'sol-hinh-xoa', ic('dong'));
+    x.title = 'Xoá hình này khỏi lời giải'; x.setAttribute('aria-label', x.title);
+    x.addEventListener('click', e => {
+      e.stopPropagation();
+      q.solution_images = q.solution_images.filter(k => k !== img);
+      markUnsaved(); veHinhGiai(q); ctxStatusSoon();
+    });
+    w.appendChild(im); w.appendChild(x);
+    if (img.caption) w.appendChild(el('figcaption', '', escHtml(img.caption)));
+    box.appendChild(w);
+  });
+}
+
+// Gắn hình AI vừa khai: thay hình app vẽ lần trước, giữ hình Thầy tự thêm
+function ganHinhGiai(q, ds) {
+  q.solution_images = (q.solution_images || []).filter(i => !i.mo_ta).concat(ds || []);
+  veHinhGiai(q);
+}
+
+async function addImageToSolution(q, blob) {
+  if (!blob) return;
+  try {
+    const fd = new FormData();
+    fd.append('file', blob, 'paste.png');
+    const r = await fetch('/api/images', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok || !d.filename) throw new Error(d.error || 'Lỗi tải ảnh');
+    q.solution_images = (q.solution_images || []).concat({ id: d.filename.slice(0, 8), filename: d.filename,
+      width: d.width || 0, height: d.height || 0, caption: '' });
+    markUnsaved(); veHinhGiai(q);
+    showToast('Đã thêm hình vào lời giải', 'success');
+  } catch (e) { showToast('Không thêm được ảnh: ' + e.message, 'error'); }
+}
+
+// Nút "Vẽ hình" ở ngăn phải: xin AI khai dữ kiện từ lời giải đã có rồi app vẽ, không giải lại
+async function veHinhChoCau(q, btn) {
+  if (!(q.ai_solution || '').trim()) { showToast('Câu này chưa có lời giải — bấm Giải lại trước', 'warning'); return; }
+  const g = groupInfo(q), cu = btn.innerHTML;
+  const gui = g && g.leader !== q ? { ...q, shared_context: g.leader.shared_context || '', group_id: '' } : q;
+  btn.disabled = true; btn.innerHTML = ic('dong-ho') + ' Đang vẽ…';
+  try {
+    const r = await fetch('/api/ai/figures', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document: { sections: [{ id: 'tmp', type: 'khac', questions: [gui] }] }, only_ids: [q.id] }) });
+    const d = await r.json().catch(() => ({ error: 'Máy chủ trả lời không hợp lệ' }));
+    if (d.error) throw new Error(d.error);
+    (d.notices || []).forEach(t => showToast(t, 'warning', 12000));
+    if ((d.figures || {})[q.id]) {
+      ganHinhGiai(q, d.figures[q.id]); q.show_solution = true;
+      const box = $('sol-' + q.id); if (box) box.classList.remove('hidden');
+      markUnsaved(); showToast('Đã vẽ hình cho lời giải', 'success');
+    } else showToast('Không vẽ: ' + ((d.hinh_loi || {})[q.id] || 'AI không khai được hình'), 'warning', 10000);
+  } catch (e) { showToast(e.message, 'error', 8000); }
+  finally { btn.disabled = false; btn.innerHTML = cu; ctxStatusSoon(); }
 }
 
 function toggleSolution(q, btn, card) {
@@ -1661,8 +1743,11 @@ async function solveAll() {
     let buffer = '';
 
     // Gắn lời giải vào đề + vẽ lại ô lời giải; trả số câu đã gắn
-    const applySolutions = (solutions) => {
+    const applySolutions = (solutions, hinh = {}, hong = []) => {
       let cnt = 0;
+      // Câu AI không giải được: đang có lời giải thì giữ nguyên cả chữ lẫn hình, không đè dòng báo lên
+      hong.forEach(id => { const q = azotaFindQ(id); if (q && giaiTot(q)) delete solutions[id]; });
+      tlAllQuestions().forEach(q => { if (solutions[q.id] || hinh[q.id]) ganHinhGiai(q, hinh[q.id]); });
       state.currentDoc.sections?.forEach(sec => {
         sec.questions?.forEach(q => {
           if (solutions[q.id]) {
@@ -1698,7 +1783,7 @@ async function solveAll() {
 
         } else if (event.type === 'partial') {
           // Đề được chia nhiều phần giải song song — phần nào xong hiện ngay phần đó
-          applySolutions(event.solutions || {});
+          applySolutions(event.solutions || {}, event.figures);
           const prog = `AI đang giải — đã xong ${event.done}/${event.total} câu...`;
           showAIStatus(prog);
           $('loading-text').textContent = prog;
@@ -1708,7 +1793,12 @@ async function solveAll() {
           showToast(event.text, 'warning', 12000);
 
         } else if (event.type === 'done') {
-          const cnt = applySolutions(event.solutions || {});
+          const cnt = applySolutions(event.solutions || {}, event.figures, event.khong_giai) - (event.khong_giai || []).filter(id => (event.solutions || {})[id]).length;
+          if ((event.khong_giai || []).length)
+            showToast(`AI chưa giải được ${event.khong_giai.length} câu. Câu nào đang có lời giải thì giữ nguyên; bấm Giải lại ở từng câu để thử tiếp.`, 'warning', 10000);
+          const nHinh = Object.keys(event.figures || {}).length;
+          if (nHinh) showToast(`Đã vẽ hình vectơ cho ${nHinh} lời giải.`, 'success', 5000);
+          baoHinhLoi(event.hinh_loi);
           showToast(`AI đã giải ${cnt} câu! Bấm Xuất → Đề Azota để ra file form Azota.`, 'success', 5000);
           showAIStatus('');
 
@@ -1761,6 +1851,17 @@ async function reviewDoc() {
   }
 }
 
+const giaiTot = q => !!(q.ai_solution || '').trim() && !q.ai_solution.startsWith('[AI không giải được');
+
+// Câu cần hình mà chưa vẽ được: nói rõ vì sao (dữ kiện AI khai lệch đề thì lời giải cũng nên xem lại)
+function baoHinhLoi(loi) {
+  const ds = Object.entries(loi || {});
+  if (!ds.length) return;
+  const ten = ds.slice(0, 4).map(([id, l]) => { const q = azotaFindQ(id); return `${q && q.kind === 'vi_du' ? 'Ví dụ' : 'Câu'} ${q ? q.number : '?'}: ${l}`; });
+  showToast(`${ds.length} lời giải chưa có hình:\n${ten.join('\n')}` +
+    (ds.length > 4 ? `\n… và ${ds.length - 4} câu nữa` : ''), 'warning', 15000);
+}
+
 async function solveOne(q, card, btn) {
   if (!state.isOnline) { showToast('Không có kết nối internet', 'error'); return; }
 
@@ -1796,9 +1897,13 @@ async function solveOne(q, card, btn) {
     (data.notices || []).forEach(t => showToast(t, 'warning', 12000));
 
     const sol = data.solutions?.[q.id];
-    if (sol) {
+    if ((data.khong_giai || []).includes(q.id) && giaiTot(q)) {
+      showToast('AI chưa giải được câu này. Lời giải cũ được giữ nguyên, Thầy bấm Giải lại lần nữa.', 'warning', 8000);
+    } else if (sol) {
       q.ai_solution = sol;
       q.show_solution = true;
+      ganHinhGiai(q, (data.figures || {})[q.id]);
+      baoHinhLoi(data.hinh_loi);
       const box = card.querySelector('.solution-box');
       if (box) {
         box.classList.remove('hidden');
@@ -2399,34 +2504,78 @@ function renderLevelSummary() {
   $('az-lv-summary').innerHTML = h;
 }
 
-// Gọi AI đề xuất mức độ (POST /api/ai/levels) rồi ghi q.level_ai — dùng chung cho hộp thoại Azota
-// và thanh tài liệu. → số câu vừa có đề xuất mới.
+// Đọc câu trả lời trả dần của máy chủ: mỗi sự kiện một dòng "data: {…}"
+async function docSuKien(r, nhan) {
+  const reader = r.body.getReader(), decoder = new TextDecoder();
+  let dem = '';
+  const dong = l => {
+    if (!l.startsWith('data: ')) return;
+    let ev;
+    try { ev = JSON.parse(l.slice(6)); } catch (e) { console.warn('Sự kiện hỏng:', l.slice(0, 120)); return; }
+    nhan(ev);
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    dem += decoder.decode(value, { stream: true });
+    const ds = dem.split('\n');
+    dem = ds.pop();
+    ds.forEach(dong);
+  }
+  dong(dem);
+}
+
+// Gọi AI đề xuất mức độ (POST /api/ai/levels/stream) rồi ghi q.level_ai — dùng chung cho hộp thoại
+// Azota và thanh tài liệu. Phần nào xong gắn ngay phần đó. → số câu vừa có đề xuất mới.
 async function lvRequestAI(force, hint) {
-  showLoading(force ? 'AI đang phân tích lại mức độ mọi câu...'
-                    : 'AI đang nhận diện mức độ (Biết – Hiểu – Vận dụng – Vận dụng cao)...');
-  let n = 0;
+  const dau = force ? 'AI đang phân tích lại mức độ mọi câu' : 'AI đang nhận diện mức độ (NB – TH – VD – VDC)';
+  const ngat = new AbortController();
+  let n = 0, data = null, loi = '', daDung = false;
+  showLoading(dau + '...', () => { daDung = true; ngat.abort(); });
+  const gan = kq => Object.entries(kq || {}).forEach(([qid, res]) => {
+    const q = azotaFindQ(qid);
+    if (!q) return;
+    if (!daGan.has(qid) && res.status !== 'loi') { daGan.add(qid); n++; }
+    q.level_ai = res;
+  });
+  const daGan = new Set();
   try {
-    const r = await fetch('/api/ai/levels', {
+    const r = await fetch('/api/ai/levels/stream', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ document: state.currentDoc, force }),
+      body: JSON.stringify({ document: state.currentDoc, force }), signal: ngat.signal,
     });
-    const data = await r.json().catch(() => ({ error: 'Máy chủ trả lời không hợp lệ' }));
-    if (!r.ok || data.error) throw new Error(data.error || 'Lỗi nhận diện mức độ');
-    Object.entries(data.results || {}).forEach(([qid, res]) => {
-      const q = azotaFindQ(qid);
-      if (q) { q.level_ai = res; n++; }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Lỗi máy chủ ${r.status}`);
+    await docSuKien(r, ev => {
+      if (ev.type === 'start' && ev.total) $('loading-text').textContent = `${dau}: ${ev.total} câu...`;
+      else if (ev.type === 'notice') showToast(ev.text, 'warning', 12000);
+      else if (ev.type === 'partial') {
+        gan(ev.results);
+        $('loading-text').textContent = `${dau}: đã xong ${ev.done}/${ev.total} câu...`;
+      } else if (ev.type === 'done') { data = ev; gan(ev.results); }
+      else if (ev.type === 'error') loi = ev.text;
     });
-    if (n) markUnsaved();
-    (data.notices || []).forEach(t => showToast(t, 'warning', 12000));
-    let msg = n ? `AI đã đề xuất mức độ cho ${n} câu` : 'Mọi câu đã có đề xuất cho đúng bản đề hiện tại';
-    if (n && data.n_skipped) msg += ` (${data.n_skipped} câu chưa sửa giữ đề xuất cũ)`;
-    msg += '. ' + (hint || 'Đây chỉ là đề xuất — Thầy đọc căn cứ (nút thông tin) rồi bấm "Theo AI" hoặc chọn mức để duyệt.');
-    if ((data.errors || []).length) msg += '\nLưu ý: một số câu chưa phân loại được: ' + data.errors[0];
-    showToast(msg, (data.errors || []).length ? 'warning' : 'success', 9000);
+    if (!data && !loi) loi = 'Mất kết nối với app giữa chừng.';
   } catch (e) {
-    showToast(e.message, 'error');
+    loi = loi || e.message;
   } finally {
     hideLoading();
+  }
+  if (n) markUnsaved();
+  const con = (data || {}).missing || 0, ld = loi || ((data || {}).errors || [])[0] || '';
+  const sai = (data || {}).n_loi || 0;
+  if (daDung) {
+    showToast(`Đã dừng. ${n} câu vừa xong vẫn giữ đề xuất; bấm lại thì làm tiếp phần còn lại.`, 'warning', 8000);
+  } else if (sai && !loi && !con) {
+    showToast((n ? `AI đã đề xuất mức độ cho ${n} câu. ` : '') + `Còn ${sai} câu AI trả sai quy định, bấm lại để hỏi tiếp riêng các câu đó.`, 'warning', 12000);
+  } else if (loi || con) {
+    showToast((n ? `Đã có đề xuất cho ${n} câu` + (con ? `, còn ${con} câu chưa xong` : '') + '. Bấm lại để làm tiếp phần còn thiếu, câu đã xong không gọi lại.\n' : '')
+      + (ld ? 'Lí do: ' + ld : ''), n ? 'warning' : 'error', 15000);
+  } else if (!data.n_cau) {
+    showToast('Tài liệu chưa có câu hỏi nào để xét mức độ.', 'warning');
+  } else {
+    let msg = n ? `AI đã đề xuất mức độ cho ${n} câu` : 'Mọi câu đã có đề xuất cho đúng bản đề hiện tại';
+    if (n && data.n_skipped) msg += ` (${data.n_skipped} câu chưa sửa giữ đề xuất cũ)`;
+    showToast(msg + '. ' + (hint || 'Đây chỉ là đề xuất — Thầy đọc căn cứ (nút thông tin) rồi bấm "Theo AI" hoặc chọn mức để duyệt.'), 'success', 9000);
   }
   return n;
 }
@@ -2883,10 +3032,10 @@ function tlClearLines() {
 
 function tlClearSolutions() {
   if (!state.currentDoc) return;
-  const has = tlAllQuestions().filter(q => (q.ai_solution || '').trim());
+  const has = tlAllQuestions().filter(q => (q.ai_solution || '').trim() || (q.solution_images || []).length);
   if (!has.length) { showToast('Chưa câu nào có lời giải', 'info'); return; }
   if (!confirm(`Xoá lời giải của ${has.length} câu?\nKhông hoàn tác được (trừ khi mở lại bản đã lưu).`)) return;
-  has.forEach(q => { q.ai_solution = ''; });
+  has.forEach(q => { q.ai_solution = ''; q.solution_images = []; });
   markUnsaved();
   renderEditorPanel(state.currentDoc, { preserveUnsaved: true, preserveScroll: true });
   showToast(`Đã xoá lời giải của ${has.length} câu`, 'success');
@@ -3170,6 +3319,113 @@ async function tachStart() {
   }
 }
 
+// ── Đổi form chuyên đề Word sang mẫu Lớp lý Thầy Tài (không gọi AI) ──────────
+let formFile = null, formId = '';
+
+function openForm() {
+  // Đang chạy hoặc vừa xong thì giữ nguyên để Thầy xem tiếp
+  if (!formFile) { $('form-start-btn').disabled = true; $('form-file').value = ''; }
+  $('form-modal').classList.add('show');
+}
+
+function formDrop(ev) {
+  ev.preventDefault();
+  ev.currentTarget.classList.remove('drag');
+  formPick(ev.dataTransfer?.files || []);
+}
+
+function formPick(fileList) {
+  const f = [...fileList].find(x => x.name.toLowerCase().endsWith('.docx'));
+  if (!f) { showToast('Chỉ nhận file Word .docx (file .doc: mở bằng Word rồi Lưu thành .docx)', 'error', 5000); return; }
+  if (formId) { showToast('Đang đổi form file trước, Thầy chờ xong đã', 'warning'); return; }
+  formFile = f;
+  $('form-file').value = '';                                // sửa file rồi chọn lại đúng file đó vẫn nhận
+  $('form-name').innerHTML = ic('tep') + ' ' + escHtml(f.name) + ' (' + (f.size / 1048576).toFixed(1) + ' MB)';
+  $('form-name').style.display = 'block';
+  $('form-status').style.display = 'none';
+  $('form-start-btn').disabled = false;
+}
+
+async function formStart() {
+  if (!formFile || formId) return;
+  const btn = $('form-start-btn'), st = $('form-status'), fd = new FormData();
+  fd.append('file', formFile);
+  fd.append('trang', $('form-trang').value.trim());
+  fd.append('khoi', $('form-khoi').value);
+  fd.append('hinh', $('form-hinh').value);
+  fd.append('word', $('form-word').checked ? '1' : '');
+  formId = 'gui'; btn.disabled = true; btn.innerHTML = ic('dong-ho') + ' Đang đổi form…';
+  st.style.display = 'block';
+  const dau = Date.now(), dang = t => { st.innerHTML = `<span class="tt-dang">${ic('dong-ho')} ${escHtml(t)}… ${Math.round((Date.now() - dau) / 1000)} giây</span>`; };
+  dang('Đang gửi file');
+  try {
+    let r = await fetch('/api/doi-form', { method: 'POST', body: fd }), d = await r.json().catch(() => null);
+    if (!d || d.error) throw new Error(d ? d.error : r.status === 413 ? 'File quá lớn.' : `Lỗi máy chủ (${r.status})`);
+    formId = d.id;
+    let hong = 0;
+    do {
+      await new Promise(x => setTimeout(x, 1000));
+      const m = await fetch('/api/doi-form/' + formId).then(x => x.json()).catch(() => null);
+      if (!m) { if (++hong > 5) throw new Error('Mất liên lạc với app'); continue; }
+      hong = 0; d = m;
+      if (d.error || d.loi) throw new Error(d.error || d.loi);
+      if (!d.xong) dang(d.buoc);
+    } while (!d.xong);
+    formKetQua(st, formId, d.kq);
+  } catch (e) {
+    st.innerHTML = `<div class="tl-kq-bad">${ic('canh-bao')} ${escHtml(e.message)}</div>`;
+    showToast(e.message, 'error', 8000);
+  }
+  formId = ''; btn.disabled = false; btn.innerHTML = ic('mau') + ' Đổi form lại';
+}
+
+function formKetQua(st, id, k) {
+  st.innerHTML = '';
+  const dong = (cls, h) => { const x = el('div', cls, h); st.appendChild(x); return x; };
+  dong('', `<b>${k.so_trang_goc || '?'} trang gốc → ${k.so_trang || '?'} trang</b> · ${k.so_dong_ke} dòng kẻ` +
+    (k.khoi ? ` · khối ${k.khoi}` : ' · chưa rõ khối, Thầy chọn ở ô Khối rồi đổi lại'));
+  if (k.loi.length) {
+    dong('tl-kq-bad', `${ic('canh-bao')} Máy đối chiếu thấy ${k.loi.length} chỗ sai, Thầy xem trước khi in:`);
+    k.loi.slice(0, 8).forEach(x => dong('az-note', escHtml(x)));
+  } else dong('az-good', ic('duyet') + ' Đã đối chiếu: nội dung khớp file gốc, hình không rớt chân trang, không đè chữ.');
+  if (k.da_bo.length) {
+    dong('az-muted', 'Đã bỏ của file gốc: ' + escHtml(k.da_bo.map(b => `${b.n} ${b.ly_do}`).join(' · ')));
+    // chữ bị coi là chữ rác thì cho Thầy thấy nguyên văn
+    k.da_bo.forEach(b => b.chu.slice(0, 6).forEach(c => dong('az-note', `${escHtml(b.ly_do)}: "${escHtml(c)}"`)));
+  }
+  k.ghi_chu.forEach(x => dong('az-muted', '· ' + escHtml(x)));
+  const pdf = k.files.find(f => f.loai === 'pdf');
+  k.files.forEach(f => {
+    const h = dong('tl-file', ''), b = el('button', 'p2w-dl', ic('nhap') + (f.loai === 'pdf' ? ' Tải PDF' : ' Tải Word'));
+    b.onclick = () => { const a = document.createElement('a'); a.href = `/api/doi-form/${id}/${f.loai}`; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); };
+    h.appendChild(b); h.appendChild(el('span', 'az-muted', escHtml(f.name)));
+  });
+  if (k.saved_to.length) dong('az-muted', 'Đã lưu sẵn vào: ' + escHtml(k.saved_to.join(' · ')));
+  if (pdf && k.doc_san.ok) {
+    const h = dong('tl-file', ''), b = el('button', 'p2w-dl', ic('ai') + ' Nhập vào app để giải');
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const blob = await fetch(`/api/doi-form/${id}/pdf`).then(r => { if (!r.ok) throw new Error('File không còn trên máy chủ'); return r.blob(); });
+        closeModal('form-modal');
+        await handleFileImport(new File([blob], pdf.name, { type: 'application/pdf' }), 'pdf');
+      } catch (e) { showToast(e.message, 'error', 6000); }
+      b.disabled = false;
+    };
+    h.appendChild(b);
+    h.appendChild(el('span', 'az-muted', `${k.doc_san.so_cau} câu, ${k.doc_san.so_hinh} hình có sẵn trong PDF, không tốn lượt AI đọc`));
+  }
+  dong('', k.can_xem.length ? '<b>Trang nên xem kĩ:</b> ' + escHtml(k.can_xem.map(([n, l]) => `${n} (${l.join(', ')})`).join('; ')) : 'Không có trang nào cần xem kĩ.');
+  const khung = dong('form-anh', '');
+  k.anh.forEach(t => {
+    const im = el('img'); im.src = `/api/doi-form/${id}/${t}`;
+    im.alt = t === 'tong.png' ? 'Ảnh mọi trang' : 'Ảnh các trang nên xem kĩ'; im.title = im.alt + ' (bấm để phóng to)';
+    im.onclick = () => window.open(im.src, '_blank'); khung.appendChild(im);
+  });
+  showToast(k.loi.length ? 'Đổi form xong nhưng có chỗ cần xem' : 'Đổi form xong' + (k.saved_to.length ? ' — đã lưu vào ' + k.saved_to.join(', ') : ''),
+            k.loi.length ? 'warning' : 'success', 7000);
+}
+
 // ── Print preview ─────────────────────────────────────────────────
 function showPrintPreview() {
   if (!state.currentDoc) { showToast('Chưa có tài liệu', 'warning'); return; }
@@ -3193,7 +3449,8 @@ function buildPreviewHTML(doc, showSol) {
         html += '</div>';
       }
       if (showSol && q.show_solution && q.ai_solution) {
-        html += `<div style="background:var(--sol-bg);border-left:3px solid var(--sol-border);padding:6px 10px;margin:4px 0 10px 20px;font-size:12pt;color:var(--text);"><em>Lời giải:</em> ${escHtml(q.ai_solution)}</div>`;
+        const hinh = (q.solution_images || []).map(i => `<br><img src="/api/images/${encodeURIComponent(i.filename)}" alt="Hình của lời giải" style="max-width:9cm;width:${i.mo_ta && i.width ? (i.width / 300 * 2.54).toFixed(1) : 7}cm">`).join('');
+        html += `<div style="background:var(--sol-bg);border-left:3px solid var(--sol-border);padding:6px 10px;margin:4px 0 10px 20px;font-size:12pt;color:var(--text);"><em>Lời giải:</em> ${escHtml(q.ai_solution)}${hinh}</div>`;
       }
     });
   });
@@ -3544,7 +3801,7 @@ function ctxStatusHtml(q) {
   let hinh = nHinh ? nHinh + ' hình' : '';
   if (nChung) hinh += (hinh ? ' + ' : '') + nChung + ' hình dùng chung';
   return row('Đáp án Thầy chọn', dapAn ? escHtml(dapAn) : 'chưa chọn', dapAn ? 'ok' : 'muted')
-       + row('Lời giải', coGiai ? (q.show_solution === false ? 'có · đang ẩn' : 'có') : 'chưa có', coGiai ? 'ok' : 'muted')
+       + row('Lời giải', coGiai ? (q.show_solution === false ? 'có · đang ẩn' : 'có') + ((q.solution_images || []).length ? ' · kèm hình' : '') : 'chưa có', coGiai ? 'ok' : 'muted')
        + row('Hình', hinh || 'không có', hinh ? '' : 'muted')
        + (g ? row('Dữ liệu dùng chung', 'Câu ' + g.members.map(m => escHtml(String(m.number))).join(', '), '') : '');
 }
@@ -3586,6 +3843,10 @@ function ctxRender() {
   };
   qb(ic('giai-lai') + ' Giải lại', 'Giải lại câu này bằng AI', '.q-solve-btn', 'nhom-ai');
   qb(ic('hinh') + ' Thêm hình', 'Thêm ảnh / đồ thị vào câu (AI sẽ đọc ảnh khi giải)', '.q-img-btn');
+  const bVe = el('button', 'tl-btn nhom-ai', ic('ve') + ' Vẽ hình lời giải');
+  bVe.title = 'AI khai dữ kiện từ lời giải đã có, app tự tính và vẽ hình vectơ (lực, cường độ điện trường, ném…)';
+  bVe.onclick = () => veHinhChoCau(q, bVe);
+  quick.appendChild(bVe);
   qb(ic('mat') + ' Ẩn / hiện lời giải', 'Ẩn hoặc hiện lời giải của câu này', '.q-toggle-btn');
   body.appendChild(quick);
 

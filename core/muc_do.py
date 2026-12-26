@@ -16,7 +16,8 @@ import json
 import math
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
 from core.ai_solver import _SolveRoute, _workers
@@ -34,6 +35,10 @@ TF_IDS = ('a', 'b', 'c', 'd')
 STATUS_RANK = {'proposed': 0, 'needs_review': 1, 'insufficient_data': 2, 'loi': 3}
 
 CHUNK_MIN, CHUNK_MAX = 3, 8     # số câu / lượt gọi (chia đều cho số luồng)
+CHUNK_MAX_Y = 16                # câu Đúng–Sai xét từng ý: không quá bấy nhiêu ý một lượt (8 câu Đ–S mất gần 1 phút)
+CHUNK_RETRY = 3                 # hỏi lại phần hỏng thì chia nhỏ còn bấy nhiêu câu
+WORKERS_CLAUDE = 6              # khóa Claude chịu được nhiều lượt cùng lúc hơn khóa Gemini miễn phí
+EFFORT_CLAUDE = 'low'           # mức suy nghĩ của Claude cho việc này (đo bằng kiem_tra_muc_do.py)
 CHUNK_MAX_IMAGES = 6            # số hình / lượt gọi
 SOL_MAX = 700                   # cắt lời giải tham khảo — không để độ dài lời giải kéo mức lên
 RETRY_ROUNDS = 1
@@ -116,6 +121,22 @@ TRẢ VỀ JSON (không bọc ```, không viết lời giải). Chữ trong JSON
 - "can_cu": 2–4 câu ngắn, chỉ vào chỗ cụ thể trong đề, nói học sinh phải làm gì.
 - Không ghi xác suất hay độ tin cậy."""
 
+def _khuon() -> dict:
+    """Khuôn JSON của SYSTEM_PROMPT cho khóa Claude. Trước 26/12/2026 chỉ dặn bằng lời: 11/140 câu của
+    một tài liệu thật bị bỏ vì câu chữ có dấu ngoặc kép làm hỏng JSON."""
+    chu, ds = {'type': 'string'}, {'type': 'array', 'items': {'type': 'string'}}
+    muc = {'anyOf': [{'type': 'string', 'enum': ['B', 'H', 'VD', 'VDC']}, {'type': 'null'}]}
+    lua = lambda *v: {'type': 'string', 'enum': list(v)}  # noqa: E731
+    obj = lambda p: {'type': 'object', 'properties': p, 'required': list(p), 'additionalProperties': False}  # noqa: E731
+    y = obj({'y': chu, 'level': muc, 'status': lua('proposed', 'needs_review', 'insufficient_data'),
+             'cho_san_cach_giai': {'type': 'boolean'}, 'quyet_dinh': ds, 'bac_cao': ds,
+             'nang_luc': {'type': 'array', 'items': lua('NTVL', 'THTN', 'VDKTKN')},
+             'boi_canh': lua('abstract_model', 'experiment', 'real_world', 'mixed', 'unspecified'),
+             'ngoai_pham_vi': {'type': 'boolean'}, 'can_cu': chu, 'alternative': muc, 'van_de': ds})
+    return obj({'cau': {'type': 'array', 'items': obj({
+        'so': {'type': 'integer'}, 'y': {'type': 'array', 'items': y}})}})
+
+
 _KIND_DESC = {'mcq': 'trắc nghiệm nhiều phương án', 'tf': 'đúng–sai',
               'short': 'trả lời ngắn', 'essay': 'tự luận'}
 
@@ -187,14 +208,24 @@ def row_info(it) -> dict:
 # ── Dựng prompt ──────────────────────────────────────────────────────
 
 def collect(doc) -> list:
-    """Các câu sẽ có trong đề Azota (đúng thứ tự, đúng dạng) → mục cần phân loại."""
-    from core.azota_export import build_plan
-    out, g = [], 0
-    for p in build_plan(doc)['parts']:
-        for it in p['items']:
-            g += 1
-            out.append({'g': g, 'roman': p['roman'], 'it': it, 'q': it['q'], 'kind': it['kind'],
-                        'ids': item_ids(it['kind'], len(it['items'])),
+    """Mọi câu có nhiệm vụ cho học sinh trong tài liệu, đúng thứ tự: câu luyện tập, ví dụ, minh hoạ
+    đều xét như nhau, kể cả ví dụ nằm trong phần lý thuyết (không lên Azota). Đoạn lý thuyết thuần
+    thì bỏ. Dạng câu và băm tính đúng như bảng Azota và tài liệu bài tập."""
+    from core.azota_export import ROMAN, _plan_question, _section_kind, kind_for_level
+    out, phan = [], 0
+    for sec in doc.sections:
+        if _section_kind(sec):
+            phan += 1
+            ten = ROMAN[phan - 1] if phan <= len(ROMAN) else str(phan)
+        else:
+            ten = 'lý thuyết'
+        for n, q in enumerate(sec.questions, 1):
+            kind = kind_for_level(sec, q)
+            if not kind:
+                continue
+            it = _plan_question(sec, q, kind, n, False)
+            out.append({'g': len(out) + 1, 'roman': ten, 'it': it, 'q': q, 'kind': kind,
+                        'ids': item_ids(kind, len(it['items'])),
                         'hash': content_hash(it), 'feedback': ''})
     return out
 
@@ -289,17 +320,18 @@ def build_chunk(entries, header: str) -> tuple:
     return '\n'.join(parts), images
 
 
-def _chunks(entries, workers: int) -> list:
+def _chunks(entries, workers: int, size: int = 0) -> list:
     n = len(entries)
-    size = max(CHUNK_MIN, min(CHUNK_MAX, math.ceil(n / max(1, workers))))
-    out, cur, pics = [], [], 0
+    size = size or max(CHUNK_MIN, min(CHUNK_MAX, math.ceil(n / max(1, workers))))
+    out, cur, pics, so_y = [], [], 0, 0
     for e in entries:
-        k = len(_pics(e['it']))
-        if cur and (len(cur) >= size or pics + k > CHUNK_MAX_IMAGES):
+        k, y = len(_pics(e['it'])), len(e['ids'])
+        if cur and (len(cur) >= size or pics + k > CHUNK_MAX_IMAGES or so_y + y > CHUNK_MAX_Y):
             out.append(cur)
-            cur, pics = [], 0
+            cur, pics, so_y = [], 0, 0
         cur.append(e)
         pics += k
+        so_y += y
     if cur:
         out.append(cur)
     return out
@@ -311,6 +343,14 @@ def parse_reply(raw: str):
     """JSON của AI → {số câu: [ý thô]}; None nếu không đọc được."""
     from core.importer import _parse_json_strategies
     data = _parse_json_strategies(raw or '')
+    if not data:                               # cả khối hỏng → cứu từng câu còn đọc được
+        cau, doc_json = [], json.JSONDecoder()
+        for m in re.finditer(r'\{\s*"so"\s*:', raw or ''):
+            try:
+                cau.append(doc_json.raw_decode(raw, m.start())[0])
+            except ValueError:
+                pass
+        data = cau or None
     if isinstance(data, list):
         data = {'cau': data}
     if not isinstance(data, dict):
@@ -470,16 +510,19 @@ class _LevelRoute(_SolveRoute):
     """Cùng thứ tự đường gọi + tự chuyển khóa như Giải bài (9Router hết lượt → khóa Gemini
     của Thầy…), nhưng prompt riêng và gửi kèm hình. payload = (system, chữ, [(nhãn, PNG)])."""
 
+    luot = None        # giới hạn số lượt gọi cùng lúc của 9Router / khóa Gemini
+
     def _invoke(self, kind, mdl, payload):
         from core import ai_solver as A
         system, text, images = payload
         gemini_key, claude_key, niner_key, niner_url = self.keys
-        if kind == 'router':
-            return A._call_9router(text, mdl, niner_key, niner_url, system=system, images=images)
-        if kind == 'gemini':
-            return A._call_gemini(text, mdl, gemini_key, system=system, images=images,
-                                  json_mode=True)
-        return A._call_claude(text, mdl, claude_key, system=system, images=images)
+        if kind == 'claude':
+            return A._call_claude(text, mdl, claude_key, system=system, images=images,
+                                  effort=EFFORT_CLAUDE, schema=_khuon())
+        with self.luot:
+            if kind == 'router':
+                return A._call_9router(text, mdl, niner_key, niner_url, system=system, images=images)
+            return A._call_gemini(text, mdl, gemini_key, system=system, images=images, json_mode=True)
 
 
 def _fresh_ok(e) -> bool:
@@ -487,46 +530,57 @@ def _fresh_ok(e) -> bool:
     return ai_is_fresh(e['q'], e['hash']) and a.get('status') != 'loi'
 
 
-def classify_document(doc, gemini_key: str = '', claude_key: str = '', niner_key: str = '',
-                      niner_url: str = 'http://localhost:20128/v1', model: str = '',
-                      only_ids=None, force: bool = False) -> dict:
-    """Đề xuất mức độ cho các câu sẽ xuất Azota. Bỏ qua câu đã có kết quả AI cho đúng bản đề
-    và bộ quy tắc hiện tại (trừ force / only_ids). Trả {'results': {q.id: level_ai},
-    'n_done', 'n_skipped', 'notices', 'errors'} — KHÔNG đụng q.levels."""
+def classify_events(doc, gemini_key: str = '', claude_key: str = '', niner_key: str = '',
+                    niner_url: str = 'http://localhost:20128/v1', model: str = '',
+                    only_ids=None, force: bool = False):
+    """Lõi nhận diện mức độ, trả dần để giao diện gắn ngay phần đã xong (phần sau hỏng thì phần trước
+    vẫn còn). Yield: {'type': 'start', 'total', 'n_skipped'} · {'type': 'notice', 'text'} ·
+    {'type': 'partial', 'results': {q.id: level_ai}, 'done', 'total'} · cuối cùng
+    {'type': 'done', 'results', 'n_done', 'n_skipped', 'n_cau', 'notices', 'errors', 'missing', 'n_loi'}.
+    missing: số câu chưa có kết quả nào; n_loi: số câu AI trả sai quy định. KHÔNG đụng q.levels."""
     entries = collect(doc)
     if only_ids:
         entries = [e for e in entries if e['q'].id in set(only_ids)]
     todo = [e for e in entries if force or only_ids or not _fresh_ok(e)]
-    out = {'results': {}, 'n_done': 0, 'n_skipped': len(entries) - len(todo),
-           'notices': [], 'errors': []}
+    out = {'type': 'done', 'results': {}, 'n_done': 0, 'n_skipped': len(entries) - len(todo),
+           'n_cau': len(entries), 'notices': [], 'errors': [], 'missing': 0, 'n_loi': 0}
+    yield {'type': 'start', 'total': len(todo), 'n_skipped': out['n_skipped']}
     if not todo:
-        return out
+        yield out
+        return
     route = _LevelRoute(model, gemini_key, claude_key, niner_key, niner_url)
-    workers = _workers(route)
+    route.luot = threading.BoundedSemaphore(_workers(route))
     header = context_block(doc)
-    partial, last_errs, fatal = {}, {}, []
+    partial, last_errs, names, fatal, told = {}, {}, {}, [], 0
 
     def work(chunk):
         text, imgs = build_chunk(chunk, header)
         try:
             raw = route.call((SYSTEM_PROMPT, text, imgs))
-        except Exception as ex:  # noqa: BLE001 — mọi đường gọi đều hỏng
+        except Exception as ex:  # noqa: BLE001 — mọi đường gọi đều hỏng với phần này
             return chunk, None, str(ex), ''
-        return chunk, parse_reply(raw), None, (route.current() or ('?',))[0]
+        return chunk, parse_reply(raw), None, route.used()
 
-    pending, names = todo, {}
-    for rnd in range(1 + RETRY_ROUNDS):
-        if not pending:
+    pending = todo
+    for vong in range(1 + RETRY_ROUNDS):
+        # Vòng đầu không phần nào có câu trả lời (mất mạng, máy chủ sập) thì hỏi lại cũng vậy
+        if not pending or route.current() is None or (vong and not names):
             break
-        chunks = _chunks(pending, workers)
         nxt = []
-        with ThreadPoolExecutor(max_workers=min(workers, len(chunks))) as ex:
-            for chunk, parsed, err, name in ex.map(work, chunks):
+        workers = _workers(route)
+        # Vòng sau chia nhỏ hơn: phần vừa rồi hỏng vì dài quá hoặc vì một câu làm hỏng cả phần
+        chunks = _chunks(pending, workers, CHUNK_RETRY if vong else 0)
+        ex = ThreadPoolExecutor(max_workers=max(1, min(max(workers, WORKERS_CLAUDE), len(chunks))))
+        try:
+            for fut in as_completed([ex.submit(work, c) for c in chunks]):
+                chunk, parsed, err, name = fut.result()
+                moi = {}
                 for e in chunk:
                     if err is not None:
                         fatal.append(err)
-                        if e['g'] not in names:   # lượt đầu đã hỏng đường gọi → không có kết quả
+                        if e['g'] not in names:
                             last_errs[e['g']] = [err]
+                        nxt.append(e)
                         continue
                     names[e['g']] = name
                     if parsed is None:
@@ -535,8 +589,13 @@ def classify_document(doc, gemini_key: str = '', claude_key: str = '', niner_key
                         errs, items = ['AI bỏ sót câu này'], []
                     else:
                         items, errs = validate_question(parsed[e['g']], e['ids'])
+                    if errs and partial.get(e['g']):    # ghép với ý đã đúng ở lượt trước, không đè mất
+                        co = {it['item']: it for it in partial[e['g']] + items}
+                        items = [co[k] for k in e['ids'] if k in co]
+                        if len(items) == len(e['ids']):
+                            errs = []
                     if not errs:
-                        out['results'][e['q'].id] = _result(e, items, [], name)
+                        moi[e['q'].id] = _result(e, items, [], name)
                         partial.pop(e['g'], None)
                         continue
                     # giữ ý hợp lệ của lượt này; lượt sau hỏi lại cả câu kèm lỗi
@@ -544,19 +603,41 @@ def classify_document(doc, gemini_key: str = '', claude_key: str = '', niner_key
                     last_errs[e['g']] = errs
                     e['feedback'] = '; '.join(errs)[:300]
                     nxt.append(e)
+                for t in route.notices[told:]:
+                    yield {'type': 'notice', 'text': t}
+                told = len(route.notices)
+                if moi:
+                    out['results'].update(moi)
+                    yield {'type': 'partial', 'results': moi, 'done': len(out['results']), 'total': len(todo)}
+        finally:                  # Thầy bấm Dừng / đóng trang: bỏ các phần chưa gọi, khỏi tốn tiền
+            ex.shutdown(wait=False, cancel_futures=True)
         pending = nxt
     for e in todo:
         if e['q'].id in out['results']:
             continue
-        if e['g'] in names:      # AI trả lời nhưng sai quy định sau mọi lượt
+        if e['g'] not in names:
+            out['missing'] += 1
+            continue
+        out['n_loi'] += 1                       # AI trả lời nhưng sai quy định sau mọi lượt
+        if not _fresh_ok(e):                    # đang có đề xuất tốt cho đúng bản đề thì giữ, không đè bằng lỗi
             out['results'][e['q'].id] = _result(e, partial.get(e['g'], []),
                                                 last_errs.get(e['g'], []), names[e['g']])
-    out['n_done'] = len(out['results'])
+    out['n_done'] = sum(v['status'] != 'loi' for v in out['results'].values())
     out['notices'] = list(route.notices)
-    if fatal:
+    if out['missing'] and fatal:                 # lỗi đã qua ở vòng hỏi lại thì không báo nữa
         out['errors'] = sorted(set(fatal))
-        if not out['results']:
-            raise RuntimeError(out['errors'][0])
+    yield out
+
+
+def classify_document(doc, *args, **kw) -> dict:
+    """Như classify_events nhưng chờ xong mới trả {'results', 'n_done', 'n_skipped', 'notices', 'errors',
+    'missing', 'n_cau'}. Không phân loại được câu nào → RuntimeError nêu lí do."""
+    out = {}
+    for ev in classify_events(doc, *args, **kw):
+        if ev['type'] == 'done':
+            out = {k: v for k, v in ev.items() if k != 'type'}
+    if out['errors'] and not out['results']:
+        raise RuntimeError(out['errors'][0])
     return out
 
 

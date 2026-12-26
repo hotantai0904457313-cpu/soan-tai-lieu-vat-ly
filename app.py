@@ -2,7 +2,7 @@
 Ứng dụng Soạn Tài Liệu Vật Lý THPT
 Flask backend — http://localhost:5000
 """
-import os, sys, json, shutil, uuid, socket, time
+import os, sys, json, re, shutil, uuid, socket, time
 if sys.stdout: sys.stdout.reconfigure(encoding='utf-8')
 if sys.stderr: sys.stderr.reconfigure(encoding='utf-8')
 from urllib.parse import quote
@@ -200,6 +200,27 @@ def index():
 
 # ── Import file ───────────────────────────────────────────────────
 
+def _nhap_doc_san(duong_pdf, page_range=''):
+    """PDF mang bản đọc sẵn (tai_lieu/doc_san.py) → (Document, [lời nhắc], ''). Không dùng được → (None, [], lý do để báo Thầy;
+    '' nếu chỉ là PDF thường)."""
+    try:
+        from tai_lieu import doc_san
+        ban, ly_do = doc_san.doc(duong_pdf)
+        if ban is None:
+            return None, [], f'Không dùng được nội dung đọc sẵn ({ly_do}), đã đọc bằng AI.' if ly_do else ''
+        trang = None
+        if page_range:
+            from core.importer import _parse_pages_1indexed
+            trang = [int(x) for x in _parse_pages_1indexed(page_range, len(ban['trang']))]
+        doc, nhac = doc_san.dung_tai_lieu_app(duong_pdf, ban, trang)
+        if not any(s.questions for s in doc.sections):
+            return None, [], ''
+        return doc, nhac, ''
+    except Exception as e:
+        print(f'[Bản đọc sẵn] {e.__class__.__name__}: {e}', flush=True)
+        return None, [], ''
+
+
 @app.route('/api/import', methods=['POST'])
 def api_import():
     if 'file' not in request.files:
@@ -215,6 +236,9 @@ def api_import():
 
     # Chọn trang (chỉ áp dụng cho PDF) — cắt PDF con để đọc + hiển thị đúng các trang đã chọn
     page_range = (request.form.get('page_range') or '').strip()
+    # PDF do bộ tài liệu bài tập tạo ra mang sẵn nội dung từng câu → khỏi cho AI đọc lại. Phải xem TRƯỚC khi cắt trang
+    # (PDF con mất phần đính kèm).
+    san, san_nhac, san_khong = _nhap_doc_san(tmp_path, page_range) if ext == 'pdf' else (None, [], '')
     if ext == 'pdf' and page_range:
         try:
             from core.importer import subset_pdf
@@ -249,7 +273,11 @@ def api_import():
                                     import_docx_pandoc, find_pandoc,
                                     import_image_file, import_image_as_document)
 
-        if ext in IMAGE_EXTENSIONS:
+        if san is not None:
+            doc = san
+            import_method = 'doc_san'
+
+        elif ext in IMAGE_EXTENSIONS:
             # ── Ảnh: gửi thẳng Gemini Vision ──────────────────────
             if gemini_key and check_internet():
                 try:
@@ -332,6 +360,12 @@ def api_import():
             else:
                 doc = import_file(tmp_path)
 
+        if import_method == 'doc_san':                      # cấu trúc lấy từ file Word gốc: các quy tắc sửa bản AI đọc ở dưới không áp vào
+            return jsonify({'success': True, 'document': doc.to_dict(),
+                            'original_file': display_file, 'original_ext': display_ext,
+                            'import_method': import_method,
+                            'import_warning': ('Thầy xem lại: ' + ' · '.join(san_nhac)) if san_nhac else ''})
+
         # Ví dụ / bài mẫu ≠ câu hỏi (in "Ví dụ n." thay "Câu n.", không khử trùng lẫn nhau)
         from core.question_kind import regroup as _regroup_examples
         _regroup_examples(doc)
@@ -352,7 +386,7 @@ def api_import():
         split_mixed_sections(doc)
 
         # AI Vision bị chặn/lỗi 1 phần → đã đọc bù bằng lớp chữ, nhắc thầy kiểm tra
-        warning = getattr(doc, 'import_warning', '') or ''
+        warning = ' '.join(x for x in (san_khong, getattr(doc, 'import_warning', '') or '') if x)
         if claude_read.count('nhap') > n_claude:
             warning = ('Các khóa Gemini không gọi được (hết lượt hoặc Google quá tải) nên đề này đọc bằng '
                        'khóa Claude của Thầy, có tính tiền. ' + warning).strip()
@@ -644,9 +678,9 @@ def api_ai_solve():
     doc_id = data.get('doc_id')
 
     from core.ai_solver import solve_document
-    notices = []
+    notices, hinh = [], {}
     solutions = solve_document(doc, gemini_key, claude_key,
-                               niner_key, niner_url, model_th, model_ex, notices=notices)
+                               niner_key, niner_url, model_th, model_ex, notices=notices, hinh=hinh)
 
     if 'error' in solutions:
         return jsonify({'error': solutions['error']}), 400
@@ -654,7 +688,37 @@ def api_ai_solve():
     for q_id, sol_text in solutions.items():
         save_ai_history(doc_id, q_id, '', sol_text, 'claude' if claude_key else model_ex)
 
-    return jsonify({'success': True, 'solutions': solutions, 'notices': notices})
+    return jsonify({'success': True, 'solutions': solutions, 'notices': notices, **hinh})
+
+
+@app.route('/api/ai/figures', methods=['POST'])
+def api_ai_figures():
+    """Vẽ hình vectơ cho lời giải ĐÃ có (không giải lại). ids: các câu Thầy chọn; bỏ trống = mọi câu có
+    lời giải mà đề cần dựng vectơ và chưa có hình."""
+    ts, loi = _levels_args(request.get_json(force=True, silent=True))
+    if loi:
+        return loi
+    from core import hinh_giai as HG
+    from core.ai_solver import _SolveRoute, _HinhRoute
+    from core.shared_stem import context_for
+    (doc, *keys), kw = ts
+    can = []
+    for s in doc.sections:
+        for q in s.questions:
+            de = HG.de_day_du(q, context_for(s, q)[0] or q.shared_context)
+            chon = q.id in kw['only_ids'] if kw['only_ids'] else HG.can_hinh(de) == 2 and not q.solution_images
+            if chon and (q.ai_solution or '').strip():
+                can.append((q.id, de, q.ai_solution, ''))
+    if not can:
+        return jsonify({'error': 'Không có câu nào cần vẽ: câu phải có lời giải trước.'}), 400
+    route = _HinhRoute.theo(_SolveRoute(kw['model'], *keys, kw['niner_url']))
+    kq = HG.hoi_ve(can, lambda s, c: route.call((s, c)), cuoi=False)
+    sai = [(i, de, giai, kq[i][1]) for i, de, giai, _ in can if not kq[i][0] and 'không cần' not in kq[i][1]
+           and 'không trả lời' not in kq[i][1]]
+    if sai:                                      # khai sai dữ kiện: hỏi lại một lượt kèm chỗ sai
+        kq.update(HG.hoi_ve(sai, lambda s, c: route.call((s, c))))
+    return jsonify({'figures': {i: [im.to_dict()] for i, (im, _l) in kq.items() if im},
+                    'hinh_loi': {i: l for i, (im, l) in kq.items() if not im}, 'notices': route.notices})
 
 
 @app.route('/api/ai/review', methods=['POST'])
@@ -767,6 +831,11 @@ def _build_print_html(doc, show_solutions: bool, settings: dict) -> str:
                 body_parts.append(
                     f'<div class="solution"><em>Lời giải: </em>'
                     f'{_esc(q.ai_solution)}</div>')
+            if show_solutions and q.show_solution:
+                from core.exporter import rong_hinh_giai_cm
+                for im in q.solution_images or []:
+                    body_parts.append(f'<img src="/api/images/{_esc(im.filename)}" alt="Hình của lời giải" '
+                                      f'style="width:{rong_hinh_giai_cm(im):.1f}cm;max-width:100%">')
             body_parts.append('</div>')
 
     body_html = '\n'.join(body_parts)
@@ -938,30 +1007,56 @@ def api_export_azota_preview():
     return jsonify(out)
 
 
+def _levels_args(data):
+    """(tham số cho core.muc_do, None) hoặc (None, câu trả lời lỗi) — dùng chung cho hai điểm cuối dưới."""
+    if not data or 'document' not in data:
+        return None, (jsonify({'error': 'Thiếu dữ liệu'}), 400)
+    if not check_internet():
+        return None, (jsonify({'error': 'Không có kết nối internet — tính năng AI tạm dừng.'}), 503)
+    st = get_settings()
+    keys = (gemini_keys.joined(st), st.get('claude_api_key', ''), st.get('niner_router_key', ''))
+    if not any(keys):
+        return None, (jsonify({'error': 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.'}), 400)
+    return ((Document.from_dict(data['document']), *keys), dict(
+        niner_url=st.get('niner_router_url', 'http://localhost:20128/v1'),
+        model=st.get('model_exercise', config.VISION_MODELS[0]),
+        only_ids=data.get('only_ids') or None, force=bool(data.get('force')))), None
+
+
 @app.route('/api/ai/levels', methods=['POST'])
 def api_ai_levels():
-    """AI ĐỀ XUẤT mức độ nhận thức (Biết–Hiểu–VD–VDC) cho các câu sẽ xuất Azota —
+    """AI ĐỀ XUẤT mức độ nhận thức (Biết–Hiểu–VD–VDC) cho mọi câu của tài liệu, kể cả ví dụ —
     core/muc_do.py. Chỉ trả đề xuất (level_ai); mức chính thức do Thầy duyệt trên giao diện."""
-    data = request.get_json(force=True, silent=True)
-    if not data or 'document' not in data:
-        return jsonify({'error': 'Thiếu dữ liệu'}), 400
-    if not check_internet():
-        return jsonify({'error': 'Không có kết nối internet — tính năng AI tạm dừng.'}), 503
-    settings = get_settings()
-    keys = (gemini_keys.joined(settings), settings.get('claude_api_key', ''),
-            settings.get('niner_router_key', ''))
-    if not any(keys):
-        return jsonify({'error': 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.'}), 400
+    ts, loi = _levels_args(request.get_json(force=True, silent=True))
+    if loi:
+        return loi
     from core.muc_do import classify_document
-    doc = Document.from_dict(data['document'])
     try:
-        res = classify_document(
-            doc, *keys, niner_url=settings.get('niner_router_url', 'http://localhost:20128/v1'),
-            model=settings.get('model_exercise', config.VISION_MODELS[0]),
-            only_ids=data.get('only_ids') or None, force=bool(data.get('force')))
-    except RuntimeError as e:
+        return jsonify(classify_document(*ts[0], **ts[1]))
+    except Exception as e:  # noqa: BLE001
         return jsonify({'error': f'AI không phân loại được: {e}'}), 502
-    return jsonify(res)
+
+
+@app.route('/api/ai/levels/stream', methods=['POST'])
+def api_ai_levels_stream():
+    """Như trên nhưng trả dần từng phần: tài liệu trăm câu mất vài phút, phần nào xong giao diện
+    gắn ngay phần đó; phần sau có hỏng thì phần trước vẫn còn."""
+    import json as _json
+    ts, loi = _levels_args(request.get_json(force=True, silent=True))
+    if loi:
+        return loi
+    from core.muc_do import classify_events
+
+    def _generate():
+        try:
+            for ev in classify_events(*ts[0], **ts[1]):
+                yield f"data: {_json.dumps(ev, ensure_ascii=False)}\n\n"
+        except Exception as e:  # noqa: BLE001
+            ev = {'type': 'error', 'text': f'AI không phân loại được: {e}'}
+            yield f"data: {_json.dumps(ev, ensure_ascii=False)}\n\n"
+
+    return Response(stream_with_context(_generate()), content_type='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
 @app.route('/api/export/azota', methods=['POST'])
@@ -1172,6 +1267,111 @@ def api_tailieu_tai(name):
     if not safe.lower().endswith('.docx') or not os.path.isfile(path):
         return jsonify({'error': 'File không còn trên máy chủ'}), 404
     return send_file(path, as_attachment=True, download_name=safe, mimetype=_TL_DOCX)
+
+
+# ── Đổi form chuyên đề Word sang mẫu "Lớp lý Thầy Tài" (tai_lieu.doi_form) — không gọi AI, chạy nền ──
+import threading as _form_threading
+_FORM_VIEC = {}                                             # id -> {'buoc', 'xong', 'loi' | 'kq', 'thu_muc'}
+_FORM_KHOA = _form_threading.Lock()                         # mỗi lúc một việc dùng Word
+
+
+def _form_chay(vid: str, src: str, ten: str, kw: dict):
+    v = _FORM_VIEC[vid]
+    try:
+        with _FORM_KHOA:
+            from tai_lieu.doi_form import doi_form
+            from tai_lieu.xem_trang import ghep_anh
+            bc = doi_form(src, v['thu_muc'], ten=ten, bao=lambda b: v.update(buoc=b), **kw)
+            v['buoc'] = 'Đang ghép ảnh xem nhanh'
+            files, saved, settings = [], [], get_settings()
+            for k in ('pdf', 'docx'):
+                if not bc[k]:
+                    continue
+                luu = [(d, t) for _, d in _save_dirs(settings) if (t := _copy_new(bc[k], d))]
+                files.append({'loai': k, 'name': luu[0][1] if luu else os.path.basename(bc[k]), 'duong': bc[k]})
+                saved += [d for d, _ in luu if d not in saved]
+            try:
+                anh = [t for t in (ghep_anh(bc['pdf'], bc['can_xem'], v['thu_muc']).values() if bc['pdf'] else []) if t]
+            except Exception as e:                          # ảnh chỉ để xem nhanh, file đã giao rồi
+                print(f'[Đổi form] không ghép được ảnh xem nhanh: {e!r}')
+                anh = []
+        bo = {}
+        for ly_do, chu in bc['da_bo']:
+            bo.setdefault(ly_do, []).append(chu[:120])
+        v['duong'] = {f['loai']: f.pop('duong') for f in files}
+        v['kq'] = {k: bc[k] for k in ('khoi', 'so_trang_goc', 'so_trang', 'so_dong_ke', 'loi', 'ghi_chu', 'can_xem')}
+        v['kq'].update(files=files, saved_to=saved, anh=[os.path.basename(a) for a in anh],
+                       da_bo=[{'ly_do': k, 'n': len(x), 'chu': [c for c in x if c]} for k, x in bo.items()],
+                       doc_san={k: (bc['doc_san'] or {}).get(k) for k in ('ok', 'loi', 'so_cau', 'so_cong_thuc', 'so_hinh', 'ghi_chu')})
+    except (ValueError, OSError) as e:
+        v['loi'] = str(e)
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        v['loi'] = f'Lỗi đổi form: {e}'
+    finally:
+        v['xong'] = True
+        try:                                                # bản sao file Word của Thầy: xong việc thì xoá
+            os.remove(src)
+        except OSError:
+            pass
+
+
+@app.route('/api/doi-form', methods=['POST'])
+def api_doi_form():
+    """file .docx + trang ("1-28", trống = cả file) + khoi + hinh ("Minh họa 18=0.8; …") + word → {'id'}; hỏi tiến độ bằng id."""
+    f = request.files.get('file')
+    ten = os.path.basename((f.filename if f else '').replace('\\', '/'))
+    if not ten.lower().endswith('.docx'):
+        return jsonify({'error': 'Chỉ nhận file Word .docx (file .doc: mở bằng Word rồi Lưu thành .docx).'}), 400
+    m = re.fullmatch(r'\s*(?:(\d{1,4})\s*(?:[-–—]\s*(\d{1,4}))?)?\s*', request.form.get('trang', ''))
+    trang = m and m.group(1) and (int(m.group(1)), int(m.group(2) or m.group(1)))
+    if m is None or (trang and not 1 <= trang[0] <= trang[1]):
+        return jsonify({'error': 'Ô Trang ghi dạng 1-28 (để trống là cả file).'}), 400
+    hinh = {}
+    for x in filter(str.strip, re.split(r'[;\n]', request.form.get('hinh', ''))):
+        h = re.fullmatch(r'\s*(.+?)\s*=\s*(\d+(?:[.,]\d+)?)\s*', x)
+        if not h or not .2 <= float(h.group(2).replace(',', '.')) <= 2:
+            return jsonify({'error': f'Ô thu nhỏ hình ghi dạng "Minh họa 18 = 0,8" (từ 0,2 đến 2): "{x.strip()}"'}), 400
+        hinh[h.group(1)] = float(h.group(2).replace(',', '.'))
+    vid = uuid.uuid4().hex[:12]
+    thu_muc = os.path.join(UPLOAD_DIR, 'p2w', 'form_' + vid)        # nằm trong p2w: tự dọn sau 7 ngày
+    os.makedirs(thu_muc)
+    src = os.path.join(thu_muc, 'goc.docx')
+    f.save(src)
+    goc = re.sub(r'[\\/:*?"<>|]', '', os.path.splitext(ten)[0]).strip() or 'Tài liệu'
+    khoi = request.form.get('khoi', '')
+    kw = {'trang': trang or None, 'hinh': hinh or None, 'luu_word': request.form.get('word') == '1',
+          'khoi': int(khoi) if khoi in ('10', '11', '12') else _khoi_trong_ten(goc)}
+    for k in [k for k, v in _FORM_VIEC.items() if v['xong']][:-20]:
+        _FORM_VIEC.pop(k, None)
+    _FORM_VIEC[vid] = {'buoc': 'Đang chờ việc trước xong' if _FORM_KHOA.locked() else 'Bắt đầu', 'xong': False, 'thu_muc': thu_muc}
+    ten_ra = goc + (f' - trang {trang[0]}-{trang[1]}' if trang else '') + ' (Lớp lý Thầy Tài)'
+    _form_threading.Thread(target=_form_chay, args=(vid, src, ten_ra, kw), daemon=True).start()
+    return jsonify({'id': vid})
+
+
+def _khoi_trong_ten(ten: str):
+    from tai_lieu.doi_form import _doan_khoi
+    return _doan_khoi(ten, '')
+
+
+@app.route('/api/doi-form/<vid>', methods=['GET'])
+def api_doi_form_xem(vid):
+    v = _FORM_VIEC.get(vid)
+    if not v:
+        return jsonify({'error': 'Không thấy việc này nữa (app đã khởi động lại). Thầy bấm Đổi form lần nữa.'}), 404
+    return jsonify({k: v[k] for k in ('buoc', 'xong', 'loi', 'kq') if k in v})
+
+
+@app.route('/api/doi-form/<vid>/<loai>', methods=['GET'])
+def api_doi_form_tai(vid, loai):
+    """loai = pdf | docx (file đã dựng) hoặc tong.png | can-xem.png (ảnh xem nhanh)."""
+    v = _FORM_VIEC.get(vid) or {}
+    duong = os.path.join(v['thu_muc'], loai) if v and loai in ('tong.png', 'can-xem.png') else (v.get('duong') or {}).get(loai)
+    if not duong or not os.path.isfile(duong):
+        return jsonify({'error': 'File không còn trên máy chủ'}), 404
+    ten = next((f['name'] for f in v['kq']['files'] if f['loai'] == loai), loai) if v.get('kq') else loai
+    return send_file(duong, as_attachment=loai in ('pdf', 'docx'), download_name=ten)
 
 
 @app.route('/api/docx-images', methods=['POST'])

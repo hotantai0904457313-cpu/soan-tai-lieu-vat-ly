@@ -57,12 +57,17 @@ class Image:
     width: int = 0
     height: int = 0
     caption: str = ''
+    # Mô tả JSON của hình do app vẽ (core/ve_vecto.py) để vẽ lại khi đổi số; None = ảnh thường
+    mo_ta: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict:
-        return {'id': self.id, 'filename': self.filename,
-                'width': self.width, 'height': self.height, 'caption': self.caption}
+        d = {'id': self.id, 'filename': self.filename,
+             'width': self.width, 'height': self.height, 'caption': self.caption}
+        if self.mo_ta:
+            d['mo_ta'] = self.mo_ta
+        return d
 
-    _KEYS = ('id', 'filename', 'width', 'height', 'caption')
+    _KEYS = ('id', 'filename', 'width', 'height', 'caption', 'mo_ta')
 
     @staticmethod
     def from_dict(d: Dict) -> 'Image':
@@ -80,6 +85,9 @@ class Question:
     correct_answer: str = ''
     ai_solution: str = ''
     show_solution: bool = True
+    # Hình của LỜI GIẢI (hình vectơ app tự vẽ, hoặc Thầy thêm). Chỉ in cùng lời giải: không vào băm mức độ,
+    # không gửi AI như hình đề, không được có trong Bản HS.
+    solution_images: List[Image] = field(default_factory=list)
     images: List[Image] = field(default_factory=list)
     # Hình của TỪNG phương án, song song với options (câu "4 phương án là 4 đồ thị").
     # Rỗng/thiếu → coi như phương án không có hình (tương thích tài liệu cũ).
@@ -126,6 +134,7 @@ class Question:
             'correct_answer': self.correct_answer,
             'ai_solution': self.ai_solution,
             'show_solution': self.show_solution,
+            'solution_images': [img.to_dict() for img in (self.solution_images or [])],
             'images': [img.to_dict() for img in self.images],
             'option_images': [[img.to_dict() for img in (lst or [])]
                               for lst in (self.option_images or [])],
@@ -160,6 +169,7 @@ class Question:
         )
         q.shared_images = [Image.from_dict(i) for i in (d.get('shared_images') or [])]
         q.images = [Image.from_dict(i) for i in d.get('images', [])]
+        q.solution_images = [Image.from_dict(i) for i in (d.get('solution_images') or [])]
         q.option_images = [[Image.from_dict(i) for i in (lst or [])]
                            for lst in (d.get('option_images') or [])]
         return q

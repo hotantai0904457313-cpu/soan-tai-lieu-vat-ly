@@ -12,6 +12,7 @@ Không gọi AI, không đụng Downloads / cài đặt thật (thư mục + cà
 """
 import io
 import os
+import json
 import re
 import shutil
 import sys
@@ -159,7 +160,12 @@ try:
     check('số dòng + cờ đặt riêng', r[qs[1].id]['so_dong'] == 0 and r[qs[1].id]['dat_rieng'] is True
           and r[qs[2].id]['so_dong'] == 2)
     check('ước số dòng theo lời giải có sẵn', all(x['uoc'] >= 1 for x in xt['cau'] if x['co_loi_giai']))
-    check('ví dụ trong phần lý thuyết không xét mức độ (lv = None)', r[qs[0].id]['lv'] is None)
+    from core.muc_do import collect
+    ds = {e['q'].id: e for e in collect(doc)}
+    check('ví dụ trong phần lý thuyết cũng được xét mức độ như câu luyện tập', len(ds) == 12
+          and r[qs[0].id]['lv']['ids'] == ['chung'])
+    check('băm ở thẻ câu trùng băm gửi AI, đủ mọi câu (lệch thì đề xuất bị coi là của bản đề cũ)',
+          all(r[i]['lv']['hash'] == e['hash'] and r[i]['lv']['ids'] == e['ids'] for i, e in ds.items()))
     from core.azota_export import _plan_question, _section_kind
     from core.muc_do import content_hash
     s3 = doc.sections[2]
@@ -167,8 +173,8 @@ try:
     lv = r[s3.questions[0].id]['lv']
     check('băm bản đề trùng với bảng Azota (mức duyệt ở đâu cũng dùng chung)',
           lv['hash'] == content_hash(it) and lv['approved'] == {'chung': 'B'} and lv['ids'] == ['chung'])
-    check('tổng hợp mức độ: 14/14 ý — NB 3 · TH 6 · VD 4 · VDC 1',
-          xt['muc_do'] == {'dem': {'NB': 3, 'TH': 6, 'VD': 4, 'VDC': 1}, 'so_y': 14, 'da_duyet': 14,
+    check('tổng hợp mức độ: 17/18 ý đã duyệt (ví dụ chưa) — NB 4 · TH 7 · VD 5 · VDC 1',
+          xt['muc_do'] == {'dem': {'NB': 4, 'TH': 7, 'VD': 5, 'VDC': 1}, 'so_y': 18, 'da_duyet': 17,
                            'duyet_ban_cu': 0, 'ai_cho_duyet': 0}, xt['muc_do'])
     s3.questions[0].text += ' (sửa)'
     from core.muc_do import RULESET_VERSION
@@ -180,7 +186,7 @@ try:
     r2 = {x['id']: x for x in x2['cau']}
     check('sửa đề → mức cũ thành "duyệt cho bản đề cũ"; đề xuất AI chưa duyệt được đếm riêng',
           r2[s3.questions[0].id]['lv']['approved'] == {} and r2[s3.questions[0].id]['lv']['stale'] == {'chung': 'B'}
-          and x2['muc_do']['da_duyet'] == 12 and x2['muc_do']['duyet_ban_cu'] == 1
+          and x2['muc_do']['da_duyet'] == 15 and x2['muc_do']['duyet_ban_cu'] == 1
           and x2['muc_do']['ai_cho_duyet'] == 1, x2['muc_do'])
 
     # ───────────────────────── D. ĐIỂM CUỐI ─────────────────────────
@@ -222,7 +228,7 @@ try:
           sorted(os.listdir(EXP)) == sorted(f['name'] for f in j['files']) and len(da_chep) == 3 and
           j['saved_to'] == ['(thử) Downloads'], os.listdir(EXP))
     check('xuất: bộ soát bộ ba sạch, đếm đúng', j['soat'] == [] and (j['so_cau'], j['so_vi_du']) == (11, 1) and
-          j['muc_do'] == {'NB': 3, 'TH': 6, 'VD': 4, 'VDC': 1} and j['danh_so'] == 'giu', j['soat'])
+          j['muc_do'] == {'NB': 4, 'TH': 7, 'VD': 5, 'VDC': 1} and j['danh_so'] == 'giu', j['soat'])
     hs = os.path.join(EXP, f'{ten} - Bản HS.docx')
     gv = os.path.join(EXP, f'{ten} - Bản GV.docx')
     check('Bản HS: đúng số dòng kẻ đã đặt, không có lời giải; Bản GV: có lời giải, không dòng kẻ',
@@ -324,18 +330,68 @@ try:
     check('tải file: không ra khỏi thư mục xuất', c.get('/api/tailieu/tai/..%2F..%2Fapp.py').status_code == 404 and
           c.get('/api/tailieu/tai/../documents.db').status_code == 404)
 
+    # ───────────────────────── Đ. ĐỔI FORM ─────────────────────────
+    print('Đ. Đổi form trong app (bộ máy giả, không gọi Word)')
+    import time
+    import importlib
+    DF = importlib.import_module('tai_lieu.doi_form')      # tai_lieu.doi_form là HÀM cùng tên với mô-đun
+    import fitz
+    goi_df, that = [], DF.doi_form
+
+    def df_gia(nguon, thu_muc, ten=None, bao=None, **kw):
+        goi_df.append(kw)
+        bao('Word đang cắt trang')
+        if kw.get('trang') == (99, 99):
+            raise ValueError('file chỉ có 28 trang')
+        duong = os.path.join(thu_muc, ten + '.pdf')
+        with fitz.open() as f:
+            f.new_page().insert_text((72, 90), 'Trang thu')
+            f.save(duong)
+        return {'pdf': duong, 'docx': None, 'khoi': kw['khoi'], 'so_trang_goc': 28, 'so_trang': 1, 'so_dong_ke': 216, 'loi': [], 'ghi_chu': [],
+                'can_xem': [(1, ['trống 40% cuối trang'])], 'da_bo': [('chữ rác không nhìn thấy', 'abc'), ('khối rỗng', '')], 'doc_san': {'ok': True, 'so_cau': 140, 'so_hinh': 47}}
+    DF.doi_form = df_gia
+
+    def doi(ten='Lớp 11 – Bài 16.docx', **form):
+        r = c.post('/api/doi-form', data={'file': (io.BytesIO(b'PK'), ten), **form}, content_type='multipart/form-data')
+        j = r.get_json()
+        for _ in range(100):
+            if 'id' not in j:
+                return r.status_code, j
+            v = c.get('/api/doi-form/' + j['id']).get_json()
+            if v['xong']:
+                return j['id'], v
+            time.sleep(.05)
+    try:
+        vid, v = doi(trang=' 1 – 28 ', hinh='Minh họa 18 = 0,8; Câu 5=1')
+        k = v.get('kq') or {}
+        check('đổi form: đúng dải trang, khối nhận từ tên file, tỉ lệ hình', goi_df[-1] == {
+            'trang': (1, 28), 'hinh': {'Minh họa 18': .8, 'Câu 5': 1.0}, 'luu_word': False, 'khoi': 11}, goi_df)
+        check('trả số liệu, trang nên xem, ảnh; không lộ đường dẫn máy chủ', k.get('so_trang') == 1 and k['can_xem'][0][0] == 1 and k['anh']
+              and k['da_bo'][0] == {'ly_do': 'chữ rác không nhìn thấy', 'n': 1, 'chu': ['abc']}
+              and TMP not in json.dumps(v) and 'duong' not in json.dumps(v), v)
+        check('tải được PDF và ảnh, tên lạ thì 404', c.get(f'/api/doi-form/{vid}/pdf').data[:4] == b'%PDF'
+              and c.get(f'/api/doi-form/{vid}/{k["anh"][0]}').status_code == 200 and c.get(f'/api/doi-form/{vid}/goc.docx').status_code == 404)
+        _, v2 = doi()
+        check('chạy lần nữa không đè file lần trước', v2['kq']['files'][0]['name'] != '' and goi_df[-1]['trang'] is None)
+        check('bộ máy báo lỗi → câu báo rõ, việc sau vẫn chạy', doi(trang='99')[1].get('loi') == 'file chỉ có 28 trang' and 'kq' in doi()[1])
+        check('nhập sai: .doc, trang ngược, tỉ lệ hình lạ → 400', [doi(**x)[0] for x in (
+            {'ten': 'a.doc'}, {'trang': '9-3'}, {'trang': 'abc'}, {'hinh': 'Câu 5=9'}, {'hinh': 'Câu 5'})] == [400] * 5)
+        check('việc không còn → 404, có lời nhắc', c.get('/api/doi-form/khongco').status_code == 404)
+    finally:
+        DF.doi_form = that
+
     # ───────────────────────── E. GIAO DIỆN ─────────────────────────
     print('E. Giao diện: phần tử và hàm khớp nhau')
     html = io.open(os.path.join(APP, 'templates', 'index.html'), encoding='utf-8').read()
     js = io.open(os.path.join(APP, 'static', 'app.js'), encoding='utf-8').read()
     ids_html = set(re.findall(r'\bid="([^"]+)"', html))
-    can = set(re.findall(r"\$\('((?:tl|tach)-[^']+)'\)", js))
+    can = set(re.findall(r"\$\('((?:tl|tach|form)-[^']+)'\)", js))
     can |= {pre + k for pre in ('tl-d-', 'tl-m-') for k in ('mcq', 'tf', 'short', 'essay', 'vi_du')}
     can |= {'tl-ban-goc', 'tl-ban-hs', 'tl-ban-gv'}
     can = {i for i in can if not i.endswith('-')}
     thieu = sorted(can - ids_html)
     check(f'mọi phần tử app.js gọi tới ({len(can)}) đều có trong index.html', not thieu, thieu)
-    ham_html = set(re.findall(r'on(?:click|change|drop)="(?:[^"]*?;)?\s*((?:tl|tach)[A-Za-z]+|openTL|openTach|doExportTL)\(', html))
+    ham_html = set(re.findall(r'on(?:click|change|drop)="(?:[^"]*?;)?\s*((?:tl|tach|form)[A-Za-z]+|openTL|openTach|openForm|doExportTL)\(', html))
     ham_js = set(re.findall(r'^(?:async )?function (\w+)\(', js, re.M))
     check(f'mọi hàm index.html gọi ({len(ham_html)}) đều có trong app.js', ham_html and ham_html <= ham_js,
           sorted(ham_html - ham_js))

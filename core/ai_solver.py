@@ -173,7 +173,8 @@ def _parse_solutions(text: str, num_to_id: dict) -> dict:
         sol = parts[i + 1].strip() if i + 1 < len(parts) else ''
         qid = num_to_id.get(num)
         if qid and sol:
-            solutions[qid] = sol
+            # AI gom khối hình xuống cuối bài ("[CÂU 2] [HÌNH] {…}") → nối vào lời giải đã có, không ghi đè
+            solutions[qid] = solutions[qid] + '\n' + sol if qid in solutions and re.match(r'[*`\s]*\[\s*H[ÌI]NH', sol) else sol
     return solutions
 
 
@@ -299,13 +300,21 @@ def claude_text(msg) -> str:
     return ''.join(b.text for b in msg.content if getattr(b, 'type', '') == 'text').strip()
 
 
-def _call_claude(prompt: str, model: str, api_key: str,
-                 max_tokens: int = 16000, system: str = None, images=None) -> str:
-    """max_tokens gồm cả phần suy nghĩ của model 5.x — đặt thấp thì hết hạn mức trước khi
-    viết ra chữ nào."""
+CLAUDE_MAX_TOKENS = 32000    # gồm cả phần suy nghĩ của model 5.x: đặt thấp thì hết chỗ trước khi viết ra chữ nào
+
+
+CLAUDE_DEM = []              # mỗi lượt gọi: (model, chữ vào, chữ vào lấy từ bộ đệm, chữ ra), để đo chi phí
+
+
+def _call_claude(prompt: str, model: str, api_key: str, max_tokens: int = CLAUDE_MAX_TOKENS,
+                 system: str = None, images=None, effort: str = None, schema: dict = None) -> str:
+    """Gọi khóa Claude của Thầy. Nhận câu trả lời theo dòng chảy nên câu dài không bị đứt vì quá
+    giờ; thư viện tự chờ và gọi lại khi vướng giới hạn tốc độ, máy chủ bận, rớt mạng (max_retries);
+    đứt giữa chừng thì ở đây gọi lại. Lời dặn hệ thống được lưu đệm: các phần sau của cùng một đề
+    chỉ trả khoảng 1/10 giá cho đoạn đó. schema: buộc trả đúng khuôn JSON này (không còn JSON hỏng vì
+    dấu ngoặc kép lẫn trong câu chữ)."""
     import anthropic
     import base64
-    client = anthropic.Anthropic(api_key=api_key)
     content = prompt
     if images:
         content = [{'type': 'text', 'text': prompt}]
@@ -315,29 +324,69 @@ def _call_claude(prompt: str, model: str, api_key: str,
             content.append({'type': 'image', 'source': {
                 'type': 'base64', 'media_type': 'image/png',
                 'data': base64.b64encode(b).decode()}})
-
-    for attempt in range(4):
+    cfg = {'effort': effort} if effort else {}
+    if schema:
+        cfg['format'] = {'type': 'json_schema', 'schema': schema}
+    kw = {'output_config': cfg} if cfg else {}
+    client = anthropic.Anthropic(api_key=api_key, max_retries=3,
+                                 timeout=anthropic.Timeout(600, connect=20, read=180))
+    for lan in range(2):
+        da_mo = False
         try:
-            msg = client.messages.create(
-                model=model,
-                max_tokens=max_tokens,
-                system=system or SYSTEM_PROMPT,
-                messages=[{'role': 'user', 'content': content}]
-            )
-            return claude_text(msg)
-
-        except anthropic.RateLimitError as e:
-            wait = float(getattr(e.response, 'headers', {}).get('retry-after', 30))
-            wait += random.uniform(0, 5)
-            time.sleep(wait)
-
-        except anthropic.APIStatusError as e:
-            if e.status_code == 529:
-                time.sleep((2 ** attempt) + random.uniform(0, 2))
-            else:
+            with client.messages.stream(
+                    model=model, max_tokens=max_tokens,
+                    system=[{'type': 'text', 'text': system or SYSTEM_PROMPT,
+                             'cache_control': {'type': 'ephemeral'}}],
+                    messages=[{'role': 'user', 'content': content}], **kw) as st:
+                da_mo = True
+                msg = st.get_final_message()
+            break
+        except (anthropic.APIConnectionError, anthropic.APIStatusError) as e:
+            # Chưa mở được dòng chảy: thư viện đã tự thử lại đủ số lần. Đứt giữa chừng thì gọi lại một lần.
+            if not da_mo or lan or not claude_loi_tam(e):
                 raise
+            time.sleep(3 + random.uniform(0, 2))
+    u = msg.usage
+    CLAUDE_DEM.append((model, u.input_tokens, getattr(u, 'cache_read_input_tokens', 0) or 0, u.output_tokens))
+    out = claude_text(msg)
+    if getattr(msg, 'stop_reason', '') == 'schema_enforcement_failed':
+        raise RuntimeError('Claude không trả được đúng khuôn kết quả.')
+    if not out and getattr(msg, 'stop_reason', '') == 'max_tokens':
+        raise RuntimeError('Claude suy nghĩ hết hạn mức chữ, chưa viết ra câu trả lời.')
+    return out
 
-    raise RuntimeError('Claude API không phản hồi sau 4 lần thử.')
+
+def claude_loi_tam(err) -> bool:
+    """Vướng giới hạn tốc độ, máy chủ bận, rớt mạng: gọi lại sau thì được."""
+    import anthropic
+    ma = getattr(err, 'status_code', 0) or 0
+    return (isinstance(err, anthropic.APIConnectionError) or ma in (408, 429) or ma >= 500
+            or 'overloaded' in str(err).lower())
+
+
+def claude_noi(err) -> str:
+    """Lỗi của khóa Claude → câu tiếng Việt cho Thầy."""
+    low, ma = str(err).lower(), getattr(err, 'status_code', 0) or 0
+    if 'credit balance' in low or 'billing' in low:
+        return 'khóa Claude đã hết tiền (credit balance), Thầy nạp thêm ở console.anthropic.com'
+    if ma == 401 or 'authentication_error' in low or 'invalid x-api-key' in low:
+        return 'Claude không nhận khóa này, Thầy kiểm lại khóa trong Cài đặt'
+    if ma == 429 or 'rate_limit' in low:
+        return 'khóa Claude đang vướng giới hạn tốc độ, Thầy chờ một phút rồi bấm lại'
+    if ma >= 500 or 'overloaded' in low:
+        return 'máy chủ Claude đang quá tải, Thầy chờ ít phút rồi bấm lại'
+    if 'connection' in low or 'timed out' in low:
+        return 'không kết nối được tới Claude, Thầy kiểm lại mạng'
+    return str(err).strip().replace('\n', ' ')[:200]
+
+
+def claude_hong_khoa(err) -> bool:
+    """Lỗi của cả khóa Claude (hết tiền, khóa sai, không có quyền dùng model): phần nào của đề cũng
+    sẽ hỏng y như vậy. Các lỗi còn lại chỉ thuộc về phần đang gọi."""
+    low = str(err).lower()
+    return (getattr(err, 'status_code', 0) in (401, 403, 404)
+            or any(k in low for k in ('credit balance', 'billing', 'authentication_error',
+                                      'invalid x-api-key', 'permission_error', 'not_found_error')))
 
 
 def _stream_claude(prompt: str, model: str, api_key: str,
@@ -500,14 +549,14 @@ def _vision_solve_one(q: Question, model: str,
                       gemini_key: str = '', scope_text: str = '',
                       ctx_text: str = '', ctx_images: list = None,
                       skip_router: bool = False, claude_key: str = '',
-                      notices: list = None) -> str | None:
+                      notices: list = None, them: str = '') -> str | None:
     """Giải 1 câu CÓ HÌNH bằng Vision (gửi kèm ảnh). Hình của từng PHƯƠNG ÁN (câu
     "4 phương án là 4 đồ thị") gửi kèm nhãn "Phương án X:" ngay trước ảnh để model
     biết ảnh nào của phương án nào. Trả lời giải hoặc None.
     skip_router: lượt giải này đã biết 9Router hết lượt → đi thẳng khóa Gemini.
     claude_key: Thầy chọn model claude-* → dùng trước; không thì là đường CUỐI CÙNG
     (khóa trả tiền — chỉ dùng khi 9Router lẫn khóa Gemini đều không đọc được).
-    notices: nhận câu báo khi đã dùng tới đường trả tiền."""
+    notices: nhận câu báo khi đã dùng tới đường trả tiền. them: phần dặn nối vào cuối (vẽ hình lời giải)."""
     from core.model_chain import (cooldown_for, is_dead, looks_dead, looks_down, looks_exhausted,
                                   mark_dead, mark_router_down, router_down, vision_models)
     import os, base64
@@ -554,6 +603,7 @@ def _vision_solve_one(q: Question, model: str,
     # lại bằng Vision và ĐÈ lên đáp án text, bỏ sót là vỡ ràng buộc
     if scope_text:
         qtext = scope_text + '\n\n=== CÂU HỎI ===\n' + qtext
+    qtext += them
 
     def _via_router(mdl):
         from openai import OpenAI
@@ -660,8 +710,8 @@ def _vision_clean(text: str, number: int) -> str:
                   flags=re.DOTALL | re.IGNORECASE).strip()
     m = re.search(r'\[\s*c[âa]u\s*' + str(number) + r'\s*\]\s*:?\s*(.+)', text,
                   flags=re.DOTALL | re.IGNORECASE)
-    if m:
-        return m.group(1).strip()
+    if m:                                       # số câu lặp lại giữa bài (trước khối hình) thì bỏ
+        return re.sub(r'\*{0,2}\[\s*c[âa]u\s*' + str(number) + r'\s*\]\*{0,2}\s*:?', '', m.group(1), flags=re.IGNORECASE).strip()
     return re.sub(r'^\*{0,2}\[\s*c[âa]u\s*\d+\s*\]\*{0,2}\s*:?\s*', '', text,
                   flags=re.IGNORECASE).strip()
 
@@ -710,6 +760,7 @@ SOLVE_WORKERS_DIRECT = 3   # MỘT khóa Gemini trực tiếp: hạn mức theo 
 SOLVE_CHUNK_MAX = 8        # tối đa số câu / lượt gọi (nhiều hơn → chia thêm vòng)
 SOLVE_CHUNK_MIN = 3        # ít câu quá thì gộp lại (mỗi lượt gọi tốn ~2–3 s khởi động)
 SOLVE_FILL_ROUNDS = 2      # số vòng giải bù câu còn thiếu
+LAP_LAI = 3                # số phần đề hỏng liền nhau thì bỏ hẳn đường gọi (khi còn đường khác)
 
 
 def _real_claude_key(k: str) -> bool:
@@ -762,10 +813,38 @@ class _SolveRoute:
         self.notices = []
         self.last_error = ''
         self._lock = threading.Lock()
+        self._chet = set()                 # đường đã bỏ hẳn trong lượt này
+        self._hong_lien = {}               # đường → số phần hỏng liền nhau (lỗi riêng của phần đó)
+        self._luong = threading.local()    # đường mà LUỒNG này vừa gọi được
 
     def current(self):
         with self._lock:
             return self.routes[self.pos] if self.pos < len(self.routes) else None
+
+    def used(self) -> str:
+        """Tên đường vừa trả lời cho luồng đang gọi (mỗi phần đề chạy một luồng)."""
+        return getattr(self._luong, 'ten', '') or (self.current() or ('?',))[0]
+
+    def _loi_rieng(self, i: int, err: Exception) -> bool:
+        """Lỗi chỉ thuộc về PHẦN ĐỀ đang gọi → các phần khác vẫn đi đường này. Trước 26/12/2026 lỗi
+        nào cũng bỏ hẳn đường đang dùng: khóa Claude đứng cuối mà trục trặc một lần là cả trăm câu
+        còn lại không được gọi nữa. Hỏng LAP_LAI phần liền nhau mà còn đường khác thì mới bỏ."""
+        kind = self.routes[i][1]
+        low, tam = str(err).lower(), False
+        if kind == 'claude':
+            rieng, tam = not claude_hong_khoa(err), claude_loi_tam(err)
+        else:                                  # AI trả rỗng / Google chặn đúng nội dung phần này
+            tu = ('trả về rỗng', 'recitation')
+            if kind == 'gemini':
+                tu += ('safety', 'prohibited', 'finish_reason', 'response.text')
+            rieng = any(k in low for k in tu)
+        if not rieng:
+            return False
+        with self._lock:
+            n = self._hong_lien[i] = self._hong_lien.get(i, 0) + 1
+        # Đường cuối: câu nào hỏng riêng câu đó thì cứ đi tiếp; còn mất mạng / máy chủ sập liền
+        # LAP_LAI phần thì dừng, khỏi bắt Thầy chờ hàng chục phút
+        return n < LAP_LAI or (i + 1 >= len(self.routes) and not tam)
 
     def router_off(self) -> bool:
         """Lượt giải này không còn dùng 9Router (đã chuyển đường / model hết lượt)."""
@@ -788,9 +867,11 @@ class _SolveRoute:
         name, kind, mdl = self.routes[i]
         msg = str(err).strip().replace('\n', ' ')
         with self._lock:
+            self._chet.add(i)
             if self.pos == i:                  # luồng khác chưa chuyển đường
-                self.pos = i + 1
-                self.last_error = f'{name}: {msg[:200]}'
+                while self.pos in self._chet:
+                    self.pos += 1
+                self.last_error = f'{name}: {claude_noi(err) if kind == "claude" else msg[:200]}'
                 if self.pos < len(self.routes):
                     # Câu báo cho thầy ngắn gọn; chi tiết lỗi thô chỉ ghi log
                     if looks_dead(err):
@@ -818,13 +899,18 @@ class _SolveRoute:
                 mark_router_down(err)
 
     def call(self, prompt: str) -> str:
-        """Gọi AI cho 1 phần đề; đường hỏng thì tự chuyển đường kế và gọi lại phần đó."""
+        """Gọi AI cho 1 phần đề; đường hỏng thì tự chuyển đường kế và gọi lại phần đó. Lỗi chỉ
+        thuộc về phần này thì riêng phần này đi đường kế, các phần khác vẫn ở đường cũ."""
         from core.model_chain import is_dead, looks_dead, looks_exhausted, router_down
+        bo, loi = set(), ''
         while True:
             with self._lock:
                 i = self.pos
+                while i in bo or i in self._chet:
+                    i += 1
             if i >= len(self.routes):
-                raise RuntimeError(self.last_error or 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.')
+                raise RuntimeError(loi or self.last_error
+                                   or 'Chưa cấu hình API key. Vào Cài đặt → AI để nhập.')
             name, kind, mdl = self.routes[i]
             try:
                 if kind == 'router' and is_dead(mdl) and i + 1 < len(self.routes):
@@ -833,11 +919,46 @@ class _SolveRoute:
                 text = self._invoke(kind, mdl, prompt) or ''
                 if not text.strip():
                     raise RuntimeError('AI trả về rỗng')
-                if looks_dead(text=text) or looks_exhausted(text=text):
+                # Soi thông báo "hết lượt" trong câu trả lời; JSON thì không soi: mức độ của một câu thiếu
+                # hình ghi "insufficient_data" từng bị hiểu là hết hạn mức
+                if text.lstrip()[:1] not in ('{', '[') and (looks_dead(text=text) or looks_exhausted(text=text)):
                     raise RuntimeError(text.strip()[:200])
+                with self._lock:
+                    self._hong_lien[i] = 0
+                self._luong.ten = name
                 return text
             except Exception as e:  # noqa: BLE001
-                self._fail(i, e)
+                if not self._loi_rieng(i, e):
+                    self._fail(i, e)
+                    continue
+                bo.add(i)
+                loi = f'{name}: {claude_noi(e) if kind == "claude" else str(e).strip()[:200]}'
+                print(f'[AI] {loi} → riêng phần này thử đường khác', flush=True)
+                ke = next((r for k, r in enumerate(self.routes) if k > i and k not in self._chet), None)
+                if ke and ke[1] == 'claude':
+                    note = f'Có phần đề {name} không trả lời được → riêng phần đó gọi {ke[0]}.'
+                    with self._lock:
+                        if note not in self.notices:
+                            self.notices.append(note)
+
+
+class _HinhRoute(_SolveRoute):
+    """Xin mô tả hình vectơ cho câu đã giải: lời dặn riêng. Theo tiếp đường lượt giải đang dùng."""
+
+    @classmethod
+    def theo(cls, route):
+        r = cls('', *route.keys)
+        r.routes, r.pos, r._chet, r.notices = route.routes, route.pos, route._chet, route.notices
+        return r
+
+    def _invoke(self, kind: str, mdl: str, payload) -> str:
+        system, chu = payload
+        gemini_key, claude_key, niner_key, niner_url = self.keys
+        if kind == 'router':
+            return _call_9router(chu, mdl, niner_key, niner_url, system=system)
+        if kind == 'gemini':
+            return _call_gemini(chu, mdl, gemini_key, system=system)
+        return _call_claude(chu, mdl, claude_key, system=system, effort='low')
 
 
 class _ReviewRoute(_SolveRoute):
@@ -891,8 +1012,9 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
     """Lõi Giải bài dùng chung cho solve_document và stream_solve_document. Yield:
       {'type': 'chunk', 'text': …}            thông báo tiến độ
       {'type': 'notice', 'text': …}           đã tự chuyển đường gọi AI
-      {'type': 'partial', 'solutions': {…}, 'done': n, 'total': N}
-      {'type': 'done', 'solutions': {…}}  hoặc  {'type': 'error', 'text': …}"""
+      {'type': 'partial', 'solutions': {…}, 'figures': {q.id: [Image]}, 'done': n, 'total': N}
+      {'type': 'done', 'solutions': {…}, 'figures': {…}, 'hinh_loi': {q.id: lí do}}  hoặc  {'type': 'error', 'text': …}
+    khong_giai (trong 'done'): câu AI không giải được; giao diện không được đè dòng báo lên lời giải đang có."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from core.chuong_trinh import build_scope_prompt
 
@@ -915,18 +1037,38 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
     scope_text = build_scope_prompt(getattr(doc, 'ai_scope', None))
     workers = _workers(route)
     solutions, errors, told = {}, [], [0]
+    # Hình vectơ của lời giải (core/hinh_giai.py): câu nào cần, đề đầy đủ để đối chiếu dữ kiện AI khai
+    from core import hinh_giai as HG
+    so_cua = {qid: int(n) for n, qid in num_to_id.items()}
+    de_cua = {q.id: HG.de_day_du(q, context_for(s, q)[0] or q.shared_context)
+              for s in doc.sections for q in s.questions if q.id in so_cua}
+    can = {qid: HG.can_hinh(de) for qid, de in de_cua.items()}
+    figures, hinh_loi = {}, {}
+
+    def _tach_hinh(got):
+        for qid in list(got):
+            got[qid], ims, loi = HG.tach_va_ve(got[qid], de_cua.get(qid, ''))
+            if ims:
+                figures[qid] = [im.to_dict() for im in ims]
+            elif loi:
+                hinh_loi[qid] = loi
+            if not got[qid]:
+                del got[qid]
+        return got
 
     def _text_task(ids):
         prompt, _ = _build_full_prompt(doc, only_ids=set(ids))
+        prompt += HG.dan_ve({so_cua[i]: can[i] for i in ids if can.get(i)})
         got = _parse_solutions(route.call(prompt), num_to_id)
-        return {k: v for k, v in got.items() if k in ids}
+        return _tach_hinh({k: v for k, v in got.items() if k in ids})
 
     def _img_task(qid):
         q, ctx, imgs = img_items[qid]
+        them = {'them': HG.dan_ve({q.number: can[qid]})} if can.get(qid) else {}
         sol = _vision_solve_one(q, vision_model, niner_key, niner_url, gemini_key,
                                 scope_text, ctx, imgs, skip_router=route.router_off(),
-                                claude_key=claude_key, notices=route.notices)
-        return {qid: sol} if sol else {}
+                                claude_key=claude_key, notices=route.notices, **them)
+        return _tach_hinh({qid: sol}) if sol else {}
 
     def _notices():
         out = []
@@ -950,6 +1092,7 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
                 yield from _notices()
                 if got:
                     yield {'type': 'partial', 'solutions': got,
+                           'figures': {k: figures[k] for k in got if k in figures},
                            'done': len(solutions), 'total': total}
 
     text_ids = [qid for qid in order if qid not in img_items]
@@ -973,14 +1116,29 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
         if len(solutions) == before:
             break
 
+    # Câu bắt buộc có hình mà AI quên khai hoặc khai sai: hỏi lại đúng một lượt, chỉ xin mô tả hình
+    thieu = [qid for qid in order if can.get(qid) == 2 and qid in solutions and qid not in figures]
+    if thieu and route.current() is not None:
+        yield {'type': 'chunk', 'text': f'⏳ Đang vẽ hình cho {len(thieu)} lời giải…\n'}
+        r2 = _HinhRoute.theo(route)
+        kq = HG.hoi_ve([(i, de_cua[i], solutions[i], hinh_loi.get(i, '')) for i in thieu], lambda s, c: r2.call((s, c)))
+        moi = {i: [im.to_dict()] for i, (im, _loi) in kq.items() if im}
+        figures.update(moi)
+        hinh_loi.update({i: loi for i, (im, loi) in kq.items() if not im})
+        yield from _notices()
+        if moi:
+            yield {'type': 'partial', 'solutions': {}, 'figures': moi, 'done': len(solutions), 'total': total}
+    hinh_loi = {i: v for i, v in hinh_loi.items() if i not in figures and can.get(i) == 2}
+
     if not solutions:
         yield {'type': 'error',
                'text': errors[-1] if errors else (route.last_error or 'AI không trả lời được.')}
         return
-    for qid in order:
-        if qid not in solutions:
-            solutions[qid] = '[AI không giải được câu này — thử lại]'
-    yield {'type': 'done', 'solutions': solutions, 'notices': list(route.notices)}
+    khong_giai = [qid for qid in order if qid not in solutions]
+    for qid in khong_giai:
+        solutions[qid] = '[AI không giải được câu này — thử lại]'
+    yield {'type': 'done', 'solutions': solutions, 'figures': figures, 'hinh_loi': hinh_loi, 'khong_giai': khong_giai,
+           'notices': list(route.notices)}
 
 
 # ── Public API ────────────────────────────────────────────────────
@@ -989,10 +1147,11 @@ def solve_document(doc: Document,
                    gemini_key: str = '', claude_key: str = '',
                    niner_key: str = '', niner_url: str = 'http://localhost:20128/v1',
                    model_theory: str = None,
-                   model_exercise: str = None, notices: list = None) -> dict:
+                   model_exercise: str = None, notices: list = None, hinh: dict = None) -> dict:
     """Giải toàn đề (không stream — dùng cho giải 1 câu lẻ). Trả {q_id: lời giải}
     hoặc {'error': …}. Model: đề có tự luận / trả lời ngắn → model_exercise.
-    notices: nhận câu báo khi tự chuyển khóa (có thể là khóa trả tiền)."""
+    notices: nhận câu báo khi tự chuyển khóa (có thể là khóa trả tiền).
+    hinh: nhận {'figures': {q.id: [Image]}, 'hinh_loi': {q.id: lí do không vẽ}}."""
     model_theory = model_theory or _default_9router_model()
     model_exercise = model_exercise or _default_9router_model()
     has_tu_luan = any(s.type in ('tu_luan', 'tra_loi_ngan')
@@ -1003,6 +1162,8 @@ def solve_document(doc: Document,
         if ev['type'] == 'notice' and notices is not None:
             notices.append(ev['text'])
         if ev['type'] == 'done':
+            if hinh is not None:
+                hinh.update({k: ev[k] for k in ('figures', 'hinh_loi', 'khong_giai') if k in ev})
             return ev['solutions']
         if ev['type'] == 'error':
             return {'error': ev['text']}

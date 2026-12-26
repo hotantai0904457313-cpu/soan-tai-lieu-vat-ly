@@ -25,7 +25,7 @@ MUC = {'NB': 'B', 'TH': 'H', 'VD': 'VD', 'VDC': 'VDC', 'B': 'B', 'H': 'H'}
 KHOA_TL = {'tieu_de', 'khoi', 'so_dong', 'muc_do_da_duyet', 'phan', 'ghi_chu'}
 KHOA_PHAN = {'loai', 'nhan', 'loi_dan', 'cau', 'hinh', 'ghi_chu'}
 KHOA_CAU = {'so', 'vi_du', 'de', 'phuong_an', 'y', 'dap_an', 'loi_giai', 'muc_do', 'so_dong', 'hinh',
-            'hinh_phuong_an', 'du_lieu_chung', 'hinh_chung', 'nhom', 'nguon', 'ghi_chu', 'kiem'}
+            'hinh_giai', 'hinh_phuong_an', 'du_lieu_chung', 'hinh_chung', 'nhom', 'nguon', 'ghi_chu', 'kiem'}
 LOAI_PHAN = {'ly_thuyet': 'ly_thuyet', 'bai_tap': 'bai_tap', 'trac_nghiem': 'trac_nghiem_lua_chon',
              'dung_sai': 'dung_sai', 'tra_loi_ngan': 'tra_loi_ngan', 'tu_luan': 'tu_luan', 'khac': 'khac'}
 _CTRL = {'\x0c': r'\f', '\x08': r'\b', '\x07': r'\a', '\x0b': r'\v', '\t': r'\t'}
@@ -143,6 +143,16 @@ def json_thanh_tai_lieu(j: dict, thu_muc_hinh: str):
             q.images = _hinh(c.get('hinh'), thu_muc_hinh, noi, loi)
             if c.get('hinh_phuong_an'):
                 q.option_images = [_hinh(x, thu_muc_hinh, noi, loi) for x in c['hinh_phuong_an']]
+            for h in _danh_sach(c.get('hinh_giai')):        # tên file, hoặc mô tả hình vectơ để máy tự tính và vẽ
+                if isinstance(h, dict):
+                    from core import hinh_giai as HG
+                    im, ly_do = HG.ve_mo_ta(h, HG.de_day_du(q), q.ai_solution, thu_muc_hinh)
+                    if im:
+                        q.solution_images.append(im)
+                    else:
+                        loi.append(f'{noi}: chưa vẽ được hình lời giải — {ly_do}')
+                else:
+                    q.solution_images += _hinh(h, thu_muc_hinh, noi, loi)
             q.group_id = str(c.get('nhom') or '')
             q.shared_context = _chu(c.get('du_lieu_chung'), noi, loi)
             q.shared_images = _hinh(c.get('hinh_chung'), thu_muc_hinh, noi, loi)
@@ -172,9 +182,9 @@ def _ghi_muc_do(cho_muc, duyet, loi, cb):
     from core.muc_do import RULESET_VERSION
     from tai_lieu import _app
     for sec, q, _n, vi_tri, md, noi in cho_muc:
-        kind = _app.section_kind(sec)
+        kind = _app.kind_for_level(sec, q)
         if not kind:
-            cb.append(f'{noi}: ví dụ / câu trong phần lý thuyết không in mức độ')
+            cb.append(f'{noi}: đoạn lý thuyết, không phải câu hỏi nên không in mức độ')
             continue
         lv = _app.plan_question(sec, q, kind, vi_tri)['lv']
         if not isinstance(md, dict):

@@ -6,6 +6,7 @@
     python -m tai_lieu kiem "<file>.docx"            soi bản gốc sau VPT: kiểu đoạn / dấu trang còn không
     python -m tai_lieu tach "<file>.docx" [thư mục]  tách bản gốc (trước / sau VPT) → Bản HS + Bản GV
     python -m tai_lieu tu-word "<đề>.docx" [thư mục]  Word có sẵn (MathType / Equation) → bộ ba theo mẫu + PDF Bản HS
+    python -m tai_lieu doi-form "<tài liệu>.docx" [thư mục] [1-28]   đổi form cả tài liệu, giữ nguyên nội dung + số dòng kẻ
     python -m tai_lieu soat "<gốc>" "<HS>" "<GV>"    soát bộ ba theo bất biến S1–S8
 """
 import os
@@ -58,6 +59,17 @@ def main(argv):
             print(f'{k:6s} {bc[k] or bc["pdf_loi"]}')
         print(f'{bc["so_cau"]} câu, {bc["cong_thuc"]} công thức, {bc["hinh"]} hình · Bộ soát:',
               'SẠCH' if not bc['loi'] else '\n  '.join([''] + bc['loi']))
+        return 1 if bc['loi'] else 0
+    if lenh == 'doi-form' and a:
+        from tai_lieu import doi_form
+        tr = tuple(int(x) for x in a[2].split('-')) if len(a) > 2 else None
+        bc = doi_form(a[0], a[1] if len(a) > 1 else None, trang=tr)
+        print(f'{bc["so_trang_goc"]} → {bc["so_trang"]} trang, {bc["so_dong_ke"]} dòng kẻ\n{bc["pdf"] or ""}\n{bc["docx"] or ""}')
+        for x in bc['ghi_chu']:
+            print('  ! ' + x)
+        from tai_lieu.doc_san import dong_bao_cao
+        print('\n'.join(dong_bao_cao(bc.get('doc_san'))))
+        print('Bộ soát:', 'SẠCH' if not bc['loi'] else '\n  '.join([''] + bc['loi']))
         return 1 if bc['loi'] else 0
     if lenh == 'soat' and len(a) >= 3:
         loi = soat_bo_ba(a[0], a[1], a[2])

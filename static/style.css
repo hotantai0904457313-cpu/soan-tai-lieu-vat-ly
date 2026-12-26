@@ -360,7 +360,7 @@ body {
 .q-opt-images { display: flex; align-items: center; gap: 6px; flex-basis: 100%; padding-left: 30px; }
 .q-opt-images:empty { display: none; }
 .q-opt-img { position: relative; display: inline-block; }
-.q-opt-img img { height: 90px; max-width: 220px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: zoom-in; display: block; background: #fff; }
+.q-opt-img img { height: 90px; max-width: 220px; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: zoom-in; display: block; background: #fff; }
 .q-opt-img-x { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: none; border-radius: 50%;
   background: rgba(0,0,0,.6); color: #fff; font-size: 11px; line-height: 18px; padding: 0; cursor: pointer; }
 .q-opt-img-add { border: 1px dashed var(--border-strong); background: transparent; border-radius: var(--radius-sm); cursor: pointer;
@@ -716,6 +716,7 @@ body {
   padding: 10px 16px;
   border-radius: 8px;
   font-size: 13px;
+  overflow-wrap: anywhere;
   box-shadow: 0 4px 12px rgba(0,0,0,.2);
   animation: slideIn .25s ease;
   max-width: 320px;
@@ -1297,7 +1298,7 @@ button .ic + .ic { margin-left: -2px; }
 .panel-header .ph-btn.on { background: var(--mau-lam-nen); border-color: var(--xuat-line); color: var(--navy); }
 .ph-label { margin-left: 8px; }
 /* Lời dẫn của phần (sửa được): có nền khi đang gõ, như ô đề của câu */
-.sec-intro { margin-bottom: 10px; padding: 4px; border-radius: var(--radius-sm); font-family: var(--font-doc); font-size: var(--doc-fs); outline: none; }
+.sec-intro { white-space: pre-wrap; margin-bottom: 10px; padding: 4px; border-radius: var(--radius-sm); font-family: var(--font-doc); font-size: var(--doc-fs); outline: none; }
 .sec-intro:focus { background: var(--white); box-shadow: 0 0 0 2px var(--accent); }
 /* Cửa sổ hẹp: đầu ngăn giữ một hàng — tên ngăn co lại (…), huy hiệu và nút không xuống dòng */
 .ph-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1406,7 +1407,7 @@ button .ic + .ic { margin-left: -2px; }
 .section-header { font-size: 12pt; }
 .doc-title-input { font-size: 14pt; }
 #editor-content .katex, #original-body .katex { font-size: var(--doc-katex); }
-.theory-block { font-size: var(--doc-fs); line-height: 1.55; }
+.theory-block { font-size: var(--doc-fs); line-height: 1.55; white-space: pre-line; }
 
 /* ══ Đợt 3 giao diện (25/12/2026): ngăn phải theo ngữ cảnh · thẻ câu gọn · thanh AI lên trên vùng soạn ══ */
 #main { --ctx-w: 340px; }
@@ -1524,7 +1525,7 @@ button .ic + .ic { margin-left: -2px; }
 #scope-modal .modal-header > .ic:first-child { background: var(--ai-bg); color: var(--ai-dark); }
 #settings-modal .modal-header > .ic:first-child, #save-meta-modal .modal-header > .ic:first-child { background: var(--navy-light); color: var(--navy); }
 #p2w-modal .modal-header > .ic:first-child, #p2md-modal .modal-header > .ic:first-child,
-#docximg-modal .modal-header > .ic:first-child, #tach-modal .modal-header > .ic:first-child { background: var(--mau-cam-nen); color: var(--navy-dark); }
+#docximg-modal .modal-header > .ic:first-child, #form-modal .modal-header > .ic:first-child, #tach-modal .modal-header > .ic:first-child { background: var(--mau-cam-nen); color: var(--navy-dark); }
 .modal-header button {
   display: inline-flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; border-radius: var(--radius-sm);
@@ -1561,7 +1562,7 @@ button .ic + .ic { margin-left: -2px; }
    Cỡ hộp: 520 (biểu mẫu nhỏ) · 640 (công cụ, phạm vi, cài đặt) · 1240 (Xuất).
    Nhịp dọc: thân hộp có lớp .nhip → mọi khối cách nhau đúng 12 px, khối con không tự đặt margin. */
 [hidden] { display: none !important; }
-#tach-modal .modal-box, #p2w-modal .modal-box, #p2md-modal .modal-box, #docximg-modal .modal-box,
+#tach-modal .modal-box, #form-modal .modal-box, #p2w-modal .modal-box, #p2md-modal .modal-box, #docximg-modal .modal-box,
 #scope-modal .modal-box, #settings-modal .modal-box { width: 640px; }
 .modal-body.nhip { display: flex; flex-direction: column; gap: 12px; }
 .modal-body.nhip > * { flex-shrink: 0; margin: 0; }
@@ -1656,6 +1657,24 @@ body:has(#xuat-modal.show) #toast-container { right: auto; left: 20px; }
   .xuat-muc .az-top { grid-template-columns: 1fr; gap: 0; }
   .xuat-muc .az-tbl { display: block; overflow-x: auto; }
 }
+/* Hộp thoại Đổi form */
+.form-hang { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.form-hang .form-group { flex: 0 1 170px; margin: 0; }
+.form-hang .form-rong { flex: 1 1 260px; }
+.form-anh { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.form-anh img { max-width: 100%; max-height: 240px; border: 1px solid var(--border); border-radius: 6px; cursor: zoom-in; }
+
+/* Hình của lời giải: nằm dưới chữ lời giải, chỉ in cùng lời giải */
+.sol-hinh { display: flex; flex-wrap: wrap; gap: 10px; }
+.sol-hinh:empty { display: none; }
+.sol-hinh-o { position: relative; margin: 8px 0 2px; }
+.sol-hinh-o img { display: block; max-width: 100%; border: 1px solid var(--ai-line); border-radius: 6px; background: #fff; cursor: zoom-in; }
+.sol-hinh-o figcaption { font-size: 12px; color: var(--text-faint); margin-top: 3px; }
+.sol-hinh-xoa { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: none; border-radius: 50%;
+  background: rgba(0, 0, 0, .6); color: #fff; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.sol-hinh-o:hover .sol-hinh-xoa, .sol-hinh-xoa:focus-visible { opacity: 1; }
+#loading-dung { margin-top: 4px; }
+
 /* Khối ẩn sẵn — JS hiện bằng style.display. Để CUỐI tệp cho thắng các display ở trên. */
 .an-san { display: none; }
 .modal-body.nhip > .an-san { display: none; }

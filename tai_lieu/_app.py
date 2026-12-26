@@ -44,6 +44,11 @@ def duong_hinh(img, tmp_dir: str):
     return _raster_path(os.path.join(IMG_DIR, getattr(img, 'filename', '') or ''), tmp_dir)
 
 
+def rong_hinh_giai(imgs) -> float:
+    from core.exporter import rong_hinh_giai_cm
+    return max(rong_hinh_giai_cm(im) for im in imgs)
+
+
 def img_missing(img) -> bool:
     from core.azota_export import _img_missing
     return _img_missing(img)
@@ -57,6 +62,11 @@ def plan_question(sec, q, kind, n):
 def section_kind(sec):
     from core.azota_export import _section_kind
     return _section_kind(sec)
+
+
+def kind_for_level(sec, q):
+    from core.azota_export import kind_for_level as f
+    return f(sec, q)
 
 
 def split_options_from_text(text, options):
@@ -156,3 +166,42 @@ def tai_lieu_moi():
     """(Document, Section, Question) — mô hình tài liệu của app."""
     from core.document_model import Document, Section, Question
     return Document, Section, Question
+
+
+# ── bản đọc sẵn (doc_san.py) ─────────────────────────────────────────────────
+
+def cong_thuc_hong(latex: str) -> str:
+    """Lý do một công thức LaTeX không hợp lệ; '' = ổn."""
+    from core.page_gate import span_problem
+    loi = span_problem(latex)
+    return '' if 'dấu' in loi and 'chữ có' in loi else loi      # chữ Việt trong \text{} là hợp lệ khi hiển thị và khi gửi AI
+
+
+def kho_doc_san():
+    """Thư mục cất bản đọc sẵn của app; None khi chạy từ bản đóng gói (không có app)."""
+    goc = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(goc, 'data', 'doc_san') if os.path.isfile(os.path.join(goc, 'app.py')) else None
+
+
+def an_logo(page):
+    from core.figure_rules import hide_decor_images
+    hide_decor_images(page)
+
+
+def cat_hinh(page, khung, ten: str):
+    """Cắt một khung của trang PDF → dict Image của app (file nằm trong kho ảnh của app); hỏng → None."""
+    import fitz
+    from core import importer
+    from core.figure_rules import crop_png
+    r = fitz.Rect(*khung)
+    b = crop_png(page, r)
+    if not b:
+        return None
+    with open(os.path.join(importer.IMG_DIR, ten + '.png'), 'wb') as f:
+        f.write(b)
+    return {'filename': ten + '.png', 'width': round(r.width * 3), 'height': round(r.height * 3)}
+
+
+def document_tu_dict(d: dict):
+    from core.document_model import Document
+    return Document.from_dict(d)

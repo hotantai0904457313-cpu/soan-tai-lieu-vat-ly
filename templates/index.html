@@ -58,7 +58,7 @@
     <button class="rail-btn" id="rail-nhap" onclick="triggerImportAny()"
             title="Nhập đề từ file Word, PDF hoặc ảnh — tự nhận loại file"><i class="ic-o mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg></i><span>Nhập đề</span></button>
     <button class="rail-btn" id="rail-cong-cu" onclick="toggleRailMenu(event)" aria-haspopup="true" aria-expanded="false"
-            title="PDF sang Word, PDF sang Markdown, tách hình, tách bản"><i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cong-cu"></use></svg></i><span>Công cụ</span></button>
+            title="PDF sang Word, PDF sang Markdown, tách hình, đổi form, tách bản"><i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cong-cu"></use></svg></i><span>Công cụ</span></button>
     <div class="rail-spacer"></div>
     <button class="rail-btn" id="rail-cai-dat" onclick="openSettings()"
             title="Khóa AI, model, thông tin trường, thư mục lưu"><i class="ic-o mau-tim"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg></i><span>Cài đặt</span></button>
@@ -75,6 +75,9 @@
     </button>
     <button role="menuitem" onclick="closeRailMenu();openDocxImg()">
       <i class="ic-o mau-hong"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-hinh"></use></svg></i><span><b>Tách hình theo câu</b><small>Word bài tập → số câu + hình đã làm nét</small></span>
+    </button>
+    <button role="menuitem" onclick="closeRailMenu();openForm()">
+      <i class="ic-o mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-mau"></use></svg></i><span><b>Đổi form sang mẫu Lớp lý Thầy Tài</b><small>Chuyên đề Word → PDF theo mẫu · giữ nguyên nội dung, số dòng kẻ</small></span>
     </button>
     <button role="menuitem" onclick="closeRailMenu();openTach()">
       <i class="ic-o mau-vang"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tach"></use></svg></i><span><b>Tách bản HS / GV</b><small>Bản gốc đã chạy VPT → Bản HS + Bản GV</small></span>
@@ -449,6 +452,52 @@
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('tach-modal')">Đóng</button>
       <button class="btn btn-primary" id="tach-start-btn" onclick="tachStart()" disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-keo"></use></svg> Tách bản</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL ĐỔI FORM ═══════════════════════════════════════════ -->
+<div class="modal-overlay" id="form-modal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-mau"></use></svg> Đổi form sang mẫu Lớp lý Thầy Tài
+      <button onclick="closeModal('form-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
+    </div>
+    <div class="modal-body nhip">
+      <div class="hop-tha" id="form-dropzone"
+           onclick="document.getElementById('form-file').click()"
+           ondragover="event.preventDefault();this.classList.add('drag')"
+           ondragleave="this.classList.remove('drag')"
+           ondrop="formDrop(event)">
+        <input hidden type="file" id="form-file" accept=".docx" onchange="formPick(this.files)">
+        <div class="tha-ten"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg> Kéo thả file Word chuyên đề, đề cương vào đây, hoặc bấm để chọn</div>
+        <div class="tha-ghi">Lý thuyết, bảng, ví dụ, bài tập đều được · công thức MathType và hình chép nguyên</div>
+      </div>
+      <div class="ten-file an-san" id="form-name"></div>
+      <div class="form-hang">
+        <div class="form-group">
+          <label for="form-trang">Trang</label>
+          <input type="text" id="form-trang" placeholder="1-28, để trống là cả file" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label for="form-khoi">Khối</label>
+          <select id="form-khoi"><option value="">Tự nhận</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select>
+        </div>
+        <div class="form-group form-rong">
+          <label for="form-hinh">Thu nhỏ hình của một câu (nếu cần)</label>
+          <input type="text" id="form-hinh" placeholder="Minh họa 18 = 0,8; Câu 5 = 0,7" autocomplete="off">
+        </div>
+      </div>
+      <label class="o-tick"><input type="checkbox" id="form-word"> Lưu kèm file Word để sửa tay</label>
+      <div class="trang-thai an-san" id="form-status" aria-live="polite"></div>
+      <div class="ghi-chu">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-thong-tin"></use></svg> Không dùng AI nên không tốn lượt. Nội dung, thứ tự và số dòng kẻ từng câu giữ như file của Thầy; máy đối chiếu lại rồi mới giao.
+        Cần Word trên máy, file 28 trang mất khoảng một phút, chạy lại nhanh hơn.
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('form-modal')">Đóng</button>
+      <button class="btn btn-primary" id="form-start-btn" onclick="formStart()" disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-mau"></use></svg> Đổi form</button>
     </div>
   </div>
 </div>
@@ -1037,6 +1086,7 @@
 <div id="loading-overlay">
   <div class="loading-spinner"></div>
   <div id="loading-text">Đang xử lý...</div>
+  <button id="loading-dung" class="btn" type="button" hidden>Dừng</button>
 </div>
 
 <!-- ══ TOAST ════════════════════════════════════════════════════ -->

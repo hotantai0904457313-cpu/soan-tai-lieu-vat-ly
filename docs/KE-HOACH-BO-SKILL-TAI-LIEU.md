@@ -3,6 +3,8 @@
 > Lập 24/12/2026. Thầy đã duyệt kế hoạch cùng ngày. **Mỗi sản phẩm đưa ra phải dừng chờ Thầy duyệt và chốt rồi mới làm tiếp.**
 > Mỗi giai đoạn làm ở một phiên riêng (quy ước tiết kiệm token).
 >
+> **(25–26/12/2026, làm xong, CHƯA DUYỆT) Việc phát sinh: đổi form cả chuyên đề Word (`tl_doi_form.py`) + PDF liên kết với app, nhập vào là có đề, AI không đọc lại — mục 15.**
+>
 > **✅ CẢ 5 GIAI ĐOẠN ĐÃ XONG VÀ ĐÃ DUYỆT (25/12/2026).** Việc còn treo: chạy VPT thật trên bộ đề ôn, in giấy, thử skill trên claude.ai; tuỳ chọn thêm nút trong app cho GĐ 4 và GĐ 5.
 >
 > **✅ GĐ 5 (SKILL `tong-hop-de-on`: NHIỀU PDF → BỘ ĐỀ ÔN) — THẦY DUYỆT 25/12/2026** (theo báo cáo, giữ các lựa chọn đề nghị). Đã làm gì, đã kiểm / CHƯA kiểm, các điểm đã chốt: `docs/GD5-TONG-HOP-DE-ON.md`. Bộ đề thử `docs/mau-tai-lieu/mau-de-on/` chỉ có trên máy Thầy, không lên kho (đề của người khác, kho công khai).
@@ -405,3 +407,92 @@ Nhiều tuỳ chọn hơn (tiêu đề, khối, số dòng kẻ, thêm đáp án
 - Đường `$…$` hiện có: ý a)–d) dài vừa kín một dòng thì ô □ Đ □ S bị đẩy ra ngoài lề phải. Đường Word có sẵn đã chừa chỗ; đường cũ chưa đổi vì đó là mẫu Thầy đã duyệt.
 - `prepare_word_math` (đường `$…$`): `$\Delta t = 1,5$ s $= 1,5T$` ra thừa một cặp `$$` ở cuối; `$2A\left(…\right)$` thành 2 ampe. Đã tái hiện lại, CHƯA sửa.
 - Phần chung của GĐ 5 đã ghép, lỗi hình đứng của `tl_dung.py` đã sửa: `docs/GD5-TONG-HOP-DE-ON.md` mục 6.
+
+---
+
+## 15. ĐỔI FORM CẢ CHUYÊN ĐỀ + LIÊN KẾT PDF ↔ APP (25/12/2026, chiều – tối) — CHƯA DUYỆT
+
+### 15.1 Việc phát sinh
+
+Thầy đưa `CHƯƠNG 3_HS.docx` (119 trang, MathType) và bảo: xuất PDF trang 1–28 theo form Lớp lý Thầy Tài (đầu trang, khẩu ngữ, màu), không đổi nội dung, gọn trang được càng tốt. Bản đã giao: `CHƯƠNG 3_HS - Bài 16 (Lớp lý Thầy Tài).pdf` cùng thư mục, **21 trang**, dựng bằng script viết riêng cho file này. Trong lúc làm Thầy dặn ba điều, từ nay là quy tắc:
+
+1. **Số dòng kẻ của từng câu giữ đúng bản gốc** (Thầy đã ước lượng theo độ dài bài giải).
+2. **Phải soát hình lệch / rớt xuống chân trang.**
+3. Rút kinh nghiệm vào skill để lần sau nhanh và tốt hơn; và **PDF đã đổi form phải liên kết với app** (mục 15.6).
+
+### 15.2 Đã làm (phần đổi form)
+
+- `tai_lieu/doi_form.py` (quy tắc F1–F6 ở đầu file), `tai_lieu/soat_form.py`, lệnh `python -m tai_lieu doi-form`, script `skill/tai-lieu-bai-tap-cong-cu/scripts/tl_doi_form.py`, mục "Đường đổi form" trong `skill/tai-lieu-bai-tap/SKILL.md`, dòng mới ở bảng 15.4 của `CLAUDE.md`.
+- Cách chạy: Word chạy ẩn đánh dấu đúng dải trang và in bản gốc ra PDF → đếm dòng kẻ từng cụm trên PDF gốc → đọc từng khối Word thành "hạt" (ký tự, tab, khối công thức, hình) → nhận loại khối (tên bài, mục La Mã, DẠNG / PHẦN, đề mục vẽ bằng khung chữ, khung một ô "Minh họa n", câu, phương án, ý, bảng Đúng–Sai, ô "Đáp án", bảng lý thuyết, hình nổi) → ghi lại bằng kiểu đoạn `TL-*` → Word xuất PDF → soát.
+- Bộ soát: nội dung từng ký tự + băm từng công thức / hình, đúng thứ tự (bỏ gì phải khai lí do); trên PDF: hình rớt chân trang, chạm đầu trang, lấn lề, đè chữ, đè hình khác (lỗi); dòng kẻ bị hình cắt ngắn, tiêu đề lẻ cuối trang (lời nhắc).
+
+### 15.3 Đã kiểm
+
+- `test_tai_lieu.py` 230/230 (phần I mới, 28 ca: nội dung không mất, số dòng kẻ theo bản in gốc, chỗ chừa trắng thành dòng kẻ, giữ tên "Minh họa", nhãn phương án sai của file gốc được giữ và báo, không tự thêm hàng chấm, hình nổi buộc liền đoạn, MathType giống từng byte, bộ soát bắt được mất công thức / mất chữ / hình rớt chân trang / hình đè chữ, không có Word thì báo rõ phần chưa soát).
+- File thật trang 1–28: 90 giây, 28 → **22 trang**, 216 dòng kẻ, bộ soát sạch, hai lời nhắc đúng (Câu 17 và Câu 21 phần trắc nghiệm ghi sai nhãn phương án). Đã xem ảnh trang 2–5, 8–9, 19–22 của các lượt chạy.
+
+### 15.4 CHƯA đạt / CHƯA kiểm
+
+- Bản tự động 22 trang, bản làm tay 21 trang (bản tay thu thêm vài hình, ép vài dòng). Trang 2 bản tự động còn trống khoảng 1/5 trang.
+- Thử nhanh hai chương khác (bản sao): `7. CHƯƠNG 4 (HS)` trang 1–14 ra 7 trang, bộ soát sạch, nhưng không đoán được khối lớp (thêm `--khoi`); `1. Chuong I_VL11` trang 1–12: lỗi hình đè nhau đã vá ngày 26/12 (mục 15.7).
+- Chưa thử: file hai cột, trang ngang, khung chữ nhiều tầng, `.doc`.
+- Thầy đồng ý ngày 26/12/2026: commit, đẩy GitHub, cập nhật skill `tai-lieu-bai-tap` và `tai-lieu-bai-tap-cong-cu` 1.3.0 lên claude.ai (`tong-hop-de-on` không đổi, giữ 1.1.0).
+
+### 15.5 Lỗi có sẵn trong CHƯƠNG 3_HS trang 1–28 (đã giữ nguyên, đã báo Thầy một phần)
+
+"trắc nhiệm" ở tiêu đề PHẦN I / II / III · Câu 17 phương án đầu ghi "B." · Câu 21 phương án thứ ba ghi "B." · Minh họa 20 "đătj" · BÀI TOÁN "qz" · PHẦN II Câu 2 "đúng sau", Câu 7 "sau là đây", "Điện thích", Câu 9 `q₁ = −2.10⁸ C` (thiếu dấu trừ ở số mũ) · Câu 14 "hat", "không khi" · Câu 36 "giảm nêu" · Câu 60 "trị trí", "Vi trí" · "hắng số" · thiếu Minh họa 9, thiếu ý b) ở Minh họa 3, thiếu Câu 4 PHẦN III.
+
+### 15.6 Liên kết PDF ↔ app ("bản đọc sẵn") — XONG 26/12/2026, CHƯA DUYỆT
+
+Yêu cầu của Thầy: PDF vừa đổi form, khi gửi vào app cho AI giải, app không phải đọc lại nội dung.
+
+**Cách chạy.** Lúc tạo PDF, bộ máy đọc file Word theo mẫu (kiểu đoạn `TL-*`) thành từng câu rồi đính nội dung đó vào chính file PDF (tệp đính kèm `vatly-doc-san.json`, vài chục KB, trang in không đổi) và cất thêm một bản ở `data/doc_san/`. App nhập PDF thấy bản đọc sẵn thì dựng đề ngay, hình cắt từ PDF, không gọi AI; AI chỉ còn phải giải. PDF đã sửa, ghép, cắt trang thì bản đọc sẵn không khớp chữ trên trang nữa → bỏ, đọc bằng AI như cũ và báo lí do.
+
+| File | Vai trò |
+|---|---|
+| `tai_lieu/cong_thuc.py` | MathType (MTEF 3, 5) và Equation → LaTeX, quy tắc C1–C6 ở đầu file |
+| `tai_lieu/doc_san.py` | Word theo mẫu → từng câu; định vị hình; ghi / đọc PDF; dựng `Document`. Quy tắc D1–D6 ở đầu file |
+| `app.py` `_nhap_doc_san` | Xem bản đọc sẵn TRƯỚC khi cắt trang (PDF con mất phần đính kèm); lỗi gì cũng quay về đường AI |
+| `skill/…-cong-cu/scripts/tl_doc_san.py` | Đính cho cặp Word + PDF có sẵn; `--xem` để biết PDF đã liên kết chưa |
+
+`doi_form()` và `dung_tu_word()` (PDF Bản HS) tự đính. Định vị hình: Word in một bản nháp trong đó mỗi hình là một ô màu mang mã riêng, chạy song song với lần xuất PDF thật.
+
+**Đo trên PDF 21 trang đã giao (140 câu, 386 công thức, 47 hình):** nhập vào app 3,0 giây, 0 lượt AI; 569 công thức hiện trên màn hình không lỗi; ảnh in 21 trang giống hệt trước khi đính.
+
+**Đủ 26 bộ kiểm tra đạt (26/12/2026).**
+
+**Đã kiểm:** 4.161 công thức MathType so với chính MathType: không ca nào khác nghĩa (95 % giống từng ký tự, phần còn lại là cách viết khác hoặc chữ Việt mà bản của ta đúng hơn); 1.516 Equation so với Pandoc: 9 ca lệch, đều cùng nghĩa. `test_doc_san.py` (76 ca). Bốn tài liệu thật (Bài 16 bản tay và bản tự động, Chương I, Chương 4): đọc bằng mắt toàn bộ 140 câu của Bài 16, 72 câu của Chương 4, 35 câu của Chương I. Giải thử ba câu bằng AI thật.
+
+**Giới hạn:** phải có file Word theo mẫu (PDF lấy ở nơi khác vẫn đọc bằng AI). Công thức dán dạng ẢNH trong Word (vd Câu 45) vẫn là ảnh, app để `[hình 1]`… tại chỗ và gửi ảnh cho AI. Thầy tự "Lưu thành PDF" từ Word (vd Bản HS sau VPT) thì chưa có phần đính kèm: chạy `tl_doc_san.py`. Nút PDF→Word của app chưa dùng bản đọc sẵn.
+
+### 15.7 Vá phần đổi form (26/12/2026)
+
+- **Nội dung đọc từ file gốc**, bản Word lưu lại chỉ để biết chỗ cắt trang: Word tự đổi kiểu chữ trong Equation khi lưu (công thức ở Minh họa 11 từng bị in đậm oan). Số tự động đếm tiếp từ các trang trước dải.
+- **Chỗ dày hình:** một đoạn nhiều hình nổi, hoặc hình trên chưa hết đã tới hình dưới → xếp thành một hàng dưới đoạn chữ. Chương I trang 1–12: 11 chỗ đè nhau → 0, 12 trang → 9 trang. Khung vẽ rỗng, khung dán lặp, biểu tượng nằm chung với hình khác thì bỏ và liệt kê.
+- Câu con `2.1`, `4.1` sau dòng kẻ của "Ví dụ 02" (số có 0 đứng đầu) nay đúng kiểu câu hỏi và phương án.
+- Số tự động đặt ở kiểu đoạn (Heading, List Number…) nay được giữ; trước đây chỉ giữ số đặt ngay trong đoạn.
+- Word chạy ẩn thỉnh thoảng treo (gặp thật một lần): quá hạn thì tắt đúng Word do lệnh mở, thử lại một lần (`xuat_pdf.goi_word`). Vài Word cùng mở thì Windows có khi từ chối: nghỉ rồi mở lại (`MO_WORD`); trước đó app báo oan "máy không có Word" và hình không vào được bản đọc sẵn.
+- Bài 16 dựng lại: 22 trang, giống bản trước từng điểm ảnh trừ đúng chỗ công thức in đậm oan.
+
+**Còn lại:** Chương I báo "số cụm dòng kẻ đọc trong Word khác bản in" (file này kẻ dòng bằng cách khác): phải đối chiếu tay. Xem ảnh 9 trang của Chương I: đọc được, hình đúng câu, nhưng còn mảng trang trí của mẫu cũ (dải xanh trang 1, khung bo tròn nằm trên hình trang 2, đốm tím mép phải trang 3) và chú thích dưới ảnh trang 1 bị cắt mép dưới; khi giao chương này phải xử lý. Chưa thử file hai cột, trang ngang.
+
+### 15.8 Nhanh hơn, ít token hơn, và nút Đổi form trong app (26/12/2026) — CHƯA DUYỆT
+
+Đo trên Bài 16 (28 trang, file 12 MB): **110 giây → 46 giây** lần đầu, **22 giây** khi chạy lại (chỉnh hình, đổi khối…). File Word giống từng byte, 22 trang PDF giống từng điểm ảnh so với bản trước khi sửa.
+
+| Chỗ phí | Cách sửa |
+|---|---|
+| Windows quét virus mỗi file Word nén vừa ghi (5–12 giây/lần, 4–5 lần mỗi lượt) | File **tạm** ghi không nén (`xuat_pdf.chep_khong_nen`), file giao Thầy vẫn nén. Không đụng cài đặt bảo mật của Windows |
+| So nội dung từng kí tự (13 giây) | `soat_form._op_neo`: neo bằng các đoạn chỉ có một lần, còn 0,3 giây. Thấy khác thì so lại bằng cách cũ để câu báo lỗi giữ nguyên |
+| python-docx quét ~2.000 kiểu ở mỗi đoạn | `dung._But.doan` nhớ tên kiểu → mã kiểu |
+| Word cắt trang lại từ đầu mỗi lượt | `doi_form._kho_cat`: cất theo băm nội dung file + dải trang, tự xoá sau 7 ngày. Đổi cách cắt thì tăng `_BAN_CAT` |
+
+**Ít token:** trước đây Claude xem ảnh từng trang (~68.000 token cho 22 trang). Nay `tai_lieu/xem_trang.py` ghép một ảnh tổng (~4.000 token) và một ảnh các trang nên xem, kèm lí do máy chọn. `SKILL.md` tách phần định dạng JSON sang `dinh-dang-json.md`, chỉ đọc khi soạn mới.
+
+**Trong app:** Công cụ → **Đổi form sang mẫu Lớp lý Thầy Tài**: chọn file Word, dải trang, khối; ra PDF (Word nếu Thầy tick), báo cáo, ảnh xem nhanh, nút **Nhập vào app để giải**. Không gọi AI. Chạy nền, mỗi lúc một việc dùng Word (`/api/doi-form`).
+
+**Lỗi có từ trước, tìm ra khi soát chéo và đã sửa:** hình nổi neo ở dòng phương án làm rơi phương án đó cùng hình (có thật ở Chương I, Ví dụ 5); chữ trong ô bảng có màu "tự động" bị coi là chữ rác; hình nổi ở đoạn cuối file bị bỏ; hình kéo ngược lên ngang Câu n nhảy sang Câu n+1; bỏ một nét trang trí che được một hình bị mất; câu dời đi xa và dấu chấm thập phân bị mất mà không báo; ô thu nhỏ hình không nhận nhãn ngắn "Câu 5". Bài 16 và Chương 4 dựng lại giống từng byte.
+
+**Chưa kiểm:** nút Đổi form khi Thầy đang mở Word sửa file khác; file hai cột, trang ngang; app do Windows tự bật lúc đăng nhập gọi Word (mới thử trên bản chạy tay).
+
+**Chỗ phí token lớn nhất còn lại là hai file `CLAUDE.md`** (khoảng 220.000 token nạp vào đầu mỗi phiên, mỗi tác tử con lại nạp thêm một lần). Đề nghị: chuyển mục 16 (nhật ký) sang file riêng, tách mục 15 thành file quy tắc theo đường dẫn, không nạp CLAUDE.md của dự án quản lý lớp học khi làm app này. Ước còn 120.000–130.000 token. Đây là file hướng dẫn của Thầy nên phải Thầy đồng ý mới làm.

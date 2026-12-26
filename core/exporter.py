@@ -395,6 +395,12 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                         fontsize=11, prefix='<i>Lời giải: </i>'
                     )
                     q_block.extend(sol_items)
+                if show_solutions and q.show_solution:
+                    for img in q.solution_images or []:
+                        p_img = _raster_path(os.path.join(IMG_DIR, img.filename), tmp_dir)
+                        if p_img:
+                            rong = rong_hinh_giai_cm(img) * cm
+                            q_block.append(RLImage(p_img, width=rong, height=rong * (img.height or 1) / (img.width or 1)))
 
                 # Giữ câu hỏi + đáp án không bị tách trang nếu ngắn
                 try:
@@ -927,11 +933,23 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
                 set_font(r_lbl, bold=True, size=11)
                 emit_field(q.ai_solution, size=11, indent_cm=0.8, lead_para=psol,
                            split_answers=False, shade_fill='EBF4FF')
+            if show_solutions and q.show_solution:
+                for img in q.solution_images or []:
+                    add_picture_para(docx, img, rong_hinh_giai_cm(img), indent_cm=0.8)
 
     try:
         docx.save(output_path)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def rong_hinh_giai_cm(img, toi_da: float = 9.0) -> float:
+    """Bề rộng in của hình lời giải. Hình app vẽ ở 300 dpi: in đúng cỡ thật để chữ trong hình bằng chữ thân bài."""
+    w, h = img.width or 0, img.height or 0
+    if not w or not h:
+        return 7.0
+    rong = w / 300 * 2.54 if img.mo_ta else 7.0
+    return max(2.5, min(rong, toi_da, 7.5 * w / h))
 
 
 # ── Entry point ───────────────────────────────────────────────────

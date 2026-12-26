@@ -1,0 +1,420 @@
+[
+ {
+  "ten": "1_tam_giac_vuong_345",
+  "de": "Tam giác ABC vuông tại C, AC = 30 cm, BC = 40 cm. Đặt q1 = 27.10^{-8} C ở A, q2 = 64.10^{-8} C ở B, q3 = -10^{-7} C ở C, trong không khí. Tính lực điện tổng hợp lên q3.",
+  "mo_ta": {
+   "loai": "dien",
+   "ve": "F",
+   "canh": {
+    "AB": 50,
+    "AC": 30,
+    "BC": 40
+   },
+   "q": {
+    "A": 2.7e-07,
+    "B": 6.4e-07,
+    "C": -1e-07
+   },
+   "tai": "C",
+   "ten_q": {
+    "A": "q_1",
+    "B": "q_2",
+    "C": "q_3"
+   },
+   "kq": {
+    "F_1": 0.0027,
+    "F_2": 0.0036,
+    "F": 0.0045
+   }
+  }
+ },
+ {
+  "ten": "2_tam_giac_deu",
+  "de": "Tam giác đều ABC cạnh 10 cm, trong chân không. Tại A, B, C có q1 = 10^{-7} C, q2 = -10^{-7} C, q3 = -10^{-7} C. Tính hợp lực lên q3.",
+  "mo_ta": {
+   "loai": "dien",
+   "ve": "F",
+   "canh": {
+    "AB": 10,
+    "AC": 10,
+    "BC": 10
+   },
+   "q": {
+    "A": 1e-07,
+    "B": -1e-07,
+    "C": -1e-07
+   },
+   "tai": "C",
+   "ten_q": {
+    "A": "q_1",
+    "B": "q_2",
+    "C": "q_3"
+   },
+   "kq": {
+    "F_1": 0.009,
+    "F_2": 0.009,
+    "F": 0.009
+   }
+  }
+ },
+ {
+  "ten": "3_ba_dien_tich_thang_hang",
+  "de": "Trong không khí, q1 = 4.10^{-8} C ở A, q2 = -2.10^{-8} C ở B, AB = 8 cm. Đặt q3 = 10^{-8} C ở trung điểm C của AB. Tính lực điện tổng hợp lên q3.",
+  "mo_ta": {
+   "loai": "dien",
+   "ve": "F",
+   "canh": {
+    "AB": 8,
+    "AC": 4,
+    "BC": 4
+   },
+   "q": {
+    "A": 4e-08,
+    "B": -2e-08,
+    "C": 1e-08
+   },
+   "tai": "C",
+   "ten_q": {
+    "A": "q_1",
+    "B": "q_2",
+    "C": "q_3"
+   },
+   "kq": {
+    "F_1": 0.00225,
+    "F_2": 0.001125,
+    "F": 0.003375
+   }
+  }
+ },
+ {
+  "ten": "4_con_lac_tich_dien",
+  "de": "Quả cầu nhỏ khối lượng m = 2 g mang điện tích q = 2.10^{-7} C treo bằng sợi dây mảnh trong điện trường đều nằm ngang. Khi cân bằng dây treo lệch góc 30° so với phương thẳng đứng. Lấy g = 10 m/s^2. Tính lực điện và lực căng dây.",
+  "mo_ta": {
+   "loai": "treo",
+   "goc": 30,
+   "P": 0.02,
+   "q": 2e-07,
+   "E": "phai",
+   "lech": "phai",
+   "kq": {
+    "F": 0.01155,
+    "T": 0.0231
+   }
+  }
+ },
+ {
+  "ten": "5_mat_phang_nghieng",
+  "de": "Vật khối lượng m = 2 kg trượt xuống một mặt phẳng nghiêng góc 30° so với phương ngang. Hệ số ma sát trượt là 0,2. Lấy g = 10 m/s^2. Tính lực ma sát và gia tốc của vật.",
+  "mo_ta": {
+   "loai": "nghieng",
+   "goc": 30,
+   "m": 2,
+   "g": 10,
+   "mu": 0.2,
+   "chieu": "xuong",
+   "kq": {
+    "N": 17.3,
+    "F_{ms}": 3.46,
+    "P_x": 10
+   }
+  }
+ },
+ {
+  "ten": "6_nem_ngang",
+  "de": "Một vật được ném ngang với vận tốc v0 = 20 m/s từ độ cao h = 45 m. Lấy g = 10 m/s^2. Tính thời gian rơi, tầm xa và vận tốc của vật sau 2 s.",
+  "mo_ta": {
+   "loai": "nem",
+   "v0": 20,
+   "h": 45,
+   "g": 10,
+   "t": 2,
+   "kq": {
+    "t": 3,
+    "L": 60,
+    "v": 28.3
+   }
+  }
+ },
+ {
+  "ten": "7_E_tong_hop_trung_truc",
+  "de": "Hai điện tích q1 = 5.10^{-9} C, q2 = -5.10^{-9} C đặt tại A và B cách nhau 6 cm trong không khí. Xác định cường độ điện trường tổng hợp tại M nằm trên đường trung trực của AB, cách A và B đều 5 cm.",
+  "mo_ta": {
+   "loai": "dien",
+   "ve": "E",
+   "canh": {
+    "AB": 6,
+    "AM": 5,
+    "BM": 5
+   },
+   "q": {
+    "A": 5e-09,
+    "B": -5e-09
+   },
+   "tai": "M",
+   "trung_diem": "H",
+   "ten_q": {
+    "A": "q_1",
+    "B": "q_2"
+   },
+   "kq": {
+    "E_1": 18000.0,
+    "E_2": 18000.0,
+    "E": 21600.0
+   }
+  }
+ },
+ {
+  "ten": "8_hai_luc_dong_quy",
+  "de": "Hai lực đồng quy có độ lớn F1 = 6 N và F2 = 8 N, giá của hai lực hợp với nhau góc 60°. Tìm độ lớn của hợp lực.",
+  "mo_ta": {
+   "loai": "vecto",
+   "vt": [
+    {
+     "ten": "F_1",
+     "do_lon": 6,
+     "huong": 60
+    },
+    {
+     "ten": "F_2",
+     "do_lon": 8,
+     "huong": 0
+    }
+   ],
+   "tong": "F",
+   "cung": [
+    [
+     "F_2",
+     "F_1",
+     "60°"
+    ]
+   ],
+   "kq": {
+    "F": 12.17
+   }
+  }
+ },
+ {
+  "ten": "9_hinh_vuong_4_dien_tich",
+  "de": "Hình vuông ABCD cạnh 10 cm có q1 = 2.10^{-7} C, q2 = 2.10^{-7} C, q3 = -2.10^{-7} C, q4 = 2.10^{-7} C lần lượt ở A, B, C, D. Tính lực điện tổng hợp lên q2.",
+  "mo_ta": {
+   "loai": "dien",
+   "ve": "F",
+   "diem": {
+    "A": [
+     0,
+     10
+    ],
+    "B": [
+     10,
+     10
+    ],
+    "C": [
+     10,
+     0
+    ],
+    "D": [
+     0,
+     0
+    ]
+   },
+   "canh": {
+    "AB": 10
+   },
+   "q": {
+    "A": 2e-07,
+    "B": 2e-07,
+    "C": -2e-07,
+    "D": 2e-07
+   },
+   "tai": "B",
+   "ten": {
+    "A": "F_{12}",
+    "C": "F_{32}",
+    "D": "F_{42}"
+   },
+   "ten_q": {
+    "A": "q_1",
+    "B": "q_2",
+    "C": "q_3",
+    "D": "q_4"
+   },
+   "kq": {
+    "F": 0.054
+   }
+  }
+ },
+ {
+  "ten": "10_can_bang_ba_luc",
+  "de": "Vật có trọng lượng P = 20 N được giữ cân bằng nhờ hai dây OA, OB. Dây OA hợp với phương ngang góc 60°, dây OB hợp với phương ngang góc 30° về hai phía. Tìm lực căng mỗi dây.",
+  "mo_ta": {
+   "loai": "vecto",
+   "can_bang": true,
+   "hop": "T",
+   "vt": [
+    {
+     "ten": "T_1",
+     "do_lon": 17.32,
+     "huong": 120
+    },
+    {
+     "ten": "T_2",
+     "do_lon": 10,
+     "huong": 30
+    },
+    {
+     "ten": "P",
+     "do_lon": 20,
+     "huong": -90
+    }
+   ]
+  },
+  "giai": "$T_1 = P\\sin 60^\\circ = 17,32$ N, $T_2 = P\\cos 60^\\circ = 10$ N"
+ },
+ {
+  "ten": "11_nem_xien",
+  "de": "Một quả bóng được đá từ mặt đất với vận tốc v0 = 20 m/s hợp với phương ngang góc 45°. Lấy g = 10 m/s^2. Tính tầm bay cao và tầm bay xa.",
+  "mo_ta": {
+   "loai": "nem",
+   "v0": 20,
+   "goc": 45,
+   "g": 10,
+   "t": 2.1,
+   "kq": {
+    "L": 40,
+    "H": 10
+   }
+  }
+ },
+ {
+  "ten": "12_gian_do_vecto_quay",
+  "de": "Tổng hợp hai dao động cùng phương x1 = 4cos(10t + 90°) cm và x2 = 3cos(10t) cm bằng giản đồ vectơ quay.",
+  "mo_ta": {
+   "loai": "vecto",
+   "truc": "x",
+   "tong": "A",
+   "vt": [
+    {
+     "ten": "A_1",
+     "do_lon": 4,
+     "huong": 90
+    },
+    {
+     "ten": "A_2",
+     "do_lon": 3,
+     "huong": 0
+    }
+   ],
+   "cung": [
+    [
+     "x",
+     "A",
+     "φ"
+    ]
+   ],
+   "kq": {
+    "A": 5,
+    "huong": 53.1
+   }
+  }
+ },
+ {
+  "ten": "13_bai_chu_trung_truc",
+  "de": "Hai điện tích q và -q đặt tại A và B, AB = 2a, trong không khí. Điện tích q3 = q nằm trên đường trung trực của AB, cách AB một đoạn x. Lập biểu thức của lực điện tổng hợp lên q3.",
+  "mo_ta": {
+   "loai": "dien",
+   "ve": "F",
+   "tuong_trung": true,
+   "canh": {
+    "AB": 6,
+    "AM": 5,
+    "BM": 5
+   },
+   "nhan_canh": {
+    "AB": "2a"
+   },
+   "q": {
+    "A": 1,
+    "B": -1,
+    "M": 1
+   },
+   "tai": "M",
+   "trung_diem": "H",
+   "ten_q": {
+    "A": "q_1",
+    "B": "q_2",
+    "M": "q_3"
+   }
+  }
+ },
+ {
+  "ten": "14_cap_luc_hai_dien_tich",
+  "de": "Biểu diễn lực tương tác giữa q1 = 10^{-5} C và q2 = 10^{-7} C cách nhau 10 cm trong không khí.",
+  "mo_ta": {
+   "loai": "dien",
+   "ve": "F",
+   "canh": {
+    "AB": 10
+   },
+   "q": {
+    "A": 1e-05,
+    "B": 1e-07
+   },
+   "tai": "B",
+   "ten_q": {
+    "A": "q_1",
+    "B": "q_2"
+   },
+   "kq": {
+    "F": 0.9
+   }
+  }
+ },
+ {
+  "ten": "15_hai_qua_cau_treo",
+  "de": "Hai quả cầu nhỏ giống nhau, mỗi quả 40 g, treo cùng một điểm bằng hai dây mảnh dài như nhau. Mỗi quả tích điện 4.10^{-7} C thì chúng cách nhau 12 cm khi cân bằng. Tính lực căng dây.",
+  "mo_ta": {
+   "loai": "treo",
+   "hai": true,
+   "goc": 14.04,
+   "goc_ten": "α",
+   "m": 0.04,
+   "g": 10,
+   "q": 4e-07,
+   "r": 0.12,
+   "tuong_trung": true,
+   "kq": {
+    "F": 0.1,
+    "T": 0.412
+   }
+  }
+ },
+ {
+  "ten": "16_can_bang_dien_tich",
+  "de": "Trong chân không có q1 = 2 μC ở A, q2 = 8 μC ở B, AB = 60 cm. Tìm điểm C để điện tích đặt ở đó cân bằng.",
+  "mo_ta": {
+   "loai": "dien",
+   "ve": "F",
+   "canh": {
+    "AB": 60,
+    "AC": 20,
+    "BC": 40
+   },
+   "q": {
+    "A": 2e-06,
+    "B": 8e-06,
+    "C": 1e-06
+   },
+   "tai": "C",
+   "ten_q": {
+    "A": "q_1",
+    "B": "q_2",
+    "C": "q_0"
+   },
+   "kq": {
+    "F_1": 0.45,
+    "F_2": 0.45,
+    "F": 0
+   }
+  }
+ }
+]

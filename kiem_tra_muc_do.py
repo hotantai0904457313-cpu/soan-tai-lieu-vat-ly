@@ -46,9 +46,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--model', default='')
     ap.add_argument('--lan', type=int, default=1)
+    ap.add_argument('--effort', default='', help='chỉ với model claude-…: low / medium / high')
     a = ap.parse_args()
     st = get_settings()
     model = a.model or st.get('model_exercise', '')
+    if a.effort:
+        import core.muc_do as M
+        M.EFFORT_CLAUDE = a.effort
     cases = json.load(open('test_data/muc_do/tinh_huong.json', encoding='utf-8'))['cau']
     total = hit = 0
     for lan in range(1, a.lan + 1):
@@ -77,6 +81,10 @@ def main():
                       f'{x["rationale"][:110]}')
         if a.lan > 1 and lan < a.lan:
             time.sleep(3)
+    from core.ai_solver import CLAUDE_DEM
+    if CLAUDE_DEM:
+        v, d, r = (sum(x[i] for x in CLAUDE_DEM) for i in (1, 2, 3))
+        print(f'\nKhóa Claude: {len(CLAUDE_DEM)} lượt, {v} chữ vào + {d} lấy từ bộ đệm, {r} chữ ra (đơn vị token)')
     print(f'\nKhớp kỳ vọng thiết kế: {hit}/{total}')
     sys.exit(0 if hit == total else 1)
 

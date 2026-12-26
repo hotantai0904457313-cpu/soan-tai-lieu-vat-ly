@@ -29,7 +29,7 @@ from typing import Optional, Tuple
 VI_DU = 'vi_du'
 
 _LABEL = (r'(?:v[íi]\s*d[ụu]|vd|b[àa]i\s*(?:t[ậa]p\s*)?m[ẫa]u'
-          r'|minh\s*h[ọo]a|minh\s*ho[ạa]|v[íi]\s*d[ụu]\s*minh\s*h(?:[ọo]a|o[ạa]))')
+          r'|(?:c[âa]u\s*)?minh\s*h[ọo]a|(?:c[âa]u\s*)?minh\s*ho[ạa]|b[àa]i\s*t[ậa]p\s*v[íi]\s*d[ụu]|v[íi]\s*d[ụu]\s*minh\s*h(?:[ọo]a|o[ạa]))')
 
 # K1: nhãn + (số [dấu phân cách]) | nhãn + ':' ; ** / _ của Markdown chịu được
 _HEAD_RE = re.compile(

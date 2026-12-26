@@ -131,6 +131,35 @@ def _section_kind(sec):
     return 'mcq' if n_opt * 2 > n else 'tf' if n_sub * 2 > n else 'essay'
 
 
+# Câu yêu cầu làm việc: có dấu hỏi, hoặc mở câu bằng động từ mệnh lệnh ("Tính …"; không phải "Tính chất …")
+_LENH_RE = re.compile(r'\?|(?:^|[.;:\n])\W*(?:tính(?!\s*chất)|tìm|xác định|so sánh|giải thích|vẽ|biểu diễn|chứng minh|nêu|'
+                      r'cho biết|hãy|viết|lập|dựng)\b', re.I)
+# Bài tập nằm lẫn trong phần lý thuyết: "…, tính gia tốc của vật", "Chu kì là bao nhiêu" — phải kèm số liệu
+_LENH_SO_RE = re.compile(r',\s*(?:hãy\s+)?(?:tính(?!\s*chất)|tìm|xác định)\b|\bbao nhiêu\b', re.I)
+_NHAN_Y_RE = re.compile(r'^\s*\**[a-d]\s*[.)]\**\s*')
+
+
+def kind_for_level(sec, q):
+    """Dạng câu dùng để XÉT MỨC ĐỘ, theo TỪNG câu: 'mcq' | 'tf' | 'short' | 'essay', None = đoạn lý thuyết
+    thuần. Ví dụ, minh hoạ, câu luyện tập xét như nhau, kể cả ví dụ nằm trong phần lý thuyết không lên
+    Azota (Thầy chốt 26/12/2026). Không xét theo đa số câu của phần, không xét đáp án hay lời giải: dạng
+    câu nằm trong băm của mức đã duyệt, nên xoá một câu bên cạnh hay ghi đáp án không được làm nó đổi."""
+    ly_thuyet = sec.is_theory or sec.type == 'ly_thuyet'
+    if not ly_thuyet and sec.type in _SECTION_KIND:
+        return _SECTION_KIND[sec.type]
+    from core.importer import split_options_from_text
+    text, opts = split_options_from_text(q.text, q.options)
+    if len(opts) >= 2:
+        return 'mcq'
+    subs = [_NHAN_Y_RE.sub('', x) for x in (q.sub_items or []) if (x or '').strip()]
+    if len(subs) == 4 and not any(_LENH_RE.search(x) for x in subs):
+        return 'tf'
+    if not ly_thuyet or getattr(q, 'kind', '') == 'vi_du' or subs or _LENH_RE.search(text or '') or (
+            re.search(r'\d', text or '') and _LENH_SO_RE.search(text)):
+        return 'essay'
+    return None
+
+
 def _strip_label(s: str) -> str:
     m = _LABEL_RE.match(s or '')
     return (s[m.end():] if m else (s or '')).strip()
@@ -140,7 +169,7 @@ def _img_missing(img) -> bool:
     return not img.filename or not os.path.exists(os.path.join(IMG_DIR, img.filename))
 
 
-def _plan_question(sec, q, kind, n):
+def _plan_question(sec, q, kind, n, co_muc=True):
     from core.importer import split_options_from_text
     from core.shared_stem import context_for
 
@@ -222,8 +251,10 @@ def _plan_question(sec, q, kind, n):
     lost = [im.filename or '?' for im in pics if _img_missing(im)]
     if lost:
         notes.append('thiếu file hình: ' + ', '.join(lost))
-    from core.muc_do import row_info
-    it['lv'] = row_info(it)        # mức độ: Thầy duyệt / AI đề xuất (core/muc_do.py)
+    if co_muc:                     # mức độ: Thầy duyệt / AI đề xuất (core/muc_do.py)
+        from core.muc_do import row_info
+        kl = kind_for_level(sec, q)
+        it['lv'] = None if not kl else row_info(it if kl == kind else _plan_question(sec, q, kl, n, False))
     return it
 
 
@@ -502,7 +533,10 @@ class _Writer:
         q, kind = it['q'], it['kind']
         codes = self._level_codes(it)
         p = self.para()
-        tag = f' ({codes["chung"]})' if kind != 'tf' and codes.get('chung') else ''
+        # câu bốn ý nằm trong phần tự luận: Azota chỉ nhận một mức cho cả câu → lấy mức cao nhất của các ý
+        chung = codes.get('chung') or (max(codes.values(), key=('NB', 'TH', 'VD').index)
+                                       if codes and len(codes) == len(it['lv']['ids']) else '')
+        tag = f' ({chung})' if kind != 'tf' and chung else ''
         self.bold(p, f'Câu {it["n"]}{tag}.')
         stem = '\n'.join(x for x in (it['ctx'], it['text']) if x and x.strip())
         self.field(stem, lead=p)
@@ -520,13 +554,16 @@ class _Writer:
             if items:
                 self.options(items, labels, marked)
         sol = q.ai_solution if self.with_sol else ''
+        hinh = q.solution_images if self.with_sol else []
         if kind == 'short':
             self.solution(sol)
+            self.pictures_block(hinh)
             pa = self.para(None)
             self.bold(pa, 'Đáp án:')
             self.font(pa.add_run(' ' + (it['answer'] or '')))
-        elif sol and sol.strip():
+        elif (sol and sol.strip()) or hinh:
             self.solution(sol)
+            self.pictures_block(hinh)
 
     def page_number(self):
         from docx.enum.text import WD_ALIGN_PARAGRAPH

@@ -91,7 +91,16 @@ else:
 
 # ── 3. Toàn bộ kho file: scan nhận đúng, digital không báo nhầm ──
 print("\n[3] Toàn kho data/uploads/originals")
-files = sorted(glob.glob(f"{ORIG}/*.pdf"))
+import fitz
+
+def co_doc_san(p):
+    """PDF do bộ tài liệu bài tập tạo ra: app lấy đề từ bản đọc sẵn, không đi qua khâu phân loại trang (trang chỉ có dòng kẻ
+    + logo chìm trông như trang scan)."""
+    with fitz.open(p) as d:
+        return 'vatly-doc-san.json' in d.embfile_names()
+
+
+files = [f for f in sorted(glob.glob(f"{ORIG}/*.pdf")) if not co_doc_san(f)]
 check(len(files) >= 70, f"tìm thấy {len(files)} file PDF", f"chỉ có {len(files)}")
 
 miss_scan, false_pos, partial = [], [], []

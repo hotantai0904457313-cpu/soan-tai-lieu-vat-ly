@@ -497,9 +497,19 @@ class _FakeClaude:
     def __init__(self, api_key=None, **k):
         self.messages = self
 
-    def create(self, **k):
+    def stream(self, **k):
         sent.append(k)
-        return _NS(content=[_NS(type='thinking', thinking=''), _NS(type='text', text='[CÂU 1]\nChọn B')])
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get_final_message(self):
+        return _NS(stop_reason='end_turn', usage=_NS(input_tokens=1, output_tokens=1),
+                   content=[_NS(type='thinking', thinking=''), _NS(type='text', text='[CÂU 1]\nChọn B')])
 
 
 _tmp = tempfile.mkdtemp(prefix='test_solve_fast_')
@@ -511,6 +521,8 @@ try:
     check('_call_claude bỏ qua khối suy nghĩ, lấy đúng phần chữ',
           A._call_claude('p', 'claude-x', 'sk-ant-x') == '[CÂU 1]\nChọn B')
     check('chừa đủ chỗ cho phần suy nghĩ', sent[-1]['max_tokens'] >= 16000, sent[-1]['max_tokens'])
+    check('lời dặn hệ thống được lưu đệm', sent[-1]['system'][0]['cache_control'] == {'type': 'ephemeral'}
+          and sent[-1]['system'][0]['text'] == A.SYSTEM_PROMPT)
     try:
         A.claude_text(_NS(stop_reason='refusal', content=[]))
         check('Claude từ chối → báo lỗi rõ', False)

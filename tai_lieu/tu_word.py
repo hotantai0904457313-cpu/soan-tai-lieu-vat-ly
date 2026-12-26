@@ -271,7 +271,7 @@ def _ghi_muc_do(muc: list, ghi_chu: list) -> int:
     """Mức độ ĐÃ ĐƯỢC THẦY DUYỆT → q.levels (kèm băm bản đề, đúng cách của app)."""
     n_ghi = 0
     for s, q, n, md in muc:
-        kieu = _app.section_kind(s)
+        kieu = _app.kind_for_level(s, q)
         if not kieu:
             continue
         lv = _app.plan_question(s, q, kieu, n)['lv']
@@ -395,9 +395,16 @@ def dung_tu_word(duong: str, thu_muc: str, ten: str = None, *, tieu_de: str = No
                'hinh': sum(l == 'hinh' for l, _ in van), 'khoi_bo': list(kq.kho.bo), 'lg_roi': len(kq.lg_roi),
                'con_dola': n_dola, 'nguon': duong})
     bc['ghi_chu'] = list(bc.get('ghi_chu') or []) + kq.ghi_chu
-    bc['pdf_hs'], bc['pdf_loi'] = None, ''
+    bc['pdf_hs'], bc['pdf_loi'], bc['doc_san'] = None, '', None
     if pdf:
+        from .doc_san import BanNhap, gan_doc_san
         ra = os.path.splitext(t['hs'])[0] + '.pdf'
-        r = xuat_pdf(t['hs'], ra)
+        nhap = BanNhap(t['hs'])
+        try:
+            r = xuat_pdf(t['hs'], ra)
+            if r['ok']:
+                bc['doc_san'] = gan_doc_san(t['hs'], ra, kq.doc.grade, nhap)    # app nhập PDF này khỏi cho AI đọc lại
+        finally:
+            nhap.dong()
         bc['pdf_hs'], bc['pdf_loi'], bc['so_trang_hs'] = (ra if r['ok'] else None), r['loi'], r.get('so_trang')
     return bc

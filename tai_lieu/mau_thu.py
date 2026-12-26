@@ -126,7 +126,8 @@ def tai_lieu_mau():
     doc = Document(title='Chủ đề 2. Phương trình dao động điều hoà', grade=11, doc_type='phieu_bai_tap',
                    sections=[s1, s2, s3, s4, s5])
     for n, (q, m) in enumerate(zip(d1, ['B', 'H', 'H', 'H', 'H', 'B', 'VD', 'VD']), 1):
-        duyet_muc(s3, q, n, {'chung': m})
+        # câu Đúng–Sai nằm trong phần trộn nhiều dạng cũng có mức từng ý
+        duyet_muc(s3, q, n, {'a': 'B', 'b': 'H', 'c': 'H', 'd': 'VD'} if q.sub_items else {'chung': m})
     duyet_muc(s4, ds, 1, {'a': 'B', 'b': 'H', 'c': 'H', 'd': 'VD'})
     duyet_muc(s5, tl[0], 1, {'chung': 'VD'})
     duyet_muc(s5, tl[1], 2, {'chung': 'VDC'})
@@ -141,9 +142,8 @@ def tai_lieu_thu_vpt():
     s1, s2, s3, s4, s5 = day.sections
     s3.questions = [s3.questions[i] for i in (0, 3, 5)]
     for n, q in enumerate(s3.questions, 1):
-        m = q.levels.get('chung', {}).get('level')
-        if m:
-            duyet_muc(s3, q, n, {'chung': m})
+        if q.levels:
+            duyet_muc(s3, q, n, {i: v['level'] for i, v in q.levels.items()})
     s5.questions = s5.questions[:1]
     return _danh_so(Document(title='Thử VPT — tài liệu bài tập (bản gốc)', grade=11, doc_type='phieu_bai_tap',
                              sections=[s1, s3, s4, s5]))

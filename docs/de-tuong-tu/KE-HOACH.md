@@ -1,0 +1,177 @@
+# Kế hoạch: tạo câu tương tự, đổi số liệu
+
+> Bản nháp 26/12/2026, chưa viết mã nào vào app. Số đo lấy từ tài liệu Bài 16 của Thầy (140 câu) và một bản thử chạy ngoài app.
+> Kí hiệu: **[đo]** đã chạy mã, **[đọc]** đọc mã nguồn hoặc nguồn web, **[ước]** ước tính hay suy đoán.
+
+## 1. Kết luận
+
+1. **App chưa có chức năng này.** Các mảnh dùng lại được thì có sẵn (mục 2).
+2. **AI không được tự chọn số và tự tính đáp án.** AI chỉ đọc câu gốc và viết ra một *khuôn* (biến, công thức, lỗi sai điển hình). Mã chọn số, tính đáp án, vẽ hình và kiểm lại.
+3. Trong Bài 16, **81/140 câu (58 %) đổi được số hoặc hệ số**; 58 câu (41 %) là câu định tính hay biểu thức chữ, không có số để đổi; 1 câu hỏng nguồn. App phải nói rõ câu nào giữ nguyên, không im lặng.
+4. Bản thử trên 3 khuôn cho 653, 173 và 15 bộ số hợp lệ; hình vẽ lại đọc ngược ra đúng số liệu đã chọn. **[đo]**
+
+## 2. App đang có gì
+
+Tìm "tương tự, đổi số, biến thể, sinh đề, tạo đề, trộn đề" trong `app.py`, `core/`, `static/`, `templates/`: không có chức năng nào. 43 điểm cuối trong `app.py` không có cái nào tạo câu mới; bảng Công cụ chỉ có PDF sang Word, PDF sang Markdown, Tách hình, Tách bản. **[đọc]**
+
+| Dùng lại được | Ở đâu | Để làm gì |
+|---|---|---|
+| Bộ tính biểu thức an toàn `tinh()`, đọc số trong phương án `so_cua()`, kiểm đáp án `kiem_mot()` | `skill/tong-hop-de-on/scripts/th_xuat.py:40, 56, 90` | tính và kiểm; phải thêm giới hạn luỹ thừa (`9**9**9` hiện không bị chặn) |
+| So hai câu "chỉ khác số liệu" `so_cap()` | `th_loc.py:77` | xác nhận câu mới đúng là bản đổi số. Thử với ví dụ 1: trả về "chỉ khác số liệu" **[đo]** |
+| Đường gọi AI tự chuyển khóa, prompt riêng, gửi kèm hình | `core/ai_solver.py` `_SolveRoute`; mẫu làm theo: `core/muc_do.py` `_LevelRoute` | rút khuôn, giải lại |
+| Phạm vi đã học, băm nội dung câu | `core/muc_do.py` `context_block`, `content_hash` | khuôn không vượt chương trình; nhận ra câu đã có khuôn |
+| Đọc đáp án trong lời giải AI | `core/azota_export.py` `ai_mcq`, `ai_tf`, `ai_short` | đối chiếu lần giải thứ hai |
+| Vẽ bảng ra ảnh | `core/exporter.py:494` | bảng số liệu mới |
+| Bộ vẽ hình lực / vectơ cho lời giải (`core/ve_vecto.py`) | có từ 26/12/2026 | **dùng chung**, chỉ thêm loại "đồ thị" và "bảng"; không viết bộ vẽ thứ hai |
+
+Skill `tong-hop-de-on` có mục "câu soạn mới", nhưng Claude phải viết tay từng câu trong `kho/SM.json`, không có khuôn, không có khoảng giá trị.
+
+## 3. Người khác làm thế nào
+
+| Nguồn | Điều rút ra |
+|---|---|
+| Gierl & Lai, ba bước: mô hình kiến thức → khuôn câu → máy lắp [1] | tách "hiểu câu" khỏi "sinh số" |
+| Chen 2025, ngân hàng bài Vật lí đẳng cấu [2] | lệnh đơn giản "viết 10 câu tương tự": phần lớn đáp án sai (đáp 140 kg, đúng 148,6 kg). Chia bước và tính bằng Python thì tốt, nhưng 6/20 bài vẫn sai công thức trong lời giải; bộ có hình có 3 bài mà phương án nhiễu trùng đáp án đúng |
+| Liu, Chen 2026 [3] | 11/15 bộ (73 %) có độ khó đồng đều khi học sinh làm thật → đổi số vẫn có thể đổi độ khó |
+| GSM-Symbolic [4] | mỗi khuôn phải thoả hai phép thử: số gốc thoả mọi ràng buộc, và khuôn tính ra đúng đáp án gốc; câu nào chưa đủ hai model giải đúng thì người xem lại |
+| Numbas [5], STACK [6] | điều kiện trên bộ biến, bốc lại tới khi thoả; người dạy xem và loại từng biến thể **trước** khi giao |
+| PrairieLearn [7] | cùng hạt giống ra cùng biến thể; hình vẽ từ chính bộ tham số của đề |
+| R/exams [8] | thử 100 lần mỗi khuôn. Từng lộ lỗi: đáp án đúng không bao giờ là số lớn nhất hay nhỏ nhất, học sinh đoán được |
+
+## 4. Soi tài liệu Bài 16
+
+Đã đọc và phân loại cả 140 câu; 25 câu trong bảng dưới soi kĩ (số trong ngoặc là thứ tự câu trong tài liệu). Chủ đề khác sẽ có tỉ lệ khác.
+
+| Nhóm | Số câu | Câu soi kĩ | Nhận xét |
+|---|---|---|---|
+| A. Có số, đổi được ngay | 63 (45 %) | 8, 12, 36, 67, 76, 88, 102, 107, 129, 137 | đáp án có khi là "10 cm tiến lại gần" (8) hay kèm hướng, dấu (12, 36): khuôn phải tính cả phần chữ |
+| B. Có số và phải vẽ hình | 5 (4 %) | 10, 21, 34, 134 | số nằm **trong hình**, đề không nhắc: 54° ở câu 21; AI phải đọc hình mới rút được khuôn |
+| C. Chỉ có hệ số tỉ lệ | 13 (9 %) | 73, 93, 138 | đổi hệ số được, nhưng ε = 81 phải là số chính phương |
+| D. Biểu thức chữ | 9 (6 %) | 28, 40 | không có số; giữ nguyên |
+| E. Định tính, phát biểu | 49 (35 %) | 4, 49, 64, 115, 127, 128 | giữ nguyên ở các giai đoạn đầu |
+| Hỏng nguồn | 1 | (câu 83) | công thức thành ảnh, phải sửa đề trước |
+
+- **Đúng–Sai:** 18 câu, 11 câu có số liệu. Trong một câu, ý tính được và ý phát biểu lẫn nhau, nên khuôn làm theo từng ý.
+- **Đề gốc cũng sai.** Tính lại 32 câu trắc nghiệm nhóm A: 31 câu khớp đúng một phương án; câu 49 Dạng 2 ra 1,71 N mà phương án in 1,8 N. Ở câu 9, ý a tính ra 0,80 N còn ý c viết "vẫn bằng 1,6.10⁻⁴ N". Bài đúng–sai cuối ghi $q_1 = -2.10^{8}$ C (thiếu dấu trừ ở mũ). Vì vậy khuôn phải tính lại câu gốc trước khi sinh câu mới. **[đo]**
+- **Số "chuẩn SGK" chưa chắc thực tế.** Không khí khô chịu tối đa khoảng 3 MV/m [9], nên quả cầu bán kính 1 cm giữ được chừng 33 nC, bán kính 2 cm chừng 0,13 µC. Trong 49 câu máy đọc được trị số điện tích, 35 câu vượt mức của quả cầu 2 cm. Đây là điều Thầy cần quyết (mục 12, câu 1). **[đo]**
+
+## 5. Luồng xử lí
+
+```
+câu gốc (chữ + hình)
+ → AI rút KHUÔN (JSON)                                    1 lượt AI cho khoảng 4 câu
+ → MÃ thử khuôn: thay số gốc vào phải ra đúng đề gốc, đúng đáp án gốc; sai thì hỏi lại 1 lần rồi báo Thầy
+ → MÃ chọn số: khoảng thực tế + ràng buộc + đáp án tròn + khác đề gốc     (0 lượt AI)
+ → MÃ tính đáp án, phương án nhiễu, Đ/S từng ý, vẽ lại đồ thị / bảng / hình
+ → AI giải lại từ đề mới, KHÔNG được thấy đáp án; mã đối chiếu
+ → Thầy xem từng cặp cũ | mới, bấm nhận / đổi số khác / bỏ
+```
+
+**Khuôn** gồm: `bien` (tên, đại lượng, đơn vị, giá trị gốc) · `suy_ra` · `rang_buoc` · `de` có ô trống `{{r}}` · `dap_an` · `phuong_an` (biểu thức + lỗi sai) hoặc `y` (biểu thức đúng/sai từng ý) · `hinh` (loại + biến dùng) · `loi_giai` có ô trống · `giu_nguyen` (lí do không đổi được). Mọi biểu thức đi qua `tinh()`; khuôn không được chứa mã.
+
+**Chọn số.** Thứ tự lọc: ràng buộc vật lí → khoảng trong kho đại lượng, tính cả đại lượng *suy ra* (chiều dài dây, góc lệch) → đáp án không quá 2–3 chữ số có nghĩa → ít nhất 2 biến khác gốc và đáp án khác gốc. Chọn đều theo *kiểu đáp án* trước, theo số sau. Bản thử cho thấy vì sao: ở khuôn 1, 589/653 bộ có đáp án đúng là số lớn hơn; chọn đều theo kiểu thì còn 48 %. Hạt giống lưu lại, bấm lại ra đúng bộ cũ.
+
+**Phương án nhiễu.** Mỗi phương án gắn một lỗi cụ thể (quên bình phương, nhầm quãng dịch với khoảng cách mới, quên đổi cm). Mã loại bộ số làm hai phương án bằng nhau, nhiễu trùng đáp án đúng, hoặc nhiễu vô lí. Vị trí A–D xáo lại.
+
+**Đúng–Sai.** Ý sai được sinh từ biểu thức của lỗi, không gõ số bừa. Mặc định giữ nguyên mẫu Đ/S của câu gốc. Ý phát biểu giữ nguyên chữ.
+
+**Kiểm hai lần.** (1) Mã tính theo khuôn. (2) AI giải lại trên đề mới, dùng đường gọi khác đường đã rút khuôn nếu có. Hai bên lệch thì câu mang dấu đỏ, không vào đề. Hai lần kiểm không độc lập hoàn toàn: đề mơ hồ thì cả hai có thể cùng hiểu sai, nên Thầy vẫn là người duyệt cuối.
+
+## 6. Kho đại lượng
+
+File `core/kho_dai_luong.json`, Thầy sửa được như `core/chuong_trinh.py`. Mỗi dòng: tên, đơn vị, khoảng, bước nhảy, chủ đề, nguồn, `da_doi_chieu`. Dòng chưa đối chiếu SGK thì câu mới mang ghi chú "khoảng giá trị ước lượng". Giai đoạn 0 cần khoảng 60 dòng; các dòng đã tra được:
+
+| Đại lượng | Khoảng / giá trị | Bước | Nguồn |
+|---|---|---|---|
+| Điện tích quả cầu nhỏ (R ≈ 1 cm) | 1–30 nC | 1 hoặc bội của 1,6 nC | tính từ 3 MV/m [9] |
+| Hằng số điện môi | parafin 2,3 · giấy 3,7 · thuỷ tinh 4–6 · mica 6 · nước 80 | theo chất | [9]; Bài 16 dùng parafin 2, nước 81, dầu hoả lúc 2 lúc 2,1 → theo bảng SGK Thầy dạy |
+| e, k_B, ε₀ | 1,602176634.10⁻¹⁹ C · 1,380649.10⁻²³ J/K · 8,8541878188.10⁻¹² F/m | hằng số | CODATA 2022 [10]; trong đề làm tròn như SGK |
+| Tốc độ ô tô | khu dân cư tối đa 50–60 km/h; ngoài khu dân cư xe con tối đa 80–90 km/h | 5 km/h | Thông tư 38/2024/TT-BGTVT [11] |
+| Nhiệt dung riêng (J/kg.K) | nước 4200 · nước đá 2100 · sắt 440 · đồng 390 · chì 130 | theo chất | Bảng 4.1 SBT Vật lí 12 KNTT, xem qua trang giải bài [12] |
+| Con lắc đơn | dài 0,2–2 m; góc lệch ≤ 10° | 5 cm | **[ước]**, cần đối chiếu SGK |
+| Từ trường Trái Đất; máy MRI | 25–65 µT; 1,5–3 T | | nguồn thứ cấp [13] |
+| Điện lưới | 50 Hz; 220 V | hằng số | Thông tư 39/2015/TT-BCT (tần số); TCVN 7995:2009 (220/380 V) [14] |
+| Hệ số ma sát, điện trở suất, chu kì bán rã… | chưa có | | chưa tìm được bảng SGK trên mạng; nhập từ sách của Thầy |
+
+Số liệu là *sự thật của vật cụ thể* (khoảng cách trong nguyên tử hiđrô, phân tử DNA, nhiệt nóng chảy của nước đá) thì **khoá**, chỉ đổi khi đổi cả vật theo bảng tra.
+
+## 7. Làm mới đồ thị, bảng, hình
+
+1. **Đồ thị** (đường thẳng, hình sin, hypebol, gấp khúc v–t, p–V, V–T): khuôn ghi loại đồ thị và tham số; mã vẽ trục, vạch chia, lưới, đường. Sau khi vẽ, mã đọc ngược ảnh rồi so với tham số. Bản thử vẽ 15 đồ thị a–x, sai lệch hệ số góc dưới 0,001 %. **[đo]** Phép đọc ngược không bắt được nhãn trục ghi sai, nên phải kiểm riêng danh sách nhãn.
+2. **Bảng số liệu:** tính từng ô từ khuôn, có thể thêm sai số đo có hạt giống; ghi thành bảng Markdown như app đang dùng.
+3. **Hình bố trí điện tích, lực, con lắc, mặt phẳng nghiêng, mạch điện đơn giản:** dùng bộ vẽ chung của phần lời giải.
+4. **Hình minh hoạ không mang số** (thanh thuỷ tinh, DNA): giữ nguyên hình cũ.
+5. **Hình mang số mà chưa vẽ lại được** (ảnh cân điện tử, ảnh chụp dụng cụ): không sinh câu mới, ghi "giữ nguyên vì hình chứa số 45,3 g". Không bao giờ để đề mới đi với hình cũ.
+
+## 8. Ba ví dụ đã kiểm
+
+**Ví dụ 1, trắc nghiệm (Bài 16, Ví dụ 2 Dạng 1).** Gốc: 15 cm; F = 1,8.10⁻⁴ N; F′ = 16,2.10⁻⁴ N; đáp án A, 10 cm.
+Mới: *Hai điện tích điểm $q_1$, $q_2$ đặt tại P và Q cách nhau **18 cm** trong không khí, đẩy nhau bằng lực $F = $ **1,2.10⁻⁴ N**. Giữ nguyên vị trí $q_1$, để lực đẩy là $F' = $ **10,8.10⁻⁴ N** thì phải dịch chuyển $q_2$ một đoạn*
+- A. 12 cm tiến lại gần $q_1$ (đúng) · B. 6 cm tiến lại gần (nhầm khoảng cách mới với đoạn dịch) · C. 12 cm tiến ra xa (nhầm chiều) · D. 6 cm tiến ra xa (cả hai lỗi).
+- Tính tay: F′/F = 9 nên r′ = 18/3 = 6 cm, dịch 18 − 6 = 12 cm. Nếu hai điện tích bằng nhau thì q = √(1,2.10⁻⁴ × 0,18² / 9.10⁹) ≈ 20,8 nC, quả cầu 1 cm giữ được. Python kiểm lần hai bằng phân số: F(6 cm) = 1,08.10⁻³ N, khớp.
+- Mã tự loại F′ = 4F: khi đó r′ = r − r′, A trùng B.
+
+**Ví dụ 2, đúng–sai (Bài 16, Phần II câu 2).** Gốc: 3,2 và −4,8 nC; 15 cm.
+Mới: *Hai quả cầu nhỏ giống nhau tích điện $q_1 = $ **4,8.10⁻⁹ C** và $q_2 = $ **−8,0.10⁻⁹ C**, đặt trong chân không.*
+- a) Quả cầu $q_1$ thiếu 3.10¹⁰ electron. **Đúng** (4,8.10⁻⁹ / 1,6.10⁻¹⁹).
+- b) Quả cầu $q_2$ thừa 5.10¹⁰ electron. **Đúng.**
+- c) Cho tiếp xúc, điện tích mỗi quả cầu là 1,6.10⁻⁹ C. **Sai** (lỗi quên dấu; đúng là −1,6.10⁻⁹ C).
+- d) Sau đó đặt cách nhau 12 cm trong dầu hoả có ε = 2, lực bằng 8,0.10⁻⁷ N. **Đúng**: 9.10⁹ × (1,6.10⁻⁹)² / (2 × 0,12²) = 8,0.10⁻⁷ N.
+
+**Ví dụ 3, trả lời ngắn có đồ thị (bộ đề ôn dao động, câu N2-III-04).** Gốc: đồ thị gia tốc theo li độ của con lắc đơn, x từ −8 đến 8 cm, a từ 2 đến −2 m/s²; tính ra 2,5.
+Mới: *Hình bên là đồ thị gia tốc theo li độ của quả cầu con lắc đơn. Tính tần số của con lắc theo đơn vị $\frac{1}{\pi}$ Hz.* Hình mới: x từ **−10 đến 10 cm**, a từ **0,9 đến −0,9 m/s²**. **Đáp án: 1,5.**
+
+![Đồ thị mới do mã vẽ](vd3-do-thi-a-x.png)
+
+- Tính tay: a = −ω²x nên ω² = 0,9/0,1 = 9, ω = 3 rad/s, f = 3/(2π) = 1,5/π Hz.
+- Máy đọc ngược ảnh ra ω = 3,00 rad/s.
+- Kiểm thực tế: ℓ = 9,8/9 = 1,09 m, góc lệch lớn nhất 5,3°. Đề gốc ứng với ℓ = 0,39 m và góc lệch 11,7°, quá 10° nên không còn là góc nhỏ. Câu mới hợp lí hơn câu cũ.
+
+Hình vectơ kiểu Phần II câu 7 cũng vẽ thử được với số mới ([vd-hinh-vecto.png](vd-hinh-vecto.png): −9, 32, 20 nC; 9 và 12 cm; F₁ = 2,0.10⁻⁴ N, F₂ = 4,0.10⁻⁴ N, F ≈ 4,5.10⁻⁴ N).
+
+## 9. Dữ liệu, điểm cuối, giao diện
+
+- **Bảng mới `khuon`** trong SQLite: băm nội dung câu gốc, khuôn, kết quả thử khuôn, model, ngày. Khoá theo **băm nội dung**, không theo tài liệu, vì Thư viện đang có 0 tài liệu; nhập lại đề cũ vẫn dùng lại khuôn, không tốn AI.
+- **`Question.nguon_goc`** mới: id câu gốc, khuôn, hạt giống, bộ số. Phải thêm vào `to_dict` và `from_dict` (`core/document_model.py`), nếu không sẽ mất khi lưu. `Image` thêm `mo_ta` (tham số hình) và thêm vào `_KEYS`.
+- **Mã mới:** `core/tuong_tu.py` (thử khuôn, chọn số, lắp câu), `core/rut_khuon.py` (prompt, bộ đọc JSON), `core/kho_dai_luong.json`.
+- **Điểm cuối:** `POST /api/tuongtu/khuon` (rút khuôn, báo tiến độ), `POST /api/tuongtu/sinh` (sinh câu, không gọi AI), `POST /api/tuongtu/kiem` (giải lại), `GET/PUT /api/kho-dai-luong`.
+- **Giao diện:** ngăn phải "Câu đang chọn" thêm nút **Tạo câu tương tự**; bảng Công cụ thêm **Tạo đề tương tự**. Hộp thoại hai cột: câu gốc | câu mới, số đổi được tô màu, dưới là phép tính và khoảng thực tế; mỗi câu có Nhận, Đổi số khác, Giữ câu gốc. Đầu hộp ghi "đổi 16 · giữ nguyên 11 · cần xem 1".
+- Kết quả ra **tài liệu mới** "… – Đề 2" có sẵn đáp án, dùng ngay các đường xuất hiện có. File Word gốc có MathType: câu mới là LaTeX nên phải qua VPT hoặc AIOMT.
+
+## 10. Kiểm thử và chi phí
+
+`test_tuong_tu.py` không gọi AI: (a) mỗi khuôn mẫu tái tạo đúng đề và đáp án gốc; (b) 200 hạt giống mỗi khuôn, không vi phạm khoảng, không trùng phương án, không lặp đề; (c) đáp án đúng không luôn lớn nhất hay nhỏ nhất; (d) đọc ngược mọi loại đồ thị; (e) `so_cap` báo "chỉ khác số liệu"; (f) `page_gate.doc_problems` sạch; (g) biểu thức độc hại bị chặn. Công cụ đo AI thật `kiem_tra_tuong_tu.py`: 40 câu có khuôn chuẩn, đo tỉ lệ khuôn đúng.
+
+| Việc cho đề 28 câu | Lượt / tiền |
+|---|---|
+| Rút khuôn (khoảng 4 câu một lượt) | 7 lượt Gemini, hoặc khoảng 0,3–0,8 USD bằng Sonnet 5.6 (2 USD vào, 10 USD ra mỗi triệu token [15]) **[ước]**, phải đo lại ở giai đoạn 1 |
+| Sinh thêm đề 2, 3, 4… | 0 lượt |
+| Giải lại mỗi đề mới | 4 lượt Gemini; hoặc 0,008 USD bằng Haiku 5.5 (đã đo 25/12), chừng 0,12 USD bằng Sonnet **[ước]** |
+
+## 11. Chia giai đoạn (mỗi giai đoạn một phiên, dừng chờ Thầy duyệt)
+
+| Giai đoạn | Làm gì | Nghiệm thu |
+|---|---|---|
+| 0 | Kho đại lượng, bộ chọn số, bộ thử khuôn; 10 khuôn viết tay từ Bài 16. Không AI, chưa giao diện | 10/10 khuôn tái tạo đúng đề gốc; 200 bộ số mỗi khuôn, 0 lỗi; Thầy đọc 20 câu mới, không câu nào phi lí |
+| 1 | AI rút khuôn cho trắc nghiệm, trả lời ngắn, tự luận không hình; nút Tạo câu tương tự | 40 câu: ít nhất 90 % khuôn đúng ngay hoặc tự báo không làm được; **0 câu sai lọt qua** hai lần kiểm |
+| 2 | Đúng–sai, câu ghép, cả đề; tài liệu "Đề 2"; xuất Word, Azota | một đề 28 câu đi trọn đường; bộ soát sạch |
+| 3 | Đồ thị, bảng, hình bố trí (dùng chung bộ vẽ) | 20 câu có hình: hình khớp số 20/20; câu không vẽ được thì báo |
+| 4 (tuỳ chọn) | Đổi bối cảnh, biến thể câu định tính, nhiều mã đề, bản skill | Thầy quyết sau giai đoạn 3 |
+
+## 12. Rủi ro và câu cần Thầy quyết
+
+Rủi ro chính: khuôn hiểu sai đề (chặn bằng phép thử số gốc); đề gốc sai (báo, không tự sửa); số quen thuộc biến mất làm câu khó hơn (giữ đáp án tròn, giữ số bước); hình cũ đi với số mới (cấm bằng mã); đề có dòng "liên hệ tác giả trước khi sao chép" thì bản đổi số vẫn dựa trên câu của họ, app ghi nguồn để Thầy cân nhắc.
+
+1. **Số thực tế tới mức nào?** Đề nghị: ưu tiên khoảng đo được (nC); câu gốc theo kiểu SGK (µC) thì giữ cỡ của câu gốc và hiện nhãn "theo SGK".
+2. **Câu định tính (chừng 1/3 đề):** giữ nguyên, bỏ, hay cho AI viết câu khác để Thầy duyệt? Đề nghị giữ nguyên tới giai đoạn 4.
+3. **Câu có hình không vẽ lại được:** giữ câu gốc hay bỏ khỏi đề mới? Đề nghị giữ và đánh dấu.
+4. **Mức độ nhận thức:** đổi số làm băm nội dung đổi, mức đã duyệt hết hiệu lực. Đề nghị chép mức câu gốc làm *đề xuất*, Thầy bấm duyệt cả loạt.
+5. **Đúng–Sai:** giữ mẫu Đ/S gốc hay trộn lại để học sinh không chép được đáp án? Đề nghị có nút chọn, mặc định trộn khi tạo cả đề.
+6. **Rút khuôn bằng khóa Claude** khi Gemini hết lượt: có cho tự chạy (có tính tiền) như chức năng Giải bài không?
+7. **Bảng số liệu chuẩn:** Thầy dùng bảng của bộ sách nào (KNTT, CTST, Cánh diều)?
+
+## Nguồn
+
+[1] [Gierl & Lai, NCME Module 34](https://ncme.org/wp-content/uploads/2025/10/Module-34-Automated-Item-Generation-Gierl-Lai.pdf) · [2] [Chen, arXiv 2508.14755](https://arxiv.org/abs/2508.14755) · [3] [Liu, Chen và cộng sự, arXiv 2602.05114](https://arxiv.org/html/2602.05114v1) · [4] [GSM-Symbolic, arXiv 2410.05229](https://arxiv.org/html/2410.05229v1) · [5] [Numbas, variable testing](https://docs.numbas.org.uk/en/latest/question/reference.html) · [6] [STACK, deploying variants](https://docs.stack-assessment.org/en/STACK_question_admin/Deploying/) · [7] [PrairieLearn, server.py](https://docs.prairielearn.com/question/server/) · [8] [R/exams, stress testing](https://www.r-bloggers.com/2019/07/stress-testing-dynamic-r-exams-exercises/) · [9] [OpenStax, bảng 8.1](https://openstax.org/books/university-physics-volume-2/pages/8-5-molecular-model-of-a-dielectric) · [10] [CODATA 2022](https://arxiv.org/pdf/2409.03787) · [11] [Thông tư 38/2024/TT-BGTVT, LuatVietnam](https://luatvietnam.vn/tin-van-ban-moi/da-co-thong-tu-38-2024-tt-bgtvt-quy-dinh-toc-do-va-khoang-cach-an-toan-cua-xe-co-gioi-xe-may-chuyen-dung-186-100059-article.html) · [12] [SBT Vật lí 12 KNTT bài 4, Loigiaihay](https://loigiaihay.com/giai-sbt-vat-li-12-bai-4-nhiet-dung-rieng-trang-12-131-4-ket-noi-tri-thuc-a171352.html) · [13] [Wikipedia, độ lớn từ trường](https://en.wikipedia.org/wiki/Orders_of_magnitude_(magnetic_field)) · [14] [Thông tư 39/2015/TT-BCT](https://thuvienphapluat.vn/van-ban/thuong-mai/Thong-tu-39-2015-TT-BCT-he-thong-dien-phan-phoi-296868.aspx), [TCVN 7995:2009](https://thuvienphapluat.vn/TCVN/Dien-dien-tu/TCVN-7995-2009-Dien-ap-tieu-chuan-904377.aspx?tab=2) · [15] [Bảng giá Claude](https://platform.claude.com/docs/en/about-claude/pricing)
+
+Mã bản thử: `ban-thu/thu_may_sinh.py` (chọn số, vẽ, đọc ngược).

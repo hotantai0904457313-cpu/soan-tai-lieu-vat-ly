@@ -64,6 +64,8 @@ Các mã NTVL / THTN / VDKTKN là **mã nội bộ**, không phải mã do Bộ 
 
 ## 6. Kiểm thử
 
+- **Xét mọi câu như nhau** (Thầy chốt 26/12/2026): ví dụ, minh hoạ, câu luyện tập đều được phân loại, kể cả ví dụ nằm trong phần lý thuyết. Đoạn lý thuyết thuần thì bỏ (`azota_export.kind_for_level`).
+- **Một lần trục trặc không làm mất cả lượt** (26/12/2026): lỗi chỉ thuộc về một phần đề thì riêng phần đó đi đường khác rồi được hỏi lại với khối nhỏ hơn; giao diện gắn ngay phần đã xong (`/api/ai/levels/stream`); bấm lại chỉ gọi các câu còn thiếu. Khóa Claude trả theo khuôn JSON bắt buộc (`_khuon`).
 - **Offline** (`test_muc_do.py`, nằm trong `chay_kiem_tra.py`): kiểm tra đầu ra AI (mục 7.3), từng ý Đúng–Sai, T12, T14, T15, T16, T17, T18, hỏi lại khi AI sai, ghi `Câu n (NB).`, VDC → (VD), tự chuyển sang khóa Gemini khi 9Router hết lượt.
 - **Với AI thật** (`python kiem_tra_muc_do.py [--lan N] [--model …]`): bộ cố định `test_data/muc_do/tinh_huong.json` gồm T01, T03–T13, T15, T19 (17 ý). Đo ngày 01/11/2026:
 
@@ -71,6 +73,9 @@ Các mã NTVL / THTN / VDKTKN là **mã nội bộ**, không phải mã do Bộ 
 |---|---|---|
 | `ag/gemini-3.8-flash-low` (9Router) | 3 lượt × 17 ý → **51/51** | ≈ 12 s/lượt |
 | `gemini-3.5-flash` (khóa Gemini trực tiếp) | 1 lượt → **17/17** | 33 s |
+| `claude-sonnet-5-6` (khóa Claude, 26/12/2026) | mức suy nghĩ `low` 2 lượt → **34/34**; `medium` 2 lượt → **34/34**. Chọn `low` (`EFFORT_CLAUDE`) vì rẻ hơn | ≈ 20–29 s/lượt |
+
+Tài liệu thật 140 câu (Bài 16) bằng khóa Claude: 111 giây, khoảng 0,9 USD, đủ 140 câu có kết quả hợp lệ (11 câu phải hỏi lại sau khi thêm khuôn JSON).
 
 Đây là **kỳ vọng thiết kế, chưa phải nhãn chuyên gia**. Kết quả này cho thấy AI không mắc 2 lỗi "ráp công thức thành VD" và "kể chuyện nâng mức" trên bộ thử. Nó **chưa** cho biết độ chính xác trên đề thật.
 - **Còn phải làm:** kiểm định trên 300–500 câu/ý có nhãn độc lập của 2 giáo viên (bản 1.0, Giai đoạn E). Thống kê riêng 4 kiểu lỗi: ráp công thức bị gán VD; có thí nghiệm bị gán cao; VD bị đẩy lên VDC; VDC bị hạ vì ít phép tính.
