@@ -26,7 +26,7 @@ import shutil
 import tempfile
 
 from core.document_model import Document
-from core.exporter import (IMG_DIR, _add_md_runs, _split_md_tables, _render_table_png,
+from core.exporter import (IMG_DIR, _add_md_runs, _khoi_phuong_an, _split_md_tables, _render_table_png,
                            _raster_path, _opt_images_for)
 
 FONT = 'Times New Roman'
@@ -347,6 +347,8 @@ def _plain_width(text: str) -> float:
 
 def _fit_w(img, max_w: float, max_h: float) -> float:
     if img.width and img.height:
+        if img.mo_ta:                                    # hình app tự vẽ ở 300 dpi: không phóng to hơn cỡ thật
+            max_w = min(max_w, img.width / 300 * 2.54)
         return max(1.0, min(max_w, max_h * img.width / img.height))
     return max_w
 
@@ -493,11 +495,17 @@ class _Writer:
         sát lề, cột kế tiếp ở tab k × bề rộng cột); nhãn in đậm kèm dấu cách, đáp án '*B. '."""
         from docx.shared import Cm
         from core.latex_normalize import prepare_word_math
+        bang = []                                               # bảng số liệu nằm trong phương án: tách ra để in thành ảnh cạnh nhãn
+        for i, (t, imgs) in enumerate(items):
+            khoi = _khoi_phuong_an(_clean_ctrl(t), True)
+            bang.append([x for loai, x in khoi if loai == 'table'])
+            if bang[i]:
+                items = [*items[:i], (' '.join(x.strip() for loai, x in khoi if loai == 'text' and x.strip()), imgs), *items[i + 1:]]
         texts = [prepare_word_math(_clean_ctrl(t)).replace('\n', ' ') for t, _ in items]
         wid = [_plain_width(t) + sum(_fit_w(im, 6, 4.5) + 0.2 for im in imgs)
                for t, (_, imgs) in zip(texts, items)]
         mx = max(wid) if wid else 0
-        layout = 4 if mx <= 3.1 else 2 if mx <= 7.3 else 1
+        layout = 1 if any(bang) else 4 if mx <= 3.1 else 2 if mx <= 7.3 else 1
         cw = TEXT_W / layout
         for s in range(0, len(items), layout):
             p = self.para(None)
@@ -511,6 +519,12 @@ class _Writer:
                 for im in items[k][1]:
                     p.add_run(' ')
                     self.picture(p, im, min(_fit_w(im, 6, 4.5), cw - 1.2))
+                for hang in bang[k]:
+                    png = _render_table_png(hang, self.tmp)
+                    if png:
+                        p.add_run(' ').add_picture(png, width=Cm(min(14, 3.2 * max(len(r) for r in hang))))
+                    else:
+                        self.inline(p, ' ; '.join(' , '.join(r) for r in hang))
 
     def solution(self, sol):
         p = self.para()

@@ -1,6 +1,6 @@
 # Kế hoạch: tạo câu tương tự, đổi số liệu
 
-> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). Giai đoạn 1: Thầy đã DUYỆT (mục 14). Giai đoạn 2: Thầy đã DUYỆT (mục 15). Bảy câu ở mục 12 Thầy đã chốt.
+> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). Giai đoạn 1: Thầy đã DUYỆT (mục 14). Giai đoạn 2: Thầy đã DUYỆT (mục 15). Giai đoạn 3: Thầy đã DUYỆT (mục 16). Bảy câu ở mục 12 Thầy đã chốt.
 > Số đo ở mục 1–10 lấy từ tài liệu Bài 16 của Thầy (140 câu) và một bản thử chạy ngoài app.
 > Kí hiệu: **[đo]** đã chạy mã, **[đọc]** đọc mã nguồn hoặc nguồn web, **[ước]** ước tính hay suy đoán.
 
@@ -102,7 +102,7 @@ Số liệu là *sự thật của vật cụ thể* (khoảng cách trong nguy�
 2. **Bảng số liệu:** tính từng ô từ khuôn, có thể thêm sai số đo có hạt giống; ghi thành bảng Markdown như app đang dùng.
 3. **Hình bố trí điện tích, lực, con lắc, mặt phẳng nghiêng, mạch điện đơn giản:** dùng bộ vẽ chung của phần lời giải.
 4. **Hình minh hoạ không mang số** (thanh thuỷ tinh, DNA): ~~giữ nguyên hình cũ~~. Thầy yêu cầu đề mới không bao giờ đi với hình cũ,
-   nên từ giai đoạn 0 mã cấm hẳn: câu loại này giữ nguyên câu gốc. Có mở ngoại lệ hay không thì Thầy quyết ở giai đoạn 3.
+   nên từ giai đoạn 0 mã cấm hẳn: câu loại này giữ nguyên câu gốc. Có mở ngoại lệ hay không: câu hỏi chờ Thầy ở cuối mục 16.
 5. **Hình mang số mà chưa vẽ lại được** (ảnh cân điện tử, ảnh chụp dụng cụ): không sinh câu mới, ghi "giữ nguyên vì hình chứa số 45,3 g". Không bao giờ để đề mới đi với hình cũ.
 
 ## 8. Ba ví dụ đã kiểm
@@ -156,8 +156,8 @@ Hình vectơ kiểu Phần II câu 7 cũng vẽ thử được với số mới 
 |---|---|---|
 | 0 (xong, Thầy đã duyệt) | Kho đại lượng, bộ chọn số, bộ thử khuôn; 10 khuôn viết tay từ Bài 16. Không AI, chưa giao diện | 10/10 khuôn tái tạo đúng đề gốc; 200 bộ số mỗi khuôn, 0 lỗi; Thầy đọc 20 câu mới, không câu nào phi lí |
 | 1 (xong, Thầy đã duyệt) | AI rút khuôn cho trắc nghiệm, trả lời ngắn, tự luận không hình; nút Tạo câu tương tự | 40 câu: ít nhất 90 % khuôn đúng ngay hoặc tự báo không làm được; **0 câu sai lọt qua** hai lần kiểm |
-| 2 (đã làm, chờ duyệt, còn đo đề 28 câu) | Đúng–sai, câu ghép, cả đề; tài liệu "Đề 2"; xuất Word, Azota | một đề 28 câu đi trọn đường; bộ soát sạch |
-| 3 | Đồ thị, bảng, hình bố trí (dùng chung bộ vẽ) | 20 câu có hình: hình khớp số 20/20; câu không vẽ được thì báo |
+| 2 (xong, Thầy đã duyệt) | Đúng–sai, câu ghép, cả đề; tài liệu "Đề 2"; xuất Word, Azota | một đề 28 câu đi trọn đường; bộ soát sạch |
+| 3 (xong, Thầy đã duyệt) | Đồ thị, bảng, hình bố trí (dùng chung bộ vẽ) | 20 câu có hình: hình khớp số 20/20; câu không vẽ được thì báo |
 | 4 (tuỳ chọn) | Đổi bối cảnh, biến thể câu định tính, nhiều mã đề, bản skill | Thầy quyết sau giai đoạn 3 |
 
 ## 12. Rủi ro và bảy câu Thầy đã chốt
@@ -334,6 +334,66 @@ cũng thấp hơn thật. Ước mới: câu thường 0,04 USD, câu Đúng–S
 - Đề thuộc chủ đề khác đi trọn đường (mới thử dao động; câu lẻ thì đã thử điện tích, nhiệt, sóng, điện xoay chiều).
 - VPT / AIOMT thật và tải lên Azota thật.
 - Câu có hình, bảng, đồ thị vẫn giữ nguyên câu gốc: thuộc giai đoạn 3.
+
+## 16. Giai đoạn 3: đã làm gì (Thầy DUYỆT 27/12/2026)
+
+**Dùng thế nào.** Vẫn hai chỗ cũ: Tạo câu tương tự ở ngăn phải, Tạo đề tương tự ở bảng Công cụ. Câu có đồ thị, có bảng số liệu, có hình bố trí nay đổi số được:
+app vẽ hình mới bằng đúng số mới, hiện hình cũ và hình mới cạnh nhau để Thầy so. Lượt viết khuôn AI được xem hình gốc; lượt giải lại AI chỉ thấy hình mới, không thấy đáp án hay tham số.
+
+| File | Nội dung |
+|---|---|
+| `core/ve_do_thi.py` (mới) | vẽ gấp khúc, hình sin, hypebol, parabol, phân rã; nhiều đường, lưới, trục không bắt đầu từ 0; vẽ xong đọc ngược ảnh rồi so với tham số |
+| `core/ve_bo_tri.py` (mới) | con lắc, lực, mặt nghiêng, ròng rọc, lò xo, thanh và dây, trục toạ độ, mạch một nguồn, bảng dạng ảnh |
+| `core/hinh_khuon.py` (mới) | lời khai hình của AI thành khuôn; lượt AI soi hình vẽ lại cạnh hình gốc |
+| `core/rut_khuon.py`, `nhom_tuong_tu.py`, `tuong_tu.py`, `de_tuong_tu.py` | hình và bảng ở câu lẻ, câu ghép, cả đề; số đo có sai số; "học sinh thiếu dữ kiện" |
+| `core/exporter.py`, `azota_export.py`, `tai_lieu/dung.py`, `static/app.js` | hình app vẽ in đúng cỡ thật; PDF in bảng số liệu thành bảng (trước in nguyên dấu gạch đứng) |
+| `test_hinh_tuong_tu.py`, `kiem_tra_hinh_tuong_tu.py` (mới) | 178 mục bằng AI giả; công cụ đo bằng AI thật |
+
+**Quy tắc chính**
+
+- **Đề mới không bao giờ mang hình cũ.** Hình không vẽ lại chắc chắn được thì giữ cả câu gốc và nói lí do. Câu khác đọc số trên hình ấy ("đồ thị trên", "Hình 1") mà chưa ghép nhóm thì giữ cả hai.
+- **Ba lớp kiểm hình.** Máy so số ghi trên hình với chỗ nó đứng rồi đọc ngược ảnh; AI soi hình vẽ lại bằng số gốc cạnh hình gốc; AI khác giải lại chỉ với hình mới.
+- **Số trên hình phải là biến.** Tên đường "T = 300 K" gõ cứng thì trả lại. Đường dừng trước vạch chia, nhãn đè nét, tên đường nằm gần đường khác hơn thì bỏ bộ số ấy.
+- **Bảng số đo:** số mới quanh giá trị lí tưởng, đủ chữ số như bảng gốc; đáp án tính từ đúng các số in trong bảng, mã kiểm điều này.
+- **Bốn phương án là bốn hình** thì giữ câu gốc: chưa làm chắc chắn được.
+- **Hình không ghi số nào** mà app vẽ được (hộp bị kéo, bốn lực đồng quy) thì vẽ lại bình thường, không cần ngoại lệ.
+
+**Nghiệm thu: 23 mục (20 câu có hình hoặc bảng, 3 câu bẫy mà app không vẽ được), AI thật bằng khóa Claude**
+
+| | Lần đo đầu | Sau khi sửa bộ kiểm |
+|---|---|---|
+| Viết được khuôn | 13/20 | **20/20** |
+| Câu mới | 52 | 80 |
+| Hình khớp số (đọc ngược + xem bằng mắt) | 52/52 | **80/80** |
+| AI giải lại khớp | 44/52 | **80/80** |
+| Tự báo không vẽ được | 3/3 (sóng dừng, tranh con tàu, khối phổ kế) | 3/3 |
+
+- Bảy câu hỏng lần đầu là do bộ kiểm loại oan (nhãn đè lưới, trục từ 240 K, "2,00" in thành "2"…), không phải AI đọc sai hình.
+- **Hai lượt AI giải mù độc lập** (không dùng khóa của Thầy), chỉ được đưa đề và hình mới: cả hai đều khớp 80/80, **0 câu sai**.
+- Hình chép từ Word lệch phông (mũi tên của chữ B rơi ra ngoài) từng làm AI vẽ thành một mũi tên chỉ hướng sai; lượt giải mù bắt được, nay mã chặn. Sửa xong, 32 câu có nét vẽ thay đổi được hai lượt AI khác giải mù lại: 32/32 và 32/32. Những lần chỉnh nét vẽ sau đó không đổi chữ, không đổi số của câu nào; đã so lại bằng mắt, không giải mù thêm.
+- **Tiền:** cả phần đo tốn **2,36 USD** khóa Claude (90 lượt), trong mức 3 USD Thầy cho.
+
+**Đã kiểm thêm**
+
+- `chay_kiem_tra.py`: 31/31 bộ đạt.
+- Bốn đợt nhờ AI khác soi mã ra 89 lỗi (33, 28, 21, 7), đều dựng lại được và đã sửa, phần lớn có ca kiểm riêng. Bảy lỗi đợt cuối là do lần sửa trước gây ra (dây rời ròng rọc, câu hỏi tiếp về "mạch điện trên" giữ số cũ, bảng T rồi T²…); đã sửa và thêm ca kiểm, chưa soi lại lần nữa.
+- Bấm chuột thật trên bản sao app (AI giả): câu lẻ, câu ghép có hình chung, cả đề, lập Đề 2, xuất Word, PDF, Azota; không lỗi trình duyệt; `soat_word.py` sạch.
+- Đã mở xem bằng mắt từng loại hình, cả khi in vào Word, PDF, Azota.
+
+**Biết mà chưa sửa**
+
+- Đề gốc vô lí thì câu mới cũng vậy: câu thanh gỗ 12 kg cho lực căng 40 N, chỉ đúng nếu thanh không đồng chất.
+- Độ dài mũi tên lực không ghi số có thể không đúng tỉ lệ, chỉ đúng thứ tự dài ngắn (như hình gốc).
+- Trang Xem trước của app chưa hiện dữ liệu và hình dùng chung của câu ghép, còn bảng số liệu hiện nguyên dấu gạch đứng (có từ trước). File xuất ra thì đủ.
+
+**Chưa kiểm**
+
+- Khuôn có hình do Gemini viết (hết lượt tới khoảng 15 giờ ngày 27/12).
+- VPT / AIOMT thật và tải lên Azota thật; in ra giấy.
+- Đề thật có nhiều hình đi trọn đường từ lúc nhập PDF: mới thử từng câu cắt từ đề thật.
+
+**Một câu chờ Thầy quyết.** Hình minh hoạ không ghi số nào mà app không vẽ lại được (thanh thuỷ tinh, DNA, khối phổ kế): có cho giữ nguyên hình cũ trong đề mới không?
+Đề nghị: **chưa mở**. Mã không tự biết chắc trên hình không có số, và câu loại này ít; Thầy muốn thì mở kèm điều kiện Thầy bấm xác nhận từng câu "hình này không mang số liệu".
 
 ## Nguồn
 

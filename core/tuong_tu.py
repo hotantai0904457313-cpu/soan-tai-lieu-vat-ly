@@ -16,6 +16,8 @@ Q4  Mỗi phương án nhiễu, mỗi ý sai là kết quả của một lỗi c
 Q5  ĐỀ MỚI KHÔNG BAO GIỜ ĐI VỚI HÌNH CŨ. Câu gốc có hình thì khuôn phải khai cách vẽ lại; vẽ không được thì không có câu mới.
     sinh() không nhận hình cũ, nên không có đường nào để hình cũ lọt sang.
 Q6  Số còn nằm cứng trong đề phải là hằng số đã khai hoặc có lí do ở "giu_so"; không thì khuôn bị trả lại.
+Q8  Hình của câu mới do bộ vẽ chung vẽ từ chính bộ số mới (khuôn khai "hinh"); bộ số cho hình khó đọc thì bỏ. Bảng số liệu: số đo có
+    sai số do mã tạo (mục "do_dac"), học sinh tính từ đúng các số in trong bảng.
 Q7  Số là SỰ THẬT của một vật cụ thể (khoảng cách trong nguyên tử hiđrô, nhiệt nóng chảy của nước đá…) thì khoá: danh sách
     ở "su_that" của kho. Muốn đổi thì đổi cả chất theo bảng tra.
 
@@ -28,6 +30,7 @@ import os
 import random
 import re
 import unicodedata
+import zlib
 
 from core.bieu_thuc import LoiBieuThuc, bang, dich
 
@@ -169,7 +172,7 @@ def _tp(x, le=None) -> str:
     return ('0' if s in ('-0', '') else s).replace('.', ',')
 
 
-_DANG = re.compile(r'(\|)?(\+)?(?:~(\d)|\.(\d))?(e(-?\d+)?)?$')
+_DANG = re.compile(r'(\|)?(\+)?(?:~(\d)|\.(\d)|=(\d))?(e(-?\d+)?)?$')
 _DANG_TU = re.compile(r'(\|?\+?)t$')
 SO_CHU = ('', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín', 'mười')
 
@@ -188,6 +191,7 @@ def _dang_tu(x) -> str:
 
 def in_so(x, dang='') -> str:
     """x đã ở đơn vị in. dang: '' đúng nguyên số · '~3' làm tròn 3 chữ số có nghĩa · '.2' hai chữ số sau dấu phẩy
+    · '=2' đúng hai chữ số sau dấu phẩy, giữ cả số 0 cuối (số đo trong bảng)
     · 'e' dạng a.10^n · 'e-9' ép số mũ · '+' ghi cả dấu cộng · '|' lấy độ lớn · 't' để mã tự chọn (dùng trong lời giải) · 'c' viết bằng chữ ("hai dao động"), quá mười thì
     viết bằng số."""
     if dang == 'c':
@@ -201,7 +205,11 @@ def in_so(x, dang='') -> str:
     m = _DANG.match(dang)
     if not m:
         raise LoiKhuon(f'dạng số lạ "{dang}"')
-    lon, cong, ncs, le, e, mu = m.groups()
+    lon, cong, ncs, le, giu, e, mu = m.groups()
+    if giu:
+        if not bang(x, round(x, int(giu)), 1e-7) or e is not None:
+            raise LoiBo(f'số {x} không viết được với {giu} chữ số sau dấu phẩy')
+        return ('+' if cong and x > 0 else '') + f'{abs(x) if lon else round(x, int(giu)) + 0.0:.{giu}f}'.replace('.', ',')
     x = gon(abs(x) if lon else x)
     if ncs:
         x = gon(x, int(ncs))
@@ -288,10 +296,13 @@ class Khuon:
             self._bien(b)
         if not self.bien:
             raise LoiKhuon('khuôn không có biến nào')
-        self.suy_ra = []
+        self.suy_ra, self.do_dac = [], {}
         for s in d.get('suy_ra') or []:
             self._them(s.get('ten'), s.get('don_vi'))
             self.suy_ra.append((s['ten'], self._bt(s.get('bt'))))
+            if s.get('do_dac'):                          # số đo trong bảng: giá trị lí tưởng "bt" cộng sai số, làm tròn "le" chữ số sau dấu phẩy
+                x = s['do_dac']
+                self.do_dac[s['ten']] = (float(x['goc']), float(x.get('sai_so') or 0), int(x['le']))
             if s.get('chu'):
                 co = any(isinstance(x, str) and x.strip() for x in s['chu'])                  # được để trống một nấc: hệ số 1 của "π/3" trong "2π/3"
                 self.chu[s['ten']] = ['' if x == '' and co else _chu_that(x, f'biến chữ "{s["ten"]}"') for x in s['chu']]
@@ -313,6 +324,8 @@ class Khuon:
         self._tap = None
         for mau in self._cac_mau():
             self._soat_o(mau)
+        for s in cac_chuoi(d.get('hinh')):
+            self._bt(s[1:]) if s.startswith('=') else self._soat_o(s)
 
     def _soat_chu(self):
         """Phần chữ bắt buộc: đề, lời giải (đúng–sai thì lời giải của từng ý), lí do giữ số."""
@@ -464,6 +477,18 @@ class Khuon:
         try:
             for t, f in self.suy_ra:
                 env[t] = gon(float(f(env)))
+                if t in self.do_dac:
+                    goc, sai, le = self.do_dac[t]
+                    h = DON_VI[self.dv[t]]
+                    if any(i):                          # sai số của lần đo: theo bộ số, nên cùng hạt giống ra cùng bảng
+                        u = zlib.crc32(f'{self.bam}:{tuple(i)}:{t}'.encode()) / 2 ** 31 - 1
+                        env[t] = gon(round(env[t] * (1 + u * sai) / h, le) * h)
+                        if goc and not env[t]:
+                            raise LoiBieuThuc(f'số đo {t} làm tròn thành 0')
+                    else:
+                        if abs(env[t] / h - goc) > max(3 * sai * abs(goc), .55 * 10 ** -le) + 1e-9 * abs(goc):
+                            raise LoiBieuThuc(f'số đo {t} của đề gốc là {_tp(goc)} mà công thức cho {in_so(env[t] / h, "~4")}')
+                        env[t] = gon(goc * h)
         except LoiBieuThuc as e:
             self._vi_sao = str(e)
             return None
@@ -527,8 +552,16 @@ class Khuon:
 
         def mot(m):
             s = self.hien(m.group(1), env, m.group(2) or '')
-            return f'${s}$' if '^' in s and m.group(1) not in self.chu and mau.count('$', 0, m.start()) % 2 == 0 else s
-        return _O.sub(mot, mau)
+            if m.group(1) in self.chu:
+                return f'\x01{s.strip()}\x02'
+            return f'${s}$' if '^' in s and mau.count('$', 0, m.start()) % 2 == 0 else s
+        ra = _O.sub(mot, mau)
+        if '\x01' not in ra:
+            return ra
+        # chữ thay vào giữa câu: AI hay quên hoặc thừa dấu cách ở hai đầu ("gấp ba" + "ở thể lỏng"). Chỉ đụng tới hai bên ô ấy: bảng căn cột bằng dấu cách phải còn nguyên
+        ra = re.sub(r' *\x01\x02 *', lambda m: ' ' if ' ' in m.group(0) else '', ra)
+        ra = re.sub(r' {2,}(?=\x01)|(?<=\x02) {2,}', ' ', re.sub(r'(?<=[^\W\d_])[\x01\x02]+(?=[^\W\d_])', ' ', ra))
+        return re.sub(r'[\x01\x02]', '', ra).lstrip(' ' if mau[:1] != ' ' else '')
 
     def _cac_mau(self):
         d = self.d
@@ -567,6 +600,18 @@ def _gon_dau(giai) -> str:
 
 
 _khuon_dem = {}
+
+
+def cac_hinh(x) -> list:
+    """Mục "hinh" của khuôn: một mô tả hoặc danh sách mô tả."""
+    return x if isinstance(x, list) else [x] if x else []
+
+
+def cac_chuoi(x) -> list:
+    """Mọi chuỗi nằm trong một mô tả hình."""
+    if isinstance(x, str):
+        return [x]
+    return [s for y in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()) for s in cac_chuoi(y)]
 
 
 def _khuon(k) -> Khuon:
@@ -790,8 +835,22 @@ def _lap(k: Khuon, env, rng, mau_ds='goc', goc=False) -> dict:
                 raise LoiBo('đáp án dài hơn 4 ô của phiếu trả lời')
             giai += f'\n=> Đáp số: {cau["dap_an"]}'
     cau['ai_solution'] = _gon_dau(giai.strip())
-    cau['cho_ve'] = {x: _mo_ta(k, d[y], env) for x, y in (('images', 'hinh'), ('solution_images', 'hinh_giai')) if d.get(y)}
+    cau['cho_ve'] = {x: [_mo_ta(k, z, env) for z in cac_hinh(d[y])] for x, y in (('images', 'hinh'), ('solution_images', 'hinh_giai')) if d.get(y)}
     return cau
+
+
+def hinh_xau(cho_ve: dict) -> None:
+    """Bộ số cho hình khó đọc (vạch chia sát nhau, góc quá nhỏ, nhãn đè lên nét): ném LoiBo để lấy bộ khác."""
+    from core import ve_vecto as V
+    for m in cho_ve.get('images') or []:
+        x = V.xau(m)
+        if x:
+            raise LoiBo('hình khó đọc: ' + x)
+
+
+def chu_hinh(cho_ve: dict) -> str:
+    """Số liệu trên hình của đề, viết thành chữ để so hai câu."""
+    return json.dumps(cho_ve.get('images') or [], ensure_ascii=False)
 
 
 def ve(cau: dict, thu_muc: str = None) -> dict:
@@ -799,11 +858,13 @@ def ve(cau: dict, thu_muc: str = None) -> dict:
     from core import ve_vecto as V
     from core.hinh_giai import ve_mo_ta
     de = '\n'.join([cau['text'], V.CHO_CHON, *cau['sub_items'], *cau['options']])
-    for x, mo_ta in cau['cho_ve'].items():
-        im, loi = ve_mo_ta(mo_ta, de, cau['ai_solution'], thu_muc)
-        if not im:
-            raise LoiKhuon(f'hình không vẽ được: {loi}')
-        cau[x] = [im]
+    for x, ds in cau['cho_ve'].items():
+        cau[x] = []
+        for mo_ta in cac_hinh(ds):
+            im, loi = ve_mo_ta(mo_ta, de_rieng(de, mo_ta, cac_hinh(ds)), cau['ai_solution'], thu_muc)
+            if not im:
+                raise LoiKhuon(f'hình không vẽ được: {loi}')
+            cau[x].append(im)
     cau['cho_ve'] = {}
     return cau
 
@@ -829,6 +890,7 @@ def _khac_goc(k, cau) -> bool:
     if not hasattr(k, '_cau_goc'):
         k._cau_goc = _lap(k, k.goc, random.Random(0), goc=True)
     chu = [c['text'] + ('\n'.join(c['sub_items']) if k.kieu == 'dung_sai' and not _O.search(nfc(k.d['de'])) else '') for c in (cau, k._cau_goc)]      # số liệu nằm cả ở các ý
+    chu = [x + chu_hinh(c['cho_ve']) for x, c in zip(chu, (cau, k._cau_goc))]                       # và cả trên hình
     if _cac_so(chu[0]) == _cac_so(chu[1]) and k.kieu != 'tra_loi_ngan':
         return False
     if k.kieu != 'dung_sai':
@@ -837,15 +899,29 @@ def _khac_goc(k, cau) -> bool:
     return 2 * sum(cau['sub_items'][i] != k._cau_goc['sub_items'][i] for i in co) >= len(co)
 
 
-def sinh(khuon, hat_giong=0, mau_ds='goc', ve_hinh=True, thu_muc=None, tranh=()) -> dict:
+VE_HONG = 12                            # thử vẽ hỏng bấy nhiêu bộ số liền thì thôi
+
+
+def ve_thu(ds) -> None:
+    """Vẽ thật các hình của câu mới (cùng bộ số thì lần sau dùng lại ảnh). Không vẽ được thì ném LoiBo để chọn bộ số khác."""
+    from core import hinh_khuon as H
+    try:
+        for x in ds:
+            H.ve(x)
+    except LoiKhuon as e:
+        raise LoiBo(str(e)) from None
+
+
+def sinh(khuon, hat_giong=0, mau_ds='goc', ve_hinh=True, thu_muc=None, tranh=(), thu_ve=False) -> dict:
     """Một câu mới. mau_ds: 'goc' giữ mẫu Đ/S của câu gốc · 'tron' trộn lại. tranh: các bộ số (tuple) đã dùng.
-    ve_hinh=False: hình để ở 'cho_ve', phải gọi ve() trước khi dùng câu."""
+    ve_hinh=False: hình để ở 'cho_ve', phải gọi ve() trước khi dùng câu. thu_ve: vẽ thử hình của đề, bộ số nào vẽ không được thì bỏ."""
     k = _khuon(khuon)
     tap = k.tap()
     if not tap:
         raise LoiKhuon('không có bộ số nào thoả mọi ràng buộc')
     rng, nhom, vi = random.Random(f'{k.bam}:{hat_giong}'), sorted(tap), 'hết bộ số chưa dùng'
     can = [math.sqrt(len(tap[x])) for x in nhom]        # chọn KIỂU đáp án trước, số sau; kiểu hiếm được nâng lên nhưng không tới mức lặp mãi vài bộ
+    hong = 0
     for _ in range(400):
         i = rng.choice(tap[rng.choices(nhom, can)[0]])
         if i in tranh:
@@ -853,12 +929,20 @@ def sinh(khuon, hat_giong=0, mau_ds='goc', ve_hinh=True, thu_muc=None, tranh=())
         env = k._env(i)
         try:
             cau = _lap(k, env, rng, mau_ds)
+            if not _khac_goc(k, cau):
+                raise LoiBo('đáp án trùng câu gốc')
+            hinh_xau(cau['cho_ve'])
         except LoiBo as e:
             vi = str(e)
             continue
-        if not _khac_goc(k, cau):
-            vi = 'đáp án trùng câu gốc'
-            continue
+        if thu_ve and hong < VE_HONG:
+            try:
+                ve_thu([cau['cho_ve']])
+            except LoiBo as e:
+                vi, hong = str(e), hong + 1
+                if hong == VE_HONG:
+                    break
+                continue
         _xong(k, cau, env, i, hat_giong, mau_ds)
         cau['_i'] = i
         return ve(cau, thu_muc) if ve_hinh else cau
@@ -882,7 +966,7 @@ def sinh_nhieu(khuon, n: int, hat_giong=0, **kw) -> list:
 
 def dung_lai(khuon, nguon: dict, **kw) -> dict:
     """Dựng lại câu từ 'nguon_goc' đã lưu. Kho hoặc khuôn đã sửa thì hạt giống cũ có thể ra số khác: báo, không trả câu lạ."""
-    k = _khuon(khuon)
+    k, kw = _khuon(khuon), {'thu_ve': True, **kw}          # câu đã sinh có vẽ thử: bộ số nào vẽ không được đã bị bỏ, dựng lại cũng phải bỏ
     if nguon.get('khuon') != k.bam:
         raise LoiKhuon('khuôn đã sửa sau khi sinh câu này')
     hg = str(nguon['hat_giong'])
@@ -956,7 +1040,7 @@ def thu_khuon(khuon, cau_goc: dict, so_thu=30) -> dict:
         kq['nhan'] = [{'loai': a, 'chu': c} for a, c in k.nhan]
         if co_hinh and not k.d.get('hinh'):
             loi.append('câu gốc có hình mà khuôn không khai cách vẽ lại; đề mới không được đi với hình cũ nên giữ nguyên câu gốc')
-        if not co_hinh and re.search(r'hình (?:vẽ|bên|sau|dưới)|đồ thị (?:bên|sau|dưới)|như hình', cau_goc.get('text', ''), re.I) and not k.d.get('hinh'):
+        if not co_hinh and not cau_goc.get('hinh_chung') and re.search(r'hình (?:vẽ|bên|sau|dưới)|đồ thị (?:bên|sau|dưới)|như hình', cau_goc.get('text', ''), re.I) and not k.d.get('hinh'):
             loi.append('đề nhắc tới hình nhưng câu gốc không kèm hình nào')
         sc = so_cung(k)
         if sc:
@@ -964,6 +1048,8 @@ def thu_khuon(khuon, cau_goc: dict, so_thu=30) -> dict:
         if not k._hop_le(k.goc, tron=False):
             loi.append('số gốc không thoả ràng buộc của chính khuôn')
         cau = _lap(k, k.goc, random.Random(0), goc=True)
+        from core.ve_vecto import CHO_CHON
+        loi += thu_hinh(cau['cho_ve'], '\n'.join([cau['text'], CHO_CHON, *(cau_goc.get('sub_items') or []), *(cau_goc.get('options') or [])]), getattr(k, 'hinh_kem', ()))
         goc = {x: nfc(cau_goc.get(x)) if x == 'text' else [nfc(y) for y in cau_goc.get(x) or []] for x in ('text', 'options', 'sub_items')}
         m = _NHAN_NGUON.match(goc['text'])
         if m:                                                   # câu đổi số không còn là câu của sách: không mang nhãn nguồn theo
@@ -1017,6 +1103,27 @@ def thu_khuon(khuon, cau_goc: dict, so_thu=30) -> dict:
     return kq
 
 
+def de_rieng(de, m, ds) -> str:
+    """Đề để soát hình m: câu có nhiều hình thì đường (2), điểm B đã có ở hình khác không tính là thiếu ở hình này."""
+    from core.ve_do_thi import ten_tren_hinh
+    if m.get('loai') != 'do_thi':
+        return de
+    co = {t for x in ds if x is not m for t in (ten_tren_hinh(x) if x.get('loai') == 'do_thi' else [str(z.get(a) or '').strip() for z in x.get('diem') or [] for a in ('ten', 'nhan')] + [str(z.get('ten') or '') for z in x.get('linh_kien') or []] + [str(z) for z in x.get('hai_dau') or []])}
+    for t in co - ten_tren_hinh(m) - {''}:
+        de = re.sub(r'(?<!\w)\(?' + re.escape(t.strip('()')) + r'\)?(?!\w)', '□', de or '')
+    return de
+
+
+def thu_hinh(cho_ve: dict, de: str, kem=()) -> list:
+    """Hình vẽ lại bằng số GỐC có hợp lệ không → [lỗi]. kem: các hình khác đi cùng câu (hình dùng chung của nhóm)."""
+    from core import ve_vecto as V
+    ra, ds = [], cho_ve.get('images') or []
+    for m in ds:
+        loi = V.kiem(m, de_rieng(de, m, [*ds, *kem]))
+        ra += ['hình vẽ bằng số gốc: ' + x for x in loi or ([V.xau(m)] if V.xau(m) else [])]
+    return ra
+
+
 def _thu_sinh(k, n, loi, nhac):
     """Sinh thử n câu: lắp được, công thức sạch, hình khớp chữ."""
     from core import ve_vecto as V
@@ -1032,12 +1139,12 @@ def _thu_sinh(k, n, loi, nhac):
         chu = [c['text'], *c['options'], *c['sub_items'], c['ai_solution']]
         if '{{' in ''.join(chu):
             loi.append('còn ô trống chưa điền')
-        ban = doc_problems([prepare_word_math(x) for x in '\n'.join(chu).split('\n')])
+        ban = doc_problems([prepare_word_math(re.sub(r'^\s*\|.*\|\s*$', lambda m: m.group(0).replace('|', ' '), x)) for x in '\n'.join(chu).split('\n')])      # hàng của bảng số liệu: soi từng ô
         if ban:
             loi.append(f'công thức hỏng khi xuất Word: {ban[0][1]} ("{ban[0][2][:80]}")')
         de = '\n'.join([c['text'], V.CHO_CHON, *c['sub_items'], *c['options']])
-        for m in c['cho_ve'].values():
-            loi += ['hình: ' + x for x in V.kiem(m, de, c['ai_solution'])]
+        for ds in c['cho_ve'].values():
+            loi += ['hình: ' + x for m in ds for x in V.kiem(m, de_rieng(de, m, [*ds, *getattr(k, 'hinh_kem', ())]), c['ai_solution'])]
         if loi:
             nhac.append(f'bộ số gây lỗi: {c["nguon_goc"]["bo_so"]}')
             return

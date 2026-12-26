@@ -28,7 +28,7 @@ CONG_CU = 'tai-lieu-bai-tap-cong-cu'
 # phần F của test_tai_lieu.py đỏ ngay.
 CORE = ['config.py', 'core/__init__.py'] + [f'core/{m}.py' for m in (
     'ai_solver', 'azota_export', 'chu_viet', 'chuong_trinh', 'document_model', 'docx_walk', 'exporter', 'hinh_giai', 'importer',
-    'latex_normalize', 'model_chain', 'muc_do', 'page_gate', 'question_kind', 'shared_stem', 've_vecto')]
+    'latex_normalize', 'model_chain', 'muc_do', 'page_gate', 'question_kind', 'shared_stem', 've_bo_tri', 've_do_thi', 've_vecto')]
 
 
 def tep_bo_may() -> list:

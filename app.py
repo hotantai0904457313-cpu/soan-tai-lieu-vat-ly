@@ -788,7 +788,7 @@ def api_tuongtu_sinh():
                     c['level_ai'] = RK.muc_do_chep(doc, data['qid'], c, '', ds)
                     continue
                 for qid, x in zip(RK.xet(doc, data['qid'], ds)[0]['qids'], c['nhom']):
-                    x['level_ai'] = RK.muc_do_chep(doc, qid, x, c['dan'] + c['chung'], ds)
+                    x['level_ai'] = RK.muc_do_chep(doc, qid, x, c['dan'] + c['chung'], ds, c['images'])
         return jsonify(ra)
     except (RK.T.LoiKhuon, ValueError) as e:
         return jsonify({'error': str(e)}), 400
@@ -947,6 +947,7 @@ def _esc(s):
 
 def _build_print_html(doc, show_solutions: bool, settings: dict) -> str:
     """Trả về HTML đầy đủ để mở tab mới + window.print() → PDF."""
+    from core.exporter import rong_hinh_de_cm, rong_hinh_giai_cm
     teacher = settings.get('teacher_name', 'Giáo viên')
     school  = settings.get('school_name',  'Trường THPT')
     base    = 'http://localhost:5000'
@@ -966,7 +967,7 @@ def _build_print_html(doc, show_solutions: bool, settings: dict) -> str:
             for img in (q.images or []):
                 if img.filename:
                     body_parts.append(
-                        f'<img src="{base}/api/images/{img.filename}" class="q-img"/>')
+                        f'<img src="{base}/api/images/{img.filename}" class="q-img"' + (f' style="width:{rong_hinh_de_cm(img, 10):.1f}cm"' if img.mo_ta else '') + '/>')
             # Options A/B/C/D
             if q.options:
                 body_parts.append('<div class="opts">')
@@ -982,7 +983,6 @@ def _build_print_html(doc, show_solutions: bool, settings: dict) -> str:
                     f'<div class="solution"><em>Lời giải: </em>'
                     f'{_esc(q.ai_solution)}</div>')
             if show_solutions and q.show_solution:
-                from core.exporter import rong_hinh_giai_cm
                 for im in q.solution_images or []:
                     body_parts.append(f'<img src="/api/images/{_esc(im.filename)}" alt="Hình của lời giải" '
                                       f'style="width:{rong_hinh_giai_cm(im):.1f}cm;max-width:100%">')

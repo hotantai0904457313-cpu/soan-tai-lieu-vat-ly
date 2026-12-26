@@ -260,7 +260,7 @@ def de_day():
         Section(type='ly_thuyet', label='LÝ THUYẾT', is_theory=True, questions=[Question(id='lt', number=1, text='Định luật Hooke: lực đàn hồi tỉ lệ với độ biến dạng.')]),
         Section(type='trac_nghiem_lua_chon', label='PHẦN I', questions=[
             lx('a1', 1, answer_lines=4), lx('a2', 2, 50), Question(id='a3', number=3, text='Chọn phát biểu đúng về lực đàn hồi.', options=['A. Luôn hướng lên.', 'B. Ngược chiều biến dạng.', 'C. Không đổi.', 'D. Bằng trọng lực.'], correct_answer='B'),
-            Question(id='a4', number=4, text='Đồ thị như hình. Tính độ cứng, biết F = 5 N.', options=['A. 1 N/m', 'B. 2 N/m', 'C. 3 N/m', 'D. 4 N/m'], correct_answer='C', images=[hinh], ai_solution='=> Chọn C.')]),
+            Question(id='a4', number=4, text='Đồ thị như hình. Tính độ cứng, biết F = 5 N.', options=['A. 1 N/m', 'B. 2 N/m', 'C. 3 N/m', 'D. 4 N/m'], correct_answer='C', images=[hinh], option_images=[[hinh], [hinh], [hinh], [hinh]], ai_solution='=> Chọn C.')]),
         Section(type='khac', label='PHẦN II', questions=cau_nhom()),
         Section(type='dung_sai', label='PHẦN III', questions=[cau_ds()]),
         Section(type='tra_loi_ngan', label='PHẦN IV', questions=[Question(id='s1', number=1, text=NC['de'], correct_answer='40'), Question(id='s2', number=2, text=HYD)])])

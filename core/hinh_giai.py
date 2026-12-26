@@ -177,6 +177,8 @@ def ve_mo_ta(mo_ta, de: str = '', giai: str = '', thu_muc: str = None, bo_qua_te
     hình hỏng không được làm mất lời giải. Tên file theo băm mô tả nên vẽ lại không đẻ thêm ảnh."""
     try:
         return _ve(mo_ta, de, giai, thu_muc, bo_qua_ten)
+    except (OSError, MemoryError) as e:                 # đĩa đầy, tệp bị khoá: không phải lỗi của mô tả hình
+        return None, f'lỗi tạm thời của máy: {str(e)[:200]}'
     except Exception as e:  # noqa: BLE001
         return None, f'không vẽ được: {str(e)[:200]}'
 
@@ -204,8 +206,12 @@ def _ve(mo_ta, de, giai, thu_muc, bo_qua_ten) -> tuple:
         from config import UPLOAD_DIR
         thu_muc = os.path.join(UPLOAD_DIR, 'images')
     os.makedirs(thu_muc, exist_ok=True)
-    ten = 've_' + hashlib.sha1((json.dumps(mo_ta, sort_keys=True, ensure_ascii=False) + V.PHIEN_BAN).encode()).hexdigest()[:14] + '.png'
+    ten = 've_' + hashlib.sha1((json.dumps(mo_ta, sort_keys=True, ensure_ascii=False) + V.PHIEN_BAN + (V.PHIEN_BAN_DE if mo_ta.get('loai') in V.HINH_DE else '')).encode()).hexdigest()[:14] + '.png'
     duong = os.path.join(thu_muc, ten)
+    if mo_ta.get('loai') in V.HINH_DE and os.path.exists(duong):        # hình của đề: tên theo băm nội dung nên có sẵn là đúng hình ấy, luôn vẽ theo tỉ lệ
+        from PIL import Image as PI
+        with PI.open(duong) as im:
+            return Image(filename=ten, width=im.size[0], height=im.size[1], mo_ta=mo_ta), ''
     tam = f'{duong}.{os.getpid()}.{id(mo_ta)}.png'
     try:
         r = V.ve(mo_ta, tam)

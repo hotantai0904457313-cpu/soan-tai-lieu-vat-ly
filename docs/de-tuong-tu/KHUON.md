@@ -75,6 +75,7 @@ Dòng kho chưa đối chiếu sách thì câu mang nhãn "ước lượng".
 | `{{x:t}}` | mã tự chọn cách in (số thường hoặc a.10^n, tối đa 3 chữ số có nghĩa khi không tròn); dùng cho lời giải |
 | `{{x:~3}}` | làm tròn 3 chữ số có nghĩa (7,7298 → 7,73) |
 | `{{x:.2}}` | 2 chữ số sau dấu phẩy |
+| `{{x:=2}}` | luôn đủ 2 chữ số sau dấu phẩy (2,10): ô của bảng số đo |
 | `{{x:e}}` | dạng a.10^n |
 | `{{x:~2e}}` | vừa làm tròn vừa viết dạng a.10^n |
 | `{{x:e-9}}` | ép số mũ −9 (11,2.10^{-9}) |
@@ -123,8 +124,31 @@ Mở và sinh bằng `core/nhom_tuong_tu.py`; `rut_khuon.mo(khuon)` tự nhận 
 **Đề mới không bao giờ đi với hình cũ.** `sinh()` không nhận hình nào từ bên ngoài. Câu gốc có hình mà khuôn không khai `hinh` thì bị trả lại;
 khai mà vẽ không được, hoặc hình lệch với chữ của đề, thì không có câu mới.
 
-`hinh` và `hinh_giai` dùng đúng cú pháp của bộ vẽ vectơ (`docs/HINH-LOI-GIAI.md`); chuỗi mở đầu bằng `=` là biểu thức:
-`{"loai": "dien", "ve": "F", "canh": {"AB": "=AB*100", …}, "dv": "cm", "q": {"A": "=q1", …}, "tai": "C"}`.
+`hinh` là một mô tả hoặc danh sách mô tả (tối đa 3), `hinh_giai` là hình của lời giải; câu ghép đặt `hinh` ở mức nhóm. Chuỗi mở đầu bằng `=` là biểu thức, chuỗi khác có thể chứa ô trống.
+
+| `loai` | Vẽ gì | Cú pháp |
+|---|---|---|
+| `dien`, `luc`… | hình vectơ | `docs/HINH-LOI-GIAI.md`. Ví dụ `{"loai": "dien", "ve": "F", "canh": {"AB": "=AB*100"}, "dv": "cm", "q": {"A": "=q1"}, "tai": "C"}` |
+| `do_thi` | gấp khúc, hình sin, hypebol, parabol, phân rã; nhiều đường, điểm có tên, mũi tên, lưới | đầu file `core/ve_do_thi.py` |
+| `bo_tri` | con lắc, vật treo, thanh và dây, điện tích, mặt nghiêng, lò xo, trục toạ độ | đầu file `core/ve_bo_tri.py` |
+| `mach` | mạch một nguồn, nối tiếp và song song: `"R1 nt (R2 // R3)"` | như trên |
+| `bang` | bảng số liệu mà đề gốc để dạng ảnh | như trên |
+
+**Số trên hình phải là số của khuôn.** Vạch chia, đỉnh, góc, nhãn đều viết bằng biến; số gõ cứng bị trả lại, trừ khi ghi lí do ở `giu_so`. Trục hay nhãn ghi đơn vị nào thì biến khai đúng đơn vị ấy (trục ghi `10^5 Pa` thì khai Pa hoặc kPa).
+Tên đường, tên điểm cũng vậy: `T = 300 K` phải là ô trống, chỉ những cái tên như (1), M, T_1 mới để cứng. Miền vẽ `tu`, `den` viết theo biến (`1.5*T`): đường dừng trước vạch chia thì bộ số ấy bị bỏ.
+Trục không bắt đầu từ 0 thì khai `tai_O` (giá trị ở gốc) và khai luôn vạch ấy ở `moc`. Chấm không tên thì để tên trống. Vectơ vuông góc với mặt giấy là điểm kiểu `ra` (⊙), `vao` (⊗).
+Tên vectơ viết `\vec{B}` ngay trong nhãn, không vẽ mũi tên rời cạnh chữ. Tên có số thứ tự (`Xe 1`, `(2)`, trạng thái `1`) là tên, không phải số liệu. Vạch chia mà hình gốc vốn đặt ngoài đường được đánh dấu `ngoai`, máy tự ghi.
+Khối hộp chỉ cần khai điểm nằm trên mặt đỡ; máy tự nghiêng khối theo mặt, tự nối dây và lò xo vào giữa khối.
+Vẽ xong mã đọc ngược ảnh: điểm ảnh của đường so với phương trình, vạch chia so với số ghi cạnh nó, tên trục, đơn vị, tên điểm phải có đủ. Bộ số cho hình khó đọc (vạch sát nhau, góc quá nhỏ, nhãn đè nét, tên đường nằm gần đường khác hơn) hoặc vẽ không được thì bỏ, lấy bộ khác.
+Sửa cách vẽ thì tăng `PHIEN_BAN_DE` ở `core/ve_vecto.py`, không thì ảnh vẽ kiểu cũ còn được dùng lại.
+
+**Bảng số liệu trong chữ của đề** là bảng Markdown, mỗi ô một ô trống. Số đo có sai số khai trong `suy_ra`:
+`{"ten": "T1", "do_dac": {"goc": 2.01, "sai_so": 0.05, "le": 2}, "bt": "2*pi*sqrt(l/9.8)", "don_vi": "s"}`: giá trị quanh `bt`, lệch tối đa 5 %, giữ 2 chữ số sau dấu phẩy;
+cùng bộ số thì luôn ra cùng số đo. Đáp án tính từ các số đo ấy, không từ giá trị lí tưởng (mã kiểm). Ô bảng là đại lượng tính ra đã làm tròn (0,20 từ 0,196) thì mã tự coi là số đo sai số 0: mọi phép tính sau dùng đúng số in trong bảng.
+
+**Học sinh phải đủ dữ kiện.** Câu có hình hoặc có số đo: hai bộ số cho đề và hình in ra y như nhau mà đáp án khác thì khuôn bị trả lại, vì AI quên ghi một số lên hình.
+
+**Khuôn do AI viết** còn một lượt soi: AI nhìn hình gốc cạnh hình vẽ lại bằng số gốc; thấy khác làm đổi dữ liệu thì khuôn bị trả lại kèm chỗ khác.
 
 ## 8. Khi nào khuôn được coi là đạt
 

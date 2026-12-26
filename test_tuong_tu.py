@@ -297,7 +297,7 @@ from core import ve_vecto as V
 for n in (88, 107, 134):
     for c in MOI[n][:60]:
         de = '\n'.join([c['text'], V.CHO_CHON, *c['sub_items'], *c['options']])
-        xau += [(n, x) for m in c['cho_ve'].values() for x in V.kiem(m, de, c['ai_solution'])]
+        xau += [(n, x) for ds in c['cho_ve'].values() for m in ds for x in V.kiem(m, de, c['ai_solution'])]
 check('180 mô tả hình khớp chữ của câu', not xau, xau[:3])
 anh = {T.sinh(KH[n], 1, thu_muc=TMP)['solution_images'][0].filename for n in (88, 107)}
 check('lời giải câu tổng hợp lực có hình mới', len(anh) == 2)

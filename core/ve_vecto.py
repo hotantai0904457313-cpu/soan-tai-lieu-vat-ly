@@ -5,9 +5,11 @@ Ba lớp tách rời, gọi lần lượt:
     tinh(mo_ta)          -> dict  : MÃ tự tính vị trí, độ lớn, HƯỚNG của mọi vectơ từ dữ kiện (AI không khai hướng)
     kiem(mo_ta, de_bai)  -> [lỗi] : đối chiếu kết quả AI khai ('kq') và dữ kiện với đề; có lỗi thì KHÔNG vẽ
     ve(mo_ta, duong_ra)  -> dict  : dựng hình (đơn vị cm trên giấy), đặt nhãn tự tránh đè, xuất PNG 300 dpi
+Hình của ĐỀ (câu tương tự, đổi số liệu) ở hai module riêng, gọi qua cùng ba hàm kiem / ve / xau: do_thi → ve_do_thi.py, bo_tri, mach, bang → ve_bo_tri.py.
 
 Không dùng pyplot, không đụng rcParams (app xuất / giải nhiều luồng cùng lúc). Không cần mạng.
 """
+import json
 import math
 import os
 import re
@@ -31,11 +33,59 @@ _PHONG = {k: FontProperties(fname=os.path.join(_F, f)) if os.path.exists(os.path
           else FontProperties(family='STIXGeneral', style='italic' if k == 'i' else 'normal')
           for k, f in (('r', 'times.ttf'), ('i', 'timesi.ttf'), ('b', 'timesbd.ttf'))}
 _HY = {'alpha': 'α', 'beta': 'β', 'gamma': 'γ', 'delta': 'δ', 'Delta': 'Δ', 'theta': 'θ', 'phi': 'φ', 'varphi': 'φ',
-       'omega': 'ω', 'mu': 'μ', 'pi': 'π', 'lambda': 'λ', 'circ': '°', 'cdot': '·', 'approx': '≈', 'ell': 'l', 'infty': '∞'}
+       'omega': 'ω', 'mu': 'μ', 'pi': 'π', 'lambda': 'λ', 'circ': '°', 'cdot': '·', 'approx': '≈', 'ell': 'l', 'infty': '∞',
+       'nu': 'ν', 'psi': 'ψ', 'Psi': 'Ψ', 'Theta': 'Θ', 'Lambda': 'Λ', 'Sigma': 'Σ', 'zeta': 'ζ', 'chi': 'χ',
+       'Omega': 'Ω', 'rho': 'ρ', 'xi': 'ξ', 'tau': 'τ', 'eta': 'η', 'epsilon': 'ε', 'varepsilon': 'ε', 'Phi': 'Φ', 'sigma': 'σ', 'pm': '±', 'times': '×', 'le': '≤', 'ge': '≥'}
+
+
+def gon_lenh(s) -> str:
+    """LaTeX hay gặp trong nhãn → dạng bộ vẽ hiểu: \\overrightarrow{B} → \\vec{B}, \\mathcal{E} → E, \\Omega → Ω, bỏ \\left \\right."""
+    s = re.sub(r'\\(?:vec|overrightarrow)\s*(?:\{\s*((?:[^{}]|\{[^{}]*\})*?)\s*\}|([A-Za-z]))', lambda m: '\\vec{' + (m.group(1) or m.group(2)) + '}', str(s or ''))
+    s = re.sub(r'([_^])\s*(?:\{\s*\\(?:text|mathrm|rm)\s*\{([^{}]*)\}\s*\}|\\(?:text|mathrm|rm)\s*\{([^{}]*)\})', lambda m: f'{m.group(1)}{{{m.group(2) or m.group(3)}}}', s)      # W_{\\text{đ}} → W_{đ}
+    s = re.sub(r'\^\s*([-−]\d+|\d{2,})', r'^{\1}', s)                          # 10^-3, 10^12: cả số mũ nằm trên cao
+    s = re.sub(r'\\(sin|cos|tan|cot|ln|log|max|min)(?![A-Za-z])\s*(?=(.?))', lambda m: (' ' if m.start() and m.string[m.start() - 1].isalnum() else '') + m.group(1) + (' ' if m.group(2) and (m.group(2).isalnum() or m.group(2) == '\\') else ''), s)
+    s = re.sub(r'\\(?:mathcal|mathscr|mathbf|boldsymbol)\s*(?:\{([^{}]*)\}|([A-Za-z]))', lambda m: m.group(1) or m.group(2), s)
+    s = re.sub(r'\\(?:left|right)(?![A-Za-z])', '', s).replace('\\%', '%').replace('\\_', '_')
+    return re.sub(r'\\(Omega|rho|xi|tau|eta|epsilon|varepsilon|Phi|sigma|pm|times|le|ge|mu)(?![A-Za-z])\s*', lambda m: _HY[m.group(1)] + ' ' * (m.group(1) in ('pm', 'times', 'le', 'ge')), s)
+
+
+def lenh_la(s) -> bool:
+    """Nhãn đã dọn mà còn lệnh LaTeX bộ vẽ không hiểu thì in ra chữ rác."""
+    s = re.sub(r'\\([A-Za-z]+)', lambda m: '' if m.group(1) in _HY or m.group(1) in ('vec', 'text', 'mathrm') else m.group(0), str(s or ''))
+    return bool(re.search(r'\\|\$|frac|sqrt|mathcal|overright', s) or re.search(r'\^', re.sub(r'\^(?:\{[^{}]*\}|\w)', '', s)))
 
 
 class MoTaSai(ValueError):
     """Mô tả thiếu / sai — không vẽ, báo lý do."""
+
+
+HINH_DE = ('do_thi', 'bo_tri', 'mach', 'bang')
+PHIEN_BAN_DE = '5'               # đổi cách vẽ hình của đề (ve_do_thi, ve_bo_tri) thì tăng số này, không thì hình vẽ kiểu cũ còn được dùng lại
+
+
+def _rieng(m):
+    """Module vẽ riêng của loại hình này, hoặc None."""
+    loai = m.get('loai') if isinstance(m, dict) else None
+    if loai not in HINH_DE:
+        return None
+    from core import ve_bo_tri, ve_do_thi
+    return ve_do_thi if loai == 'do_thi' else ve_bo_tri
+
+
+_DA_XEP = {}
+
+
+def xau(m) -> str:
+    """Vì sao bộ số này cho hình khó đọc ('' = được): vạch chia quá sát, góc quá nhỏ… Người gọi lấy bộ số khác."""
+    r = _rieng(m)
+    if not r:
+        return ''
+    khoa = json.dumps(m, sort_keys=True, ensure_ascii=False, default=str)      # xếp nhãn tốn 0,2 giây mỗi hình, mà một câu được dựng lại nhiều lần
+    if khoa not in _DA_XEP:
+        if len(_DA_XEP) > 3000:
+            _DA_XEP.clear()
+        _DA_XEP[khoa] = r.xau(m)
+    return _DA_XEP[khoa]
 
 
 # ── số ──────────────────────────────────────────────────────────────────────
@@ -127,9 +177,9 @@ class Nhan:
             dy = 0 if muc == 0 else (-co * 0.2 if muc < 0 else co * 0.38)
             p = _PHONG[kieu]
             w, h, d = text_to_path.get_text_width_height_descent(chu, FontProperties(fname=p.get_file(), size=c), False)
-            tp = TextPath((0, 0), chu, size=c, prop=p)
-            self.net.append((tp, x * PT, dy * PT))
-            if chu.strip():
+            if chu.strip():                     # chữ toàn dấu cách không có nét nào: matplotlib báo lỗi
+                tp = TextPath((0, 0), chu, size=c, prop=p)
+                self.net.append((tp, x * PT, dy * PT))
                 e = tp.get_extents()
                 tren, duoi = max(tren, e.y1 + dy), min(duoi, e.y0 + dy)
                 if mt and chu.strip("'′’"):
@@ -194,10 +244,10 @@ class Giay:
     """Tờ giấy (cm). Vẽ hình trước, nhãn xếp sau cùng để tránh mọi nét và nhau."""
 
     def __init__(self):
-        self.lenh, self.can, self.nhans, self.hop = [], [], [], []     # hàm vẽ · đoạn cần tránh · nhãn chờ · khung đã chiếm
+        self.lenh, self.can, self.nhans, self.hop, self.dat = [], [], [], [], []     # hàm vẽ · đoạn cần tránh · nhãn chờ · khung đã chiếm · nhãn đã đặt
         self.x0 = self.y0 = 1e9
         self.x1 = self.y1 = -1e9
-        self.de = 0
+        self.de, self.che_luoi = 0, False                                              # số nhãn bị đè · có lưới: nhãn nằm trên lưới được lót nền trắng
 
     def bao(self, *ps):
         for x, y in ps:
@@ -247,9 +297,10 @@ class Giay:
                 neo[0] = (ngon, uu_tien or u, .5)
             self.nhans.append((0, '\\vec{' + nhan + '}', neo, mau, 13.0))
 
-    def nhan(self, s, tai, huong, mau=DEN, co=12.0, uu=1, cach=0.0):
+    def nhan(self, s, tai, huong, mau=DEN, co=12.0, uu=1, cach=0.0, phat=None):
+        """tai: điểm neo, hoặc [(điểm neo, hướng)] theo thứ tự ưu tiên. phat(tâm nhãn): phạt thêm cho những chỗ dễ đọc nhầm."""
         neo = [(p, h, i * .3) for i, (p, h) in enumerate(tai)] if isinstance(tai, list) else [(tai, huong, 0.0)]
-        self.nhans.append((uu, s, neo, mau, co, cach))
+        self.nhans.append((uu, s, neo, mau, co, cach, phat))
 
     def tron(self, c, r, nen='white', vien=NET, day=1.1, z=7):
         self.bao((c[0] - r, c[1] - r), (c[0] + r, c[1] + r))
@@ -294,6 +345,7 @@ class Giay:
         for muc in sorted(self.nhans, key=lambda x: x[0]):
             _, s, neo, mau, co = muc[:5]
             them = muc[5] if len(muc) > 5 else 0
+            phat_them = muc[6] if len(muc) > 6 else None
             n = Nhan(s, co)
             tot = None
             for p, h, phat in neo:
@@ -312,13 +364,14 @@ class Giay:
                         cham = sum(w * (x + .12) for a, b, w in gan if (x := _trong(a, b, rr)) > 0)
                         chong = sum(max(0, min(rr[2], t[2]) - max(rr[0], t[0])) * max(0, min(rr[3], t[3]) - max(rr[1], t[1]))
                                     for t in self.hop)
-                        gia = phat + g * 1.2 + .9 * (1 - math.cos(math.radians(lech))) + 9 * cham + 60 * chong
+                        gia = phat + g * 1.2 + .9 * (1 - math.cos(math.radians(lech))) + 9 * cham + 60 * chong + (phat_them(c) if phat_them else 0)
                         if tot is None or gia < tot[0] - 1e-9:
                             tot = (gia, r, cham, chong)
             _, r, cham, chong = tot
             if cham > .02 or chong > .002:
                 self.de += 1
             self.hop.append(r)
+            self.dat.append((s, r))
             self.bao((r[0], r[1]), (r[2], r[3]))
             ra.append((n, r, mau))
         return ra
@@ -335,6 +388,8 @@ class Giay:
         for f in self.lenh:
             f(ax)
         for n, r, mau in nhans:
+            if self.che_luoi:
+                ax.add_patch(Polygon([(r[0] - .05, r[1] - .03), (r[2] + .05, r[1] - .03), (r[2] + .05, r[3] + .03), (r[0] - .05, r[3] + .03)], closed=True, fc='white', ec='none', zorder=1.5))
             n.ve(ax, r[0], r[1], mau)
         fig.savefig(duong_ra, dpi=dpi, facecolor='white', metadata={'Software': 'vatly-app'})
         return {'rong_cm': round(W, 2), 'cao_cm': round(H, 2), 'nhan_bi_de': self.de}
@@ -595,6 +650,8 @@ def _ten(k) -> str:
 def kiem(m, de=None, giai='', sai_so=.03):
     """→ [chuỗi lỗi]. Rỗng = được vẽ. (1) tính được không; (2) kết quả AI khai khớp kết quả mã tính; (3) dữ kiện có trong
     đề, hoặc là ẩn đã tìm ra trong lời giải; (4) dấu điện tích, chiều chuyển động đúng như đề."""
+    if r := _rieng(m):
+        return r.kiem(m, de, giai)
     try:
         return _kiem(m, de, giai, sai_so)
     except Exception as e:  # noqa: BLE001 — AI khai sai kiểu dữ liệu nào cũng chỉ mất hình, không được mất lời giải
@@ -704,6 +761,8 @@ def _hbh(g, goc, a, b):
 
 def ve(m, duong_ra, dpi=300):
     """Vẽ mô tả m ra PNG. Ném MoTaSai nếu mô tả sai. → {'rong_cm', 'cao_cm', 'nhan_bi_de', 'theo_ti_le', 'so'}"""
+    if r := _rieng(m):
+        return r.ve(m, duong_ra, dpi)
     t = tinh(m)
     g = Giay()
     meo = {'dien': _ve_dien, 'treo': _ve_treo, 'nghieng': _ve_nghieng, 'nem': _ve_nem, 'vecto': _ve_vecto}[m['loai']](g, m, t)

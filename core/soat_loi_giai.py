@@ -237,7 +237,11 @@ def _chuoi(ct):
 def _do_lam_tron(a, b, chu) -> bool:
     """"0,518 = 0,5": vế sau là một con số trơ, chỉ lệch vì làm tròn tới chữ số cuối."""
     m = re.match(r'\s*[-−]?\s*\d+(?:,(\d+))?(?![\d,]*\d)\s*(?:\\(?:mathrm|text|Omega|mu)|\\[,;: ]|\^\s*\{?\s*\\circ|°|$)', chu)
-    return bool(m) and abs(a - b) <= .51 * 10.0 ** -len(m.group(1) or '') and abs(a - b) <= (.1 if m.group(1) else .05) * max(abs(a), abs(b))
+    if not m:
+        return False
+    tron = re.search(r'\d\d(0+)\b', re.sub(r'\\.*', '', chu)) if not m.group(1) else None          # "114 = 110": lấy hai chữ số có nghĩa
+    buoc = 10.0 ** (len(tron.group(1)) if tron else -len(m.group(1) or ''))
+    return abs(a - b) <= .51 * buoc and abs(a - b) <= (.1 if m.group(1) else .05) * max(abs(a), abs(b))
 
 
 _SO_SANH = re.compile(r'\\(?:leq?|geq?)(?![A-Za-z])|[<>]')

@@ -199,16 +199,14 @@ hinh = Image(id='h', filename='h.png', width=10, height=10)
 TU_CHOI = [
     ('Đúng–Sai toàn phát biểu chữ', Document(sections=[Section(type='dung_sai', questions=[Question(id='q1', text='Xét vật rơi tự do.', sub_items=['a) Vật chuyển động nhanh dần đều.', 'b) Gia tốc hướng lên.', 'c) Cơ năng bảo toàn.', 'd) Vận tốc không đổi.'])])]), 'con số'),
     ('Đúng–Sai thiếu ý', Document(sections=[Section(type='dung_sai', questions=[Question(id='q1', text='Vật nặng 2 kg rơi.', sub_items=['a) P = 20 N.', 'b) P = 2 N.'])])]), 'bốn ý'),
-    ('có hình', tai_lieu(LX['de'], 'trac_nghiem_lua_chon', 'A', images=[hinh]), 'hình'),
+    ('hình mất file', tai_lieu(LX['de'], 'trac_nghiem_lua_chon', 'A', images=[hinh]), 'hình'),
     ('hình ở phương án', tai_lieu(LX['de'], 'trac_nghiem_lua_chon', 'A', option_images=[[hinh], [], [], []]), 'hình'),
     ('nhắc tới hình đã mất', tai_lieu('Cho mạch như hình vẽ, R = 5 Ω. Tính I.', 'tu_luan'), 'hình'),
     ('câu ghép mất đoạn dữ liệu', tai_lieu(TL, 'tu_luan', group_id='g1'), 'câu ghép'),
     ('câu ghép chỉ còn một câu', tai_lieu('Tính gia tốc.', 'tu_luan', group_id='g1', shared_context='Xe chạy 72 km/h thì hãm phanh, dừng sau 8 s.'), 'Bỏ ghép'),
     ('câu ghép, dữ liệu chung có hình', tai_lieu('Tính gia tốc.', 'tu_luan', group_id='g1', shared_context='Xe chạy 72 km/h.', shared_images=[Image(id='h', filename='h.png', width=10, height=10)]), 'hình'),
-    ('bảng số liệu', tai_lieu('Cho bảng', 'tu_luan'), 'số'),
     ('định tính', tai_lieu('Vì sao nước đá nổi trên mặt nước?', 'tu_luan'), 'con số'),
 ]
-next(d for t, d, _ in TU_CHOI if t == 'bảng số liệu').sections[0].questions[0].text = 'Số liệu đo được:\n| t (s) | 1 | 2 |\n|---|---|---|\n| s (m) | 5 | 20 |\nTính g.'
 for ten, d, chu in TU_CHOI:
     kq, _, r = rut(d)
     check(f'{ten}: giữ câu gốc, có lí do, 0 lượt AI', kq['trang_thai'] == 'giu_nguyen' and not kq['bam'] and chu in ' '.join(kq['nhac']) and not r.hoi, kq)

@@ -709,6 +709,7 @@ function buildSharedBlock(g) {
     const imgEl = document.createElement('img');
     imgEl.src = `/api/images/${img.filename}`;
     imgEl.style.cssText = 'max-width:100%;border-radius:4px;cursor:zoom-in;display:block;';
+    hinhCoThat(imgEl, img);
     imgEl.addEventListener('click', () => zoomImage(imgEl.src));
     const del = document.createElement('button');
     del.innerHTML = ic('dong'); del.title = 'Xóa hình chung này'; del.setAttribute('aria-label', del.title);
@@ -1137,6 +1138,7 @@ function buildQuestionCard(q, secIdx, qIdx) {
       const imgEl = document.createElement('img');
       imgEl.src = `/api/images/${img.filename}`;
       imgEl.style.cssText = 'max-width:100%;border-radius:4px;cursor:zoom-in;display:block;';
+      hinhCoThat(imgEl, img);
       imgEl.addEventListener('click', () => zoomImage(imgEl.src));
 
       const delBtn = document.createElement('button');
@@ -1208,8 +1210,7 @@ function veHinhGiai(q, cho) {
     const w = el('figure', 'sol-hinh-o');
     const im = el('img');
     im.src = `/api/images/${img.filename}`; im.alt = 'Hình của lời giải'; im.loading = 'lazy';
-    // Hình app vẽ ở 300 dpi: hiện gần đúng cỡ in
-    if (img.mo_ta && img.width) im.style.width = Math.round(Math.min(img.width / 300 * 96 * 1.15, 420)) + 'px';
+    hinhCoThat(im, img);
     im.addEventListener('click', () => zoomImage(im.src));
     const x = el('button', 'sol-hinh-xoa', ic('dong'));
     x.title = 'Xoá hình này khỏi lời giải'; x.setAttribute('aria-label', x.title);
@@ -3942,12 +3943,35 @@ function ctxRender() {
 const tt = { luot: 0, tai: 0, qid: '', bam: '', dot: 0, i: 0, cau: [], het: false, goc: null, dangKiem: false, loiKiem: '', mau: 'goc', coDS: false };
 const TT_NHAN = { sgk: 'theo SGK', uoc_luong: 'ước lượng' };
 
-// Chữ có ⟦số đổi⟧ và \htmlClass trong công thức → HTML đã tô màu
+// Chữ có ⟦số đổi⟧ và \htmlClass trong công thức → HTML đã tô màu; bảng số liệu viết kiểu Markdown → bảng
 function ttHien(box, s) {
-  box.innerHTML = escHtml(s || '').replace(/⟦([^⟧]*)⟧/g, '<span class="so-doi">$1</span>');
+  box.innerHTML = ttBang(escHtml(s || '')).replace(/⟦([^⟧]*)⟧/g, '<span class="so-doi">$1</span>');
   if (typeof renderMathInElement === 'undefined') return;
   renderMathInElement(box, { delimiters: [{ left: '$', right: '$', display: false }], throwOnError: false, strict: false,
     trust: c => c.command === '\\htmlClass' });
+}
+
+function ttBang(s) {
+  return s.replace(/(?:^[ \t]*\|.*\|[ \t]*(?:\n|$)){2,}/gm, khoi => {
+    // dấu | của trị tuyệt đối trong $…$ không phải vách ngăn ô
+    const hang = khoi.trim().split('\n').map(h => h.trim().slice(1, -1).replace(/\$[^$\n]*\$/g, m => m.replace(/\|/g, '\u0001')).split('|').map(o => o.trim().replace(/\u0001/g, '|'))).filter(h => !h.every(o => /^:?-{2,}:?$/.test(o)));
+    return `<table class="tt-bang">${hang.map(h => `<tr>${h.map(o => `<td>${o}</td>`).join('')}</tr>`).join('')}</table>`;
+  });
+}
+
+// Hình app vẽ ở 300 dpi: hiện gần đúng cỡ in; hình cắt từ đề để nguyên
+function hinhCoThat(im, h) {
+  if (h.mo_ta && h.width) im.style.width = Math.round(Math.min(h.width / 300 * 96 * 1.15, 480)) + 'px';
+}
+
+// ds: các hình [{filename, …}]
+function ttHinh(box, ds, alt) {
+  (ds || []).forEach(h => {
+    const im = document.createElement('img');
+    im.className = 'tt-hinh'; im.src = `/api/images/${encodeURIComponent(h.filename)}`; im.alt = alt; im.loading = 'lazy';
+    hinhCoThat(im, h);
+    box.appendChild(im);
+  });
 }
 
 function ttBao(chu, loai) {              // loai: 'cho' (đang làm) · 'loi' · '' (xoá)
@@ -3987,12 +4011,15 @@ function ttCauGoc(f) {
 }
 
 // Chữ để nhận ra một câu đã có trong đề (câu Đúng–Sai có thể cùng đề dẫn, khác các ý; câu ghép nhận theo đoạn dữ liệu)
-function ttKhoa(q) {
-  return [q.text, ...(q.sub_items || [])].join('\n');
+function ttKhoa(q) {                     // câu có hình: số liệu có thể chỉ khác nhau ở hình
+  return [q.text, ...(q.sub_items || []), ...(q.images || []).map(h => h.filename)].join('\n');
 }
 function ttDaCo(c) {
   const qs = tlAllQuestions();
-  return c.type === 'nhom' ? qs.some(q => (q.shared_context || '').endsWith(c.chung)) : qs.some(q => ttKhoa(q) === ttKhoa(c));
+  if (c.type !== 'nhom') return qs.some(q => ttKhoa(q) === ttKhoa(c));
+  const dau = i => (c.nhom[i] ? ttKhoa(c.nhom[i]) : null);          // cả nhóm trùng: đoạn chung, hình chung và từng câu; số liệu có thể chỉ nằm ở một trong ba chỗ
+  return qs.some(q => (q.shared_context || '').endsWith(c.chung) && (c.images || []).every(h => (q.shared_images || []).some(x => x.filename === h.filename))
+    && ((g = groupInfo(q)) => (g ? g.members : [q]).every((m, i) => ttKhoa(m) === dau(i)))());
 }
 
 async function ttMo(qid, force) {
@@ -4084,8 +4111,9 @@ async function ttKiem(lai) {
 }
 
 // da: chữ cái phương án đúng, hoặc bốn chữ Đ/S của câu Đúng–Sai
-function ttKhung(box, to, options, da) {
+function ttKhung(box, to, options, da, hinh) {
   const t = el('div', 'tt-de'); ttHien(t, to.text); box.appendChild(t);
+  ttHinh(box, hinh, 'Hình của câu');
   const ds = /^[ĐS?]{4}$/.test(da || '') ? da : '';
   (to.sub_items || []).forEach((o, i) => {
     const d = el('div', 'tt-pa' + (ds[i] === 'Đ' ? ' dung' : '')); ttHien(d, o); box.appendChild(d);
@@ -4101,12 +4129,13 @@ function ttBen(box, c, goc, moi, qs) {
   box.innerHTML = '';
   const da = (x, q) => moi ? x.correct_answer : /[ĐS]/.test(x.da_goc || '') && !/^[ĐS]{4}$/.test(q.correct_answer || '') ? x.da_goc : String(q.correct_answer || '').trim();
   const khung = (x, options, q) => {
-    ttKhung(box, moi ? x.to : x.to_goc, options, da(x, q));
+    ttKhung(box, moi ? x.to : x.to_goc, options, da(x, q), moi ? x.images : q.images);
     const dap = moi ? x.dap_an : q.correct_answer;
     if (!(options || []).length && !(x.to.sub_items || []).length && dap) { const d = el('div', 'tt-pa dung'); ttHien(d, 'Đáp án: ' + dap); box.appendChild(d); }
   };
   if (c.type !== 'nhom') { khung(c, moi ? c.options : goc.options, qs[0]); return; }
   const ch = el('div', 'tt-de tt-chung'); ttHien(ch, moi ? c.to_chung : c.to_chung_goc); box.appendChild(ch);
+  ttHinh(box, moi ? c.images : qs.flatMap(q => q.shared_images || []), 'Hình dùng chung');
   c.nhom.forEach((x, i) => {
     const h = el('div', 'tt-so-cau', '<b></b> <small></small>');
     h.firstChild.textContent = `Câu ${qs[i].number}`;
@@ -4196,10 +4225,46 @@ function ttDapAn(x, cu) {
 }
 
 // Các câu khác trong phần đang lấy số liệu của câu này ("Với lò xo ở Câu 1…", "vật ở câu trên")
+// Câu không có hình mà nói "đồ thị trên", "Hình 1": đọc số liệu trên hình của câu khác (cùng luật với core/de_tuong_tu.py)
+const TT_HINH_KHAC = /(?<!\p{L})(?:(đồ thị|hình(?: vẽ)?|bảng(?: số liệu)?|sơ đồ|mạch điện)(?:(?:(?:\s+\p{L}+){0,4}\s+(?:nói|đã cho|cho|vẽ)\s+(?:ở\s+)?trên|\s+(?:ở\s+|bên\s+|phía\s+)?(?:trên|trước))(?!\s+(?:hệ|hình|giấy|cùng|trục|lớp|mặt|một|máy|mạng|bảng)(?!\p{L}))|\s+(này|đó|ấy))(?!\p{L})|(hình(?: vẽ)?|đồ thị|bảng)\s+(\d{1,2}(?:\.\d{1,2})?)(?![\d,.]*\d))/giu;
+const TT_TA_MACH = /nguồn|điện trở|bóng đèn|mắc|nối|ampe|vôn|tụ điện|cuộn/iu;
+const TT_LA_BANG = /^[ \t]*\|.*\|[ \t]*$/m;
+function ttHinhKhac(chu, chung, coAnh) {               // → [{bang, so, chiTen}]; chiTen: chỉ tính khi đúng tên "Bảng 2" ấy nằm ở câu khác
+  if (coAnh) return [];
+  chu = String(chu || '').normalize('NFC');
+  chung = chung || '';
+  return [...chu.matchAll(TT_HINH_KHAC)].map(m => {
+    const vat = (m[1] || m[3]).toLowerCase(), so = m[4] || '', bang = vat.startsWith('bảng'), truoc = chu.slice(0, m.index);
+    if (so && /^ *(?:V|W|Ω|cm|mm|kg|D)(?![\p{L}\d_])/u.test(chu.slice(m.index + m[0].length))) return null;      // "bảng 12 V", "hình 3D"
+    if (bang && (TT_LA_BANG.test(chung) || TT_LA_BANG.test(so || m[2] ? chu : truoc))) return so ? { bang, so, chiTen: true } : null;      // bảng của chính câu này
+    if ((m[2] || vat === 'sơ đồ' || vat === 'mạch điện') && (new RegExp('(?<!\\p{L})' + vat.split(' ')[0] + '(?!\\p{L})', 'iu').test(truoc + '\n' + chung) || vat === 'mạch điện' && TT_TA_MACH.test(truoc.replace(/[^.?!\n]*$/, '')))) return null;
+    return { bang, so, chiTen: false };
+  }).filter(Boolean);
+}
+function ttDungHinh(q, goc, qs) {
+  const chung = x => ((groupInfo(x) || { leader: x }).leader.shared_context || ''), nhomAnh = x => (groupInfo(x) || { leader: {} }).leader.shared_images || [];
+  const anh = x => !!((x.images || []).length || (x.shared_images || []).length || nhomAnh(x).length), bang = x => TT_LA_BANG.test(x.text || '') || TT_LA_BANG.test(chung(x));
+  const i = qs.indexOf(q), nhom = (groupInfo(q) || { members: [] }).members;
+  const quanh = [chung(q), ...nhom.slice(0, Math.max(nhom.indexOf(q), 0)).map(x => x.text || '')].join('\n');
+  return ttHinhKhac([q.text, ...(q.options || []), ...(q.sub_items || [])].join('\n'), quanh, anh(q)).some(m => {
+    const co = m.bang ? x => bang(x) || anh(x) : anh;
+    let truoc = qs.slice(0, i).filter(co);
+    if (m.bang && truoc.some(bang)) truoc = truoc.filter(bang);
+    let chon = truoc[truoc.length - 1];
+    if (m.so) {                                          // "Hình 2": câu có hình mang đúng tên ấy, gần nhất phía trước; không có tên thì câu có hình gần nhất
+      const ten = new RegExp('(?:hình|đồ thị|bảng)\\s+' + m.so.replace('.', '\\.') + '(?![\\p{L}\\d_,]*\\d)', 'iu');
+      const dung = qs.filter(x => x !== q && co(x) && ten.test(((x.text || '') + chung(x)).normalize('NFC')));
+      const sau = dung.filter(x => qs.indexOf(x) < i).pop() || dung[0];
+      chon = sau || (m.chiTen ? null : chon);
+    }
+    return !!chon && goc.includes(chon);
+  });
+}
+
 function ttCauDung(f, goc) {
   const so = goc.map(q => String(q.number)), qs = f.sec.questions, cuoi = qs.indexOf(goc[goc.length - 1]);
-  return qs.filter((q, i) => !goc.includes(q) && [...[q.text, ...(q.options || []), ...(q.sub_items || [])].join('\n').normalize('NFC')
-    .matchAll(/(?<!\p{L})(?:câu|bài(?:\s+(?:toán|tập))?|ví\s+dụ)\s+(?:số\s+)?(?:(\d{1,3})(?![\d,.]*\d)|(?:ở\s+|ngay\s+)?(?:trên|trước)(?!\p{L}))/giu)].some(m => m[1] ? so.includes(m[1]) : i === cuoi + 1));
+  return qs.filter((q, i) => !goc.includes(q) && (ttDungHinh(q, goc, qs) || [...[q.text, ...(q.options || []), ...(q.sub_items || [])].join('\n').normalize('NFC')
+    .matchAll(/(?<!\p{L})(?:câu|bài(?:\s+(?:toán|tập))?|ví\s+dụ)\s+(?:số\s+)?(?:(\d{1,3})(?![\d,.]*\d)|(?:ở\s+|ngay\s+)?(?:trên|trước)(?!\p{L}))/giu)].some(m => m[1] ? so.includes(m[1]) : i === cuoi + 1)));
 }
 
 function ttNhan() {
@@ -4210,7 +4275,7 @@ function ttNhan() {
   if (dung.length && !confirm(`Câu ${dung.map(q => q.number).join(', ')} đang dùng số liệu của câu này. Thay số ở đây thì các câu đó không còn đúng. Vẫn thay?`)) return;
   const moi = (nhom ? c.nhom : [c]).map((x, i) => {
     const q = goc[i], m = Object.assign(newQuestion('', q), {
-      text: x.text, options: [...x.options], option_images: x.options.map(() => []), sub_items: [...x.sub_items],
+      text: x.text, images: [...(x.images || [])], options: [...x.options], option_images: x.options.map(() => []), sub_items: [...x.sub_items],
       correct_answer: ttDapAn(x, q.correct_answer), ai_solution: x.ai_solution, kind: q.kind || '', nguon_goc: { ...c.nguon_goc, kiem: c.kiem.kq },
     });
     if (tlOwn(q)) m.answer_lines = q.answer_lines;
@@ -4234,6 +4299,7 @@ function ttNhan() {
     const so = {};                                       // "Dùng dữ liệu sau cho Câu 5 và Câu 6" → số câu mới
     goc.forEach((q, i) => { so[q.number] = moi[i].number; });
     moi[0].shared_context = (c.dan || '').replace(/\d+/g, x => so[x] ?? x) + c.chung;
+    moi[0].shared_images = [...(c.images || [])];
   }
   closeModal('tuongtu-modal');
   state.selQid = moi[0].id;
@@ -4415,7 +4481,9 @@ function dtVeMuc(m) {
   mo.children[1].textContent = m.ten;
   mo.children[2].textContent = m.phan === 'lý thuyết' ? 'phần lý thuyết' : 'Phần ' + m.phan;
   const c = m.c && loai !== 'giu' ? m.c : null;
-  ttHien(mo.lastChild, c ? (c.type === 'nhom' ? c.to_chung : c.to.text) : m.tom_tat);
+  // Dòng thu gọn: không trải bảng ra; số có thể chỉ đổi ở hình nên phải nói là có hình mới
+  ttHien(mo.lastChild, (c ? (c.type === 'nhom' ? c.to_chung : c.to.text) : m.tom_tat).replace(/^[ \t]*\|.*$\n?/gm, ''));
+  if (c && (c.images || []).length) mo.insertBefore(el('span', 'dt-hinh', ic('hinh') + ' hình mới'), mo.lastChild);
   mo.onclick = () => { m.mo = !m.mo; dtVeMuc(m); };
   dau.appendChild(mo);
   const nhan = { doi: m.nhan ? 'Đã nhận' : 'Đã khớp', giu: 'Giữ nguyên', xem: 'Cần xem', dang: m.text, cho: dt.muc.some(x => x.c) ? 'Chưa làm' : m.coSan ? 'Đã có khuôn' : 'Chờ' }[loai];
@@ -4447,7 +4515,7 @@ function dtVeMuc(m) {
   o.appendChild(than);
   if (!c || !qs.length) {
     const g = el('section', 'tt-o', '<h4>Câu gốc</h4><div></div>');
-    qs.forEach(q => { if (q.shared_context) { const d = el('div', 'tt-de tt-chung'); ttHien(d, q.shared_context); g.lastChild.appendChild(d); } ttKhung(g.lastChild, q, q.options, String(q.correct_answer || '').trim()); });
+    qs.forEach(q => { if (q.shared_context) { const d = el('div', 'tt-de tt-chung'); ttHien(d, q.shared_context); g.lastChild.appendChild(d); } ttHinh(g.lastChild, q.shared_images, 'Hình dùng chung'); ttKhung(g.lastChild, q, q.options, String(q.correct_answer || '').trim(), q.images); });
     than.appendChild(g);
     return;
   }

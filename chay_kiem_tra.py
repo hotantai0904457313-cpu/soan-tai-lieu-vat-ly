@@ -49,6 +49,7 @@ TESTS = [
     ('test_tong_hop_de.py', 'skill tổng hợp đề ôn: không rơi câu, lọc trùng không gộp nhầm, ma trận báo ô thiếu, mức chỉ in khi duyệt, đáp số tính lại'),
     ('test_rut_khuon.py', 'tạo câu tương tự (GĐ 1): AI viết khuôn (AI giả) sai thì hỏi lại đúng một lần, giải lại không lộ đáp án, chỉ nhận câu khớp, câu lạ thì giữ câu gốc'),
     ('test_de_tuong_tu.py', 'tạo đề tương tự (GĐ 2): câu Đúng–Sai, câu ghép một bộ số, số là sự thật thì khoá, cả đề hiện dần và Dừng được, Đề 2 không mang hình cũ, ra Word và Azota sạch'),
+    ('test_hinh_tuong_tu.py', 'tạo câu tương tự có đồ thị, hình bố trí, bảng số liệu (GĐ 3): vẽ rồi đọc ngược ảnh, hình khớp đáp án, soi hình, người giải lại chỉ thấy hình mới, đề mới không mang hình cũ'),
     ('test_tuong_tu.py', 'tạo câu tương tự, đổi số (GĐ 0): 10 khuôn dựng lại đúng câu gốc, 200 bộ số mỗi khuôn giải lại khớp, số trong khoảng thực tế, đề mới không đi với hình cũ'),
 ]
 # Test dùng tempfile.mkdtemp mà không dọn → trước 16/10/2026 để lại hàng chục thư mục tmp*
@@ -56,7 +57,7 @@ TESTS = [
 # test: máy chủ ODL (cổng 5002) do test bật còn sống sau đó và Flask dùng lại, nó phải giữ
 # TMP thật. Bỏ qua tiền tố vatly_ (thư mục tạm của Flask khi xuất file, có thể đang chạy song song).
 TEMP = tempfile.gettempdir()
-_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+|test_file_xuat_\w+|test_gemini_keys_\w+|test_tuong_tu_\w+|test_rut_khuon_\w+)$')
+_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+|test_file_xuat_\w+|test_gemini_keys_\w+|test_tuong_tu_\w+|test_rut_khuon_\w+|test_hinh_tt_\w+)$')
 
 
 def _tmp_dirs():

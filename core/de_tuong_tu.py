@@ -18,11 +18,13 @@ import random
 import re
 import threading
 import time
+import unicodedata
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from core import rut_khuon as RK
-from core.document_model import Document, Question
+from core.document_model import Document, Image, Question
+from core.hinh_khuon import LA_BANG
 
 LUONG = 4                        # số câu viết khuôn cùng lúc
 LUONG_TRUC_TIEP = 3              # số lượt gọi cùng lúc qua 9Router / khóa Gemini
@@ -31,6 +33,7 @@ GOM = 6                          # số câu mới giải lại trong một lư�
 CHO_DEM = 60                     # giây: các câu sau chờ câu đầu ghi xong lời dặn vào bộ đệm, lâu hơn thì thôi
 NHIP = 2                         # giây: không có gì mới cũng gửi một nhịp, để nhận ra Thầy đã bấm Dừng
 UOC_USD = (.04, .08)             # khóa Claude, viết khuôn (có khi hai lần) + giải lại một mục: câu thường, câu Đúng–Sai hay nhóm câu ghép; đo đề 28 câu 26/12/2026, tính cả tiền ghi bộ đệm
+UOC_HINH = .04                   # câu có hình: gửi kèm hình, lời dặn dài hơn, thêm một lượt soi hình vẽ lại
 UOC_KIEM = .0015                 # giải lại một câu đã có khuôn
 
 _Dung = RK.Dung
@@ -106,8 +109,34 @@ def rai_chu(doc, de_so, ra) -> dict:
     return kq
 
 
+_HINH_CAU_KHAC = re.compile(r'(?<!\w)(?:(?P<vat>đồ thị|hình(?: vẽ)?|bảng(?: số liệu)?|sơ đồ|mạch điện)(?:(?:(?:\s+[^\W\d_]+){0,4}\s+(?:nói|đã cho|cho|vẽ)\s+(?:ở\s+)?trên|\s+(?:ở\s+|bên\s+|phía\s+)?(?:trên|trước))(?!\s+(?:hệ|hình|giấy|cùng|trục|lớp|mặt|một|máy|mạng|bảng)(?!\w))|\s+(?P<nay>này|đó|ấy))(?!\w)'
+                            r'|(?P<loai>hình(?: vẽ)?|đồ thị|bảng)\s+(?P<so>\d{1,2}(?:\.\d{1,2})?)(?![\d,.]*\d))', re.I)
+_TA_MACH = re.compile(r'nguồn|điện trở|bóng đèn|mắc|nối|ampe|vôn|tụ điện|cuộn', re.I)
+
+
+def hinh_cau_khac(chu, chung, co_anh) -> list:
+    """Câu này đọc hình, bảng nằm ở câu khác? → [('bang' | 'hinh', số hiệu hoặc '', chỉ khi đúng tên)]. chung: đoạn dữ liệu chung và các câu đứng trước trong nhóm; co_anh: câu (hay nhóm) có hình riêng.
+    "chỉ khi đúng tên": câu có bảng của nó mà nói "Bảng 2" thì chỉ là bảng khác khi tên "Bảng 2" ấy nằm ở câu khác. Cùng luật với ttHinhKhac trong static/app.js: sửa thì sửa cả hai."""
+    if co_anh:
+        return []
+    chu, chung, ra = unicodedata.normalize('NFC', chu or ''), chung or '', []
+    for m in _HINH_CAU_KHAC.finditer(chu):
+        vat, so, nay = (m.group('vat') or m.group('loai')).lower(), m.group('so') or '', m.group('nay')
+        bang, truoc = vat.startswith('bảng'), chu[:m.start()]
+        if so and re.match(r' *(?:V|W|Ω|cm|mm|kg|D)(?!\w)', chu[m.end():]):
+            continue                                        # "bảng 12 V", "hình 3D"
+        if bang and (LA_BANG.search(chung) or LA_BANG.search(chu if so or nay else truoc)):
+            if so:                                          # "kết quả ghi ở Bảng 2:" rồi mới tới bảng
+                ra.append(('bang', so, True))
+            continue                                        # "bảng trên", "bảng này" là bảng của chính câu này
+        if (nay or vat in ('sơ đồ', 'mạch điện')) and (re.search(r'(?<!\w)' + vat.split(' ')[0] + r'(?!\w)', truoc + '\n' + chung, re.I) or vat == 'mạch điện' and _TA_MACH.search(re.sub(r'[^.?!\n]*$', '', truoc))):
+            continue                                        # "Một mạch điện gồm… mạch điện này": tả bằng lời ở câu văn trước. "Mắc thêm điện trở vào mạch điện trên" thì vẫn là mạch của câu khác
+        ra.append(('bang' if bang else 'hinh', so, False))
+    return ra
+
+
 def _dua_vao(u, ra) -> list:
-    """Các mục khác mà câu này nhắc tới: "ở câu 1", "câu trên", "bài toán trước"."""
+    """Các mục khác mà câu này nhắc tới: "ở câu 1", "câu trên", "bài toán trước"; câu không có hình mà nói "đồ thị trên", "Hình 1", "bảng trên" thì dùng hình, bảng của câu khác."""
     i, kq = ra.index(u), []
     for q in u['cung']:
         for so, _ in RK.nhac_cau(q):
@@ -117,12 +146,25 @@ def _dua_vao(u, ra) -> list:
                 v = next((x for x in ra if x['phan'] == u['phan'] and any(str(y.number) == so for y in x['cung'])), None)
             if v is not None and v is not u and v not in kq:
                 kq.append(v)
+        anh = lambda x: any(y.images or y.shared_images for y in x['cung'])  # noqa: E731
+        bang = lambda x: any(LA_BANG.search(y.text or '') or LA_BANG.search(y.shared_context or '') for y in x['cung'])  # noqa: E731
+        chung = '\n'.join([y.shared_context or '' for y in u['cung']] + [y.text or '' for y in u['cung'][:u['cung'].index(q)]])
+        for loai, so, chi_ten in hinh_cau_khac('\n'.join([q.text or '', *(q.options or []), *(q.sub_items or [])]), chung, anh(u)):
+            co = lambda x, l=loai: bang(x) or anh(x) if l == 'bang' else anh(x)  # noqa: E731
+            truoc = [x for x in ra[:i] if co(x)]
+            chon = ([x for x in truoc if bang(x)] or truoc if loai == 'bang' else truoc)[-1:]
+            if so:                                          # "Hình 2", "đồ thị 1": câu có hình mang đúng tên ấy, gần nhất phía trước và cùng phần thì hơn; không có tên thì câu có hình gần nhất
+                ten = re.compile(r'(?:hình|đồ thị|bảng)\s+' + re.escape(so) + r'(?![\w,]*\d)', re.I)
+                dung = [j for j, x in enumerate(ra) if j != i and co(x) and any(ten.search((y.text or '') + (y.shared_context or '')) for y in x['cung'])]
+                j = max([j for j in dung if j < i and ra[j]['phan'] == u['phan']] or [j for j in dung if j < i] or dung[:1], default=None)
+                chon = [ra[j]] if j is not None else [] if chi_ten else chon
+            kq += [x for x in chon if x not in kq]
     return kq
 
 
 def _tom_tat(u) -> str:
     """Vài chữ đầu của câu, để Thầy nhận ra."""
-    s = u['goc']['chung'] if u['goc'] and u['goc']['kieu'] == 'nhom' else u['e']['q'].text
+    s = u['goc'] and u['goc']['kieu'] == 'nhom' and u['goc']['chung'] or u['e']['q'].text
     s = re.sub(r'\s+', ' ', s).strip()[:200]
     return s if s.count('$') % 2 == 0 else s[:s.rindex('$')]              # không cắt giữa công thức
 
@@ -130,22 +172,25 @@ def _tom_tat(u) -> str:
 def xem(doc) -> dict:
     """Trước khi bấm Bắt đầu: phân loại từng mục ('moi' chưa có khuôn · 'co' · 'giu' · 'loi' AI đã thử mà không đạt), ước số lượt AI. Không gọi AI."""
     from core import db
-    ra, moi, usd, da = [], 0, 0, set()
+    ra, moi, soi, usd, da = [], 0, 0, 0, set()
     for u in cac_muc(doc):
         r = db.get_khuon(u['bam_goc']) if u['goc'] else None
         if r and r['trang_thai'] == 'loi':
             r = RK.cham_lai(u['goc'], r)
-        tt = 'giu' if not u['goc'] else {'giu_nguyen': 'giu', 'dat': 'co', 'loi': 'loi'}[r['trang_thai']] if r else 'moi'
+        cho_soi = bool(r and r['trang_thai'] == 'loi' and r['ket_qua'].get('cho_soi'))      # khuôn đã trả tiền ở lần trước, chỉ còn lượt soi hình
+        tt = 'giu' if not u['goc'] else 'moi' if cho_soi else {'giu_nguyen': 'giu', 'dat': 'co', 'loi': 'loi'}[r['trang_thai']] if r else 'moi'
         if tt == 'moi' and u['bam_goc'] not in da:
             da.add(u['bam_goc'])
-            moi += 1
-            usd += UOC_USD[u['goc']['kieu'] == 'dung_sai' or bool(u['goc'].get('nhom'))]
+            moi += not cho_soi
+            hinh = RK.co_hinh(u['goc'])
+            usd += UOC_KIEM + UOC_HINH if cho_soi else UOC_USD[u['goc']['kieu'] == 'dung_sai' or bool(u['goc'].get('nhom'))] + UOC_HINH * hinh
+            soi += hinh                                    # thêm một lượt soi hình vẽ lại
         ra.append({'uid': u['uid'], 'qids': u['qids'], 'ten': u['ten'], 'phan': u['phan'], 'tom_tat': _tom_tat(u), 'tt': tt,
                    'bam': r['bam'] if r else '', 'li_do': u['vi'] or ((r['ket_qua'].get('nhac') or [''])[0] if tt == 'giu' else '; '.join(r['ket_qua'].get('loi') or []) if tt == 'loi' else ''),
                    'ds': bool(u['goc']) and (u['goc']['kieu'] == 'dung_sai' or any(g['kieu'] == 'dung_sai' for g in u['goc'].get('nhom') or []))})
     doi = sum(x['tt'] in ('co', 'moi') for x in ra)
     usd += UOC_KIEM * sum(x['tt'] == 'co' for x in ra)
-    return {'muc': ra, 'so_cau': sum(len(x['qids']) for x in ra), 'khuon_moi': moi, 'luot': moi + -(-doi // GOM), 'usd': round(usd, 4), 'hong': sum(x['tt'] == 'loi' for x in ra), 'de_so': so_de_ke(doc),
+    return {'muc': ra, 'so_cau': sum(len(x['qids']) for x in ra), 'khuon_moi': moi, 'luot': moi + soi + -(-doi // GOM), 'usd': round(usd, 4), 'hong': sum(x['tt'] == 'loi' for x in ra), 'de_so': so_de_ke(doc),
             'da_doi': any((q.nguon_goc or {}).get('bam') for s in doc.sections for q in s.questions)}          # đang mở chính một đề đã đổi số
 
 
@@ -217,7 +262,7 @@ def chay(doc, keys, de_so=2, mau_ds='tron', chi=None, viet_lai=False, route=None
             for ev in RK.rut(doc, u['uid'], route=duong, force=viet_lai, goc=u['goc'], dung=dung.is_set):
                 if ev['type'] == 'buoc':
                     bao(u, 'dang', text=ev['text'])
-            goi[0] += ev['luot']
+            goi[0] += ev['luot'] + ev.get('luot_soi', 0)
             u['bam'] = ev['bam']
             if ev['trang_thai'] == 'giu_nguyen':
                 return bao(u, 'giu', bam=ev['bam'], li_do=(ev['nhac'] or ['AI thấy câu này không đổi số được'])[0])
@@ -320,9 +365,13 @@ def _ma(dau) -> str:
     return f'{dau}_{str(uuid.uuid4())[:8]}'
 
 
+def _anh(c) -> list:
+    return [Image.from_dict(x) for x in c.get('images') or []]
+
+
 def _cau_moi(c, q, ng, muc_do) -> Question:
-    """Gói câu mới → câu của tài liệu. Không chép hình nào của câu gốc."""
-    return Question(id=_ma('q'), number=q.number, text=c['text'], options=list(c['options']), sub_items=list(c['sub_items']), option_images=[[] for _ in c['options']],
+    """Gói câu mới → câu của tài liệu. Không chép hình nào của câu gốc: hình (nếu có) là hình app vẽ theo số mới."""
+    return Question(id=_ma('q'), number=q.number, text=c['text'], options=list(c['options']), sub_items=list(c['sub_items']), images=_anh(c), option_images=[[] for _ in c['options']],
                     correct_answer=RK.dap_an_moi(c, q.correct_answer), ai_solution=c['ai_solution'], show_solution=q.show_solution, kind=q.kind, answer_lines=q.answer_lines,
                     level_ai=muc_do, nguon_goc={**ng, 'goc': q.to_dict()})
 
@@ -360,8 +409,8 @@ def lap_de(doc, chon: dict, giu: dict = None, de_so=None) -> dict:
             g, chung = _ma('g'), u['goc']['dan'] + c['chung']                 # "trả lời Câu 5 và Câu 6": theo số câu của đề đang mở
             for n, (qid, y) in enumerate(zip(u['qids'], c['nhom'])):
                 q = next(e['q'] for e in ds if e['q'].id == qid)
-                z = _cau_moi(y, q, {**ng, **({'giu_nguyen': y['giu']} if y.get('giu') else {})}, RK.muc_do_chep(doc, qid, y, chung, ds))
-                z.group_id, z.shared_context = g, chung if not n else ''
+                z = _cau_moi(y, q, {**ng, **({'giu_nguyen': y['giu']} if y.get('giu') else {})}, RK.muc_do_chep(doc, qid, y, chung, ds, c['images']))
+                z.group_id, z.shared_context, z.shared_images = g, chung if not n else '', _anh(c) if not n else []
                 thay[qid] = z
         else:
             thay[u['uid']] = _cau_moi(c, u['e']['q'], ng, RK.muc_do_chep(doc, u['uid'], c, '', ds))

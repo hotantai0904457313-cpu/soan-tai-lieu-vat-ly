@@ -75,6 +75,24 @@ def _math_paragraph(text: str, style, tmp_dir: str, fontsize: float = 11, prefix
     from reportlab.platypus import Paragraph
     from core.latex_normalize import normalize_latex, latex_to_plain, plain_if_latex
 
+    khoi = _khoi_phuong_an(text)
+    if any(loai == 'table' for loai, _ in khoi):          # bảng số liệu → ảnh bảng, như đường Word (trước 27/12/2026 in nguyên dấu |)
+        from PIL import Image as PILImage
+        from reportlab.lib.units import cm
+        from reportlab.platypus import Image as RLImage
+        ra = []
+        for loai, nd in khoi:
+            png = _render_table_png(nd, tmp_dir) if loai == 'table' else None
+            if png:
+                with PILImage.open(png) as im:
+                    w, h = im.size
+                rong = min(16, 3.2 * max(len(r) for r in nd)) * cm
+                ra += ([] if ra else [Paragraph(prefix, style)] if prefix else []) + [RLImage(png, width=rong, height=rong * h / w)]
+            elif loai == 'table' or (nd or '').strip():
+                nd = nd if loai == 'text' else '; '.join(' '.join(r) for r in nd)
+                ra += _math_paragraph(nd, style, tmp_dir, fontsize, '' if ra else prefix)
+        return ra
+
     text = normalize_latex(text or '')
 
     if '$' not in text:
@@ -318,7 +336,7 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                         if img_path:
                             try:
                                 story.append(RLImage(img_path, kind='proportional',
-                                                     width=min(10*cm, CONTENT_W * 0.7),
+                                                     width=min(rong_hinh_de_cm(img, 10)*cm, CONTENT_W * 0.7),
                                                      height=8*cm))
                             except Exception:
                                 pass
@@ -336,7 +354,7 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                     if img_path:
                         try:
                             ri = RLImage(img_path, kind='proportional',
-                                         width=min(10*cm, CONTENT_W * 0.7),
+                                         width=min(rong_hinh_de_cm(img, 10)*cm, CONTENT_W * 0.7),
                                          height=8*cm)
                             q_block.append(Spacer(1, 2*mm))
                             q_block.append(ri)
@@ -346,13 +364,13 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
 
                 # Options A/B/C/D — bố cục 2 cột (đáp án cũng có thể chứa công thức);
                 # hình theo phương án (4 đồ thị) đặt ngay dưới chữ A/B/C/D trong ô
-                def _opt_para(s):
-                    return _math_paragraph(s, style_opt, tmp_dir, fontsize=12)[0]
-
                 opt_imgs = _opt_images_for(q, len(q_options))
 
                 def _opt_cell(i, max_w):
-                    parts = [_opt_para(q_options[i])]
+                    parts = _math_paragraph(q_options[i], style_opt, tmp_dir, fontsize=12)
+                    for x in parts:                           # phương án có bảng số liệu: ảnh bảng vừa bề rộng ô
+                        if isinstance(x, RLImage) and x.drawWidth > max_w:
+                            x.drawWidth, x.drawHeight = max_w, x.drawHeight * max_w / x.drawWidth
                     for img in opt_imgs[i]:
                         p_img = _raster_path(os.path.join(IMG_DIR, img.filename), tmp_dir)
                         if not p_img:
@@ -419,6 +437,8 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
 
 _MD_RE = re.compile(r'(\*\*[^*\n]+?\*\*|\*[^*\n]+?\*)')
 _TABLE_LINE_RE = re.compile(r'^\s*\|.*\|\s*$')
+# "|q1| = |q2|", "|F1 - F2| ≤ F ≤ |F1 + F2|": trị tuyệt đối đứng riêng một dòng, không phải bảng
+_TRI_TUYET_DOI_RE = re.compile(r'\|\s*(?:[=≈≠]|[<>≤≥][^|]*[<>≤≥=]\s*\|)|[=<>≤≥≈≠]\s*\||\\(?:left|right)\s*\|')
 _TABLE_SEP_RE = re.compile(r'^\s*\|?[\s:|-]+\|?\s*$')  # dòng phân cách |---|---|
 
 
@@ -438,6 +458,36 @@ def _add_md_runs(para, text: str, size: int, set_font_fn, bold_base: bool = Fals
             set_font_fn(r, bold=bold_base, size=size)
 
 
+HANG_MOI_ANH = 21                         # ảnh bảng cao hơn một trang thì PDF không dựng được, Word cắt cụt
+
+
+def _khoi_phuong_an(opt: str, la_phuong_an=False) -> list:
+    """Như _split_md_tables cho một phương án: "A. | t | 1 |…" thì nhãn đứng riêng để hàng đầu của bảng không dính vào nhãn.
+    Phương án một dòng "|F1| – |F2|" là trị tuyệt đối, không bao giờ là bảng."""
+    m = re.match(r'(\s*\*{0,2}[A-D]\s*[.):]\*{0,2}[ \t]*)(\|.*)', opt or '', re.S)
+    if (m or la_phuong_an) and sum(bool(_TABLE_LINE_RE.match(x)) for x in (m.group(2) if m else opt or '').split('\n')) < 2:
+        return [('text', opt)]
+    return [('text', m.group(1)), *_split_md_tables(m.group(2))] if m else _split_md_tables(opt)
+
+
+def _hang_bang(lines) -> list:
+    """Mỗi dòng có phải hàng của bảng không. Dòng trị tuyệt đối "|q1| = |q2|" chỉ là hàng bảng khi số ô bằng số ô của dòng |---| trong chính khối ấy."""
+    ra, i = [False] * len(lines), 0
+    while i < len(lines):
+        if not _TABLE_LINE_RE.match(lines[i]):
+            i += 1
+            continue
+        j = i
+        while j < len(lines) and _TABLE_LINE_RE.match(lines[j]):
+            j += 1
+        vach = next((x for x in range(i, j) if _TABLE_SEP_RE.match(lines[x]) and '-' in lines[x]), None)
+        so_o = lambda ln: ln.strip().strip('|').count('|')  # noqa: E731
+        for x in range(i, j):
+            ra[x] = not _TRI_TUYET_DOI_RE.search(lines[x]) or vach is not None and (x == vach - 1 or x > vach and so_o(lines[x]) in (so_o(lines[vach]), so_o(lines[vach - 1]) if vach > i else -1))
+        i = j
+    return ra
+
+
 def _split_md_tables(text: str):
     """
     Tách text thành các block: ('text', str) hoặc ('table', [rows]).
@@ -446,34 +496,37 @@ def _split_md_tables(text: str):
     """
     if not text or '|' not in text:
         return [('text', text)]
-    lines = text.split('\n')
+    # dấu | của trị tuyệt đối nằm trong $…$ không phải vách ngăn ô
+    lines = [re.sub(r'\$[^$\n]*\$', lambda m: m.group(0).replace('|', '\x00'), ln) for ln in text.split('\n')]
+    la_bang = _hang_bang(lines)
     blocks = []
     buf_text, buf_tbl = [], []
 
     def flush_text():
         if buf_text:
-            blocks.append(('text', '\n'.join(buf_text)))
+            blocks.append(('text', '\n'.join(buf_text).replace('\x00', '|')))
             buf_text.clear()
 
     def flush_tbl():
         # bảng 1 hàng ≥ 3 ô ("| Tia Gamma | Tia X | A | … |" — thang sóng) cũng là bảng,
         # không in nguyên dấu | ra Word
-        if len(buf_tbl) >= 2 or (len(buf_tbl) == 1 and buf_tbl[0].strip().count('|') >= 4):
+        if len(buf_tbl) >= 2 or (len(buf_tbl) == 1 and buf_tbl[0].strip().count('|') >= 4 and not re.search(r'\|\s*(?:[+\-−–—×·⋅*:./]|và|hoặc|với)?\s*\|', buf_tbl[0])):
             rows = []
             for ln in buf_tbl:
                 if _TABLE_SEP_RE.match(ln) and set(ln.replace('|', '').replace(' ', '')) <= set(':-'):
                     continue  # bỏ dòng phân cách
-                cells = [c.strip() for c in ln.strip().strip('|').split('|')]
+                cells = [c.strip().replace('\x00', '|') for c in ln.strip().strip('|').split('|')]
                 rows.append(cells)
-            if rows:
-                blocks.append(('table', rows))
+            for i in range(1, max(len(rows), 2), HANG_MOI_ANH):       # bảng dài: cắt thành nhiều ảnh, ảnh nào cũng có hàng đầu
+                if rows:
+                    blocks.append(('table', rows[:1] + rows[i:i + HANG_MOI_ANH]))
         else:
             # Không đủ dòng để thành bảng → coi là text
-            blocks.append(('text', '\n'.join(buf_tbl)))
+            blocks.append(('text', '\n'.join(buf_tbl).replace('\x00', '|')))
         buf_tbl.clear()
 
-    for ln in lines:
-        if _TABLE_LINE_RE.match(ln):
+    for ln, co in zip(lines, la_bang):
+        if co:
             flush_text()
             buf_tbl.append(ln)
         else:
@@ -882,7 +935,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
                 p_ctx.paragraph_format.space_before = Pt(6)
                 emit_field(join_wrapped_intro(q.shared_context or ''), size=12, lead_para=p_ctx)
                 for img in q.shared_images or []:
-                    add_picture_para(docx, img, 8)
+                    add_picture_para(docx, img, rong_hinh_de_cm(img, 8))
 
             p = docx.add_paragraph()
             p.paragraph_format.space_before = Pt(6)   # tách câu, nội dung trong câu sát nhau
@@ -893,7 +946,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
                        correct_letter=correct_letter, correct_subs=correct_subs)
 
             for img in q.images:
-                add_picture_para(docx, img, 8)
+                add_picture_para(docx, img, rong_hinh_de_cm(img, 8))
 
             # Options — chỉ gạch chân CHỮ CÁI ĐẦU của phương án ĐÚNG (bản đáp án).
             # Đủ 4 phương án đều có hình (4 đồ thị) → LƯỚI 2×2: mỗi ô chữ A/B/C/D + hình;
@@ -916,7 +969,19 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
                 for i, opt in enumerate(q_options):
                     po = docx.add_paragraph()
                     po.paragraph_format.left_indent = Cm(0.8)
-                    _emit_opt(po, opt)
+                    khoi = _khoi_phuong_an(opt)
+                    if any(loai == 'table' for loai, _ in khoi):       # phương án là một bảng số liệu
+                        _emit_opt(po, ' '.join(x.strip() for loai, x in khoi if loai == 'text' and x.strip()))
+                        for hang in [x for loai, x in khoi if loai == 'table']:
+                            png = _render_table_png(hang, tmp_dir)
+                            pb = docx.add_paragraph()
+                            pb.paragraph_format.left_indent = Cm(0.8)
+                            if png:
+                                pb.add_run().add_picture(png, width=Cm(min(14, 3.2 * max(len(r) for r in hang))))
+                            else:
+                                write_math_text(pb, ' ; '.join(' , '.join(r) for r in hang), 12)
+                    else:
+                        _emit_opt(po, opt)
                     for img in opt_imgs[i]:
                         add_picture_para(docx, img, 6, indent_cm=0.8)
 
@@ -950,6 +1015,11 @@ def rong_hinh_giai_cm(img, toi_da: float = 9.0) -> float:
         return 7.0
     rong = w / 300 * 2.54 if img.mo_ta else 7.0
     return max(2.5, min(rong, toi_da, 7.5 * w / h))
+
+
+def rong_hinh_de_cm(img, mac_dinh: float) -> float:
+    """Bề rộng in của hình trong ĐỀ. Hình app tự vẽ: đúng cỡ thật (chữ trong hình bằng chữ thân bài); hình cắt từ đề: như cũ."""
+    return rong_hinh_giai_cm(img, 13.0) if img.mo_ta and img.width else mac_dinh
 
 
 # ── Entry point ───────────────────────────────────────────────────

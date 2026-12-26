@@ -46,6 +46,8 @@ def _rong_mm(text: str) -> float:
 def _hinh_rong_cm(img, max_w: float, max_h: float) -> float:
     w, h = getattr(img, 'width', 0), getattr(img, 'height', 0)
     if w and h:
+        if getattr(img, 'mo_ta', None):                  # hình app tự vẽ ở 300 dpi: không phóng to hơn cỡ thật
+            max_w = min(max_w, w / 300 * 2.54)
         return max(1.0, min(max_w, max_h * w / h))
     return max_w
 
