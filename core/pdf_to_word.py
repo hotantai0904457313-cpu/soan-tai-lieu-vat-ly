@@ -1738,25 +1738,33 @@ def _vision_call(model: str, img_bytes: bytes, prompt: str,
     NGOÀI _hedged để trang chậm không bị gửi — và tính tiền — hai lần; model chỉ định đích
     danh (lượt đọc lại của trang chưa đạt) không chuyển sang Claude."""
     from core import claude_read, gemini_keys
-    from core.model_chain import is_auto
+    from core.model_chain import is_auto, router_off
     call = lambda: _vision_call_chain(model, img_bytes, prompt, niner_url, niner_key,  # noqa: E731
                                       gemini_api_key, max_retries)
-    try:
-        return _hedged(call, VISION_HEDGE_AFTER) if VISION_HEDGE_AFTER else call()
-    except (VisionBlocked, VisionTruncated):
-        raise
-    except Exception as e:
-        ck = gemini_keys.claude_key(gemini_api_key)
-        if not ck or not is_auto(model):
-            raise
-        print(f"[PDF] khóa Gemini không gọi được ({str(e)[:160]}) → khóa Claude", flush=True)
-    text, cut = claude_read.read_page(img_bytes, prompt, ck)
-    text = strip_echo(text.strip(), prompt)
-    if not text:
-        raise RuntimeError("Claude trả rỗng")
-    if cut:
-        raise VisionTruncated(text)
-    return text
+    chinh = (lambda: _hedged(call, VISION_HEDGE_AFTER)) if VISION_HEDGE_AFTER else call  # noqa: E731
+    ck = gemini_keys.claude_key(gemini_api_key)
+    _nguon.api_bao_cut = not is_auto(model) and "/" not in model
+    if not ck or not is_auto(model):
+        r = chinh()
+        _nguon.api_bao_cut = _nguon.api_bao_cut or router_off()
+        return r
+
+    def _claude():
+        text, cut = claude_read.read_page(img_bytes, prompt, ck)
+        text = strip_echo(text.strip(), prompt)
+        if not text:
+            raise RuntimeError("Claude trả rỗng")
+        if cut:
+            raise VisionTruncated(text)
+        return text
+    luot = claude_read.Luot(time.time())
+    r = claude_read.with_backup(chinh, _claude, stop=(VisionBlocked, VisionTruncated), luot=luot)
+    _nguon.api_bao_cut = luot.nguon == "claude" or router_off()
+    return r
+
+
+# Bản đọc gần nhất của luồng này do khóa trực tiếp trả (API có báo khi bị cắt giữa chừng) hay do 9Router
+_nguon = threading.local()
 
 
 def _vision_call_chain(model: str, img_bytes: bytes, prompt: str,
@@ -2537,7 +2545,7 @@ def _read_page_checked_impl(idx: int, img: tuple, fig_dir: Path, pdf_path: Path,
             # API không báo nhưng trông như bị cắt → đọc lại theo nửa trang. Khóa trực tiếp thì
             # API có báo (VisionTruncated), chỉ còn xét dấu $ lẻ: trang kết thúc bằng công thức
             # từng bị đọc 3 lần dù không thiếu chữ nào
-            if _looks_truncated(md) and (md.count("$") % 2 or not router_off()):
+            if _looks_truncated(md) and (md.count("$") % 2 or not getattr(_nguon, "api_bao_cut", router_off())):
                 say("gemini", f"Trang {idx+1} trông như bị cắt — đọc lại theo nửa trang…")
                 better = _halves()
                 if _meaningful_text_len(better) > _meaningful_text_len(md):

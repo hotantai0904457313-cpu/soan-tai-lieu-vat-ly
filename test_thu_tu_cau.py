@@ -114,6 +114,11 @@ page = [{'type': 'trac_nghiem_lua_chon', 'label': '', 'questions': [
     Q(67, 'Một sóng ánh sáng có bước sóng lambda và tốc độ v')]}]
 _fill_missing_cau(page, reg2, {66, 51, 67})
 check('_fill_missing_cau: Câu 51 chèn giữa 66 và 67', nums(page) == ['66', '51', '67'], nums(page))
+ai61 = [{'type': 'trac_nghiem_lua_chon', 'label': '', 'questions': [{'number': n, 'text': f'Hai điện tích đặt tại A và B. {n[-1]}) Tính lực điện.'}
+                                                 for n in ('60', '61a', '61b', '62.a', '62.b')]}]
+lop61 = [{'type': 'trac_nghiem_lua_chon', 'label': '', 'questions': [{'number': n, 'text': 'Hai điện tích đặt tại A và B. Tính lực điện.'} for n in ('60', '61', '62')]}]
+check('AI tách Câu 61 thành "61a", "61b" → không coi là đọc sót, không in hai lần',
+      _fill_missing_cau(ai61, lop61, {60, 61, 62}) == [] and len(ai61[0]['questions']) == 5, nums(ai61))
 page = [{'type': 'trac_nghiem_lua_chon', 'label': '', 'questions': [
     Q(1, 'Câu một của đề có đủ chữ để so sánh'), Q(3, 'Câu ba của đề có đủ chữ để so sánh')]}]
 _fill_missing_from_regex(page, [{'type': 'khac', 'label': '', 'questions': [

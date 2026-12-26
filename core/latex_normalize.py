@@ -2202,6 +2202,13 @@ def _hoist_vn_text(text: str) -> str:
     return re.sub(r'(?<!\$)\$([^$\n]+)\$(?!\$)', _span, text)
 
 
+# "chu kì $2T$", "sau thời gian $0,5T$": đứng một mình không có vế trái để xét (_lhs_blocks_unit), nhưng
+# chữ ngay trước nói rõ T là chu kì, không phải tesla (đề Thầy nhập 26/12/2026 ra "chu kì 2 tesla")
+_T_CHU_KI_RE = re.compile(
+    r'((?:chu\s*k[ìỳ]|thời\s*(?:gian|điểm))(?:(?!từ\s*trường|cảm\s*ứng)[^$\n.]){0,20}\$\s*\d+(?:,\d+)?)\s*'
+    r'\\mathrm\{T\}(?=\s*\$)', re.IGNORECASE)
+
+
 def prepare_word_math(text: str, split_fn=None) -> str:
     """Chuỗi chuẩn hoá công thức DÙNG CHUNG cho mọi đường xuất Word (AIOMT, VPT):
     bọc LaTeX trần → Unicode→LaTeX → gỡ $ bọc nhầm → [tách dòng] → bỏ dấu
@@ -2231,4 +2238,4 @@ def prepare_word_math(text: str, split_fn=None) -> str:
         text = ''.join(
             re.sub(r'(?<=\d)[ \t]+(?=\^\\circ)', '', p.replace('\u2212', '-'))
             if (p.startswith('$') and len(p) > 2) else p for p in _MAU_SPLIT.split(text))
-    return text
+    return _T_CHU_KI_RE.sub(r'\1T', text)

@@ -16,7 +16,7 @@ from config import UPLOAD_DIR, EXPORT_DIR, ALLOWED_EXTENSIONS, IMAGE_EXTENSIONS
 from core.db import init_db, save_document, get_document, list_documents, delete_document
 from core.db import get_settings, update_settings, save_ai_history, get_ai_history, delete_ai_history
 from core.document_model import Document
-from core import claude_read, gemini_keys, model_chain
+from core import claude_read, gemini_keys, model_chain, tien_do
 
 app = Flask(__name__)
 CORS(app, expose_headers=['X-Saved-Dirs', 'X-Saved-Name', 'X-Azota-Notes', 'X-Azota-Pics'])
@@ -236,6 +236,7 @@ def api_import():
 
     # Chọn trang (chỉ áp dụng cho PDF) — cắt PDF con để đọc + hiển thị đúng các trang đã chọn
     page_range = (request.form.get('page_range') or '').strip()
+    ma_td = (request.form.get('ma_tien_do') or '')[:40]
     # PDF do bộ tài liệu bài tập tạo ra mang sẵn nội dung từng câu → khỏi cho AI đọc lại. Phải xem TRƯỚC khi cắt trang
     # (PDF con mất phần đính kèm).
     san, san_nhac, san_khong = _nhap_doc_san(tmp_path, page_range) if ext == 'pdf' else (None, [], '')
@@ -258,8 +259,10 @@ def api_import():
 
     try:
         settings   = get_settings()
+        claude_read.set_mode(settings)
         gemini_key = gemini_keys.joined(settings, claude=True)
         n_claude   = claude_read.count('nhap')
+        t_nhap     = time.time()
 
         import_method = 'standard'
         display_file  = orig_name
@@ -333,11 +336,12 @@ def api_import():
                     display_ext  = 'pdf'
         else:
             # ── PDF: ưu tiên 9Router (Gemini 3 Flash) chạy SONG SONG theo cụm trang ──
-            if niner_key and check_internet():
+            if (niner_key or gemini_key) and check_internet():
                 try:
                     doc = import_with_vision_9router(tmp_path, niner_key, niner_url,
-                                                     gemini_key=gemini_key)
-                    import_method = 'vision_9router_parallel'
+                                                     gemini_key=gemini_key,
+                                                     bao=lambda chu: tien_do.dat(ma_td, chu))
+                    import_method = 'vision_9router_parallel' if niner_key else 'vision'
                 except Exception as niner_err:
                     print(f'[9Router import fallback] {niner_err}', flush=True)
                     # Fallback: Gemini API trực tiếp → import thường
@@ -350,13 +354,6 @@ def api_import():
                             doc = import_file(tmp_path)
                     else:
                         doc = import_file(tmp_path)
-            elif gemini_key and check_internet():
-                try:
-                    doc = import_with_vision(tmp_path, gemini_key)
-                    import_method = 'vision'
-                except Exception as vision_err:
-                    print(f'[Vision fallback] {vision_err}', flush=True)
-                    doc = import_file(tmp_path)
             else:
                 doc = import_file(tmp_path)
 
@@ -388,8 +385,9 @@ def api_import():
         # AI Vision bị chặn/lỗi 1 phần → đã đọc bù bằng lớp chữ, nhắc thầy kiểm tra
         warning = ' '.join(x for x in (san_khong, getattr(doc, 'import_warning', '') or '') if x)
         if claude_read.count('nhap') > n_claude:
-            warning = ('Các khóa Gemini không gọi được (hết lượt hoặc Google quá tải) nên đề này đọc bằng '
-                       'khóa Claude của Thầy, có tính tiền. ' + warning).strip()
+            n = claude_read.count('nhap') - n_claude
+            warning = (f'{claude_read.ly_do(t_nhap)} nên đề này có nhờ khóa Claude của Thầy đọc '
+                       f'({n} lượt, có tính tiền). ' + warning).strip()
         return jsonify({'success': True, 'document': doc.to_dict(),
                         'original_file': display_file, 'original_ext': display_ext,
                         'import_method': import_method,
@@ -399,8 +397,14 @@ def api_import():
             os.remove(orig_path)
         return jsonify({'error': f'Lỗi khi đọc file: {str(e)}'}), 500
     finally:
+        tien_do.xong(ma_td)
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+
+@app.route('/api/import/tien-do/<ma>')
+def api_import_progress(ma):
+    return jsonify({'chu': tien_do.lay(ma)})
 
 
 # ── Debug Vision — xem raw Gemini response ───────────────────────
@@ -1586,7 +1590,8 @@ def _p2w_worker_loop():
 
             try:
                 settings = get_settings()
-                n_claude = claude_read.count('pdf')
+                claude_read.set_mode(settings)
+                n_claude, t_bd = claude_read.count('pdf'), time.time()
                 out_path = os.path.join(EXPORT_DIR, item['out_name'])
                 if job.get('output') == 'markdown':
                     # OCR Gemini → Markdown sạch cho NotebookLM
@@ -1636,8 +1641,9 @@ def _p2w_worker_loop():
                              f"không đọc được: {fp}")
                 n_claude = claude_read.count('pdf') - n_claude
                 if n_claude:
+                    ly_do = claude_read.ly_do(t_bd)
                     item['tinh_tien'] = (f"{n_claude} lượt đọc bằng khóa Claude, có tính tiền "
-                                         "(các khóa Gemini không gọi được)")
+                                         f"({ly_do[0].lower() + ly_do[1:]})")
             except Exception as e:
                 item['status'] = 'error'
                 item['error'] = str(e)
@@ -1859,6 +1865,7 @@ def api_update_settings():
                 continue
         filtered[k] = v
     update_settings(filtered)
+    claude_read.reset_slow()
     gemini_keys.reset()        # khóa mới / đổi 9Router → quên "đang hết lượt", thử lại ngay
     model_chain.reset()
     return jsonify({'success': True})
@@ -2002,6 +2009,8 @@ if __name__ == '__main__':
         import time; time.sleep(1.2)
         webbrowser.open('http://localhost:5000')
     threading.Thread(target=open_browser, daemon=True).start()
+    # tài khoản 9Router bị cấm thì nhớ qua lần khởi động lại (chỉ khi mở app, không phải lúc chạy bộ kiểm tra)
+    model_chain.remember_in(os.path.join(config.DATA_DIR, '9router_bi_cam.json'))
     print('=' * 55)
     print('  Ứng dụng Soạn Tài Liệu Vật Lý đang chạy...')
     print('  Truy cập: http://localhost:5000')

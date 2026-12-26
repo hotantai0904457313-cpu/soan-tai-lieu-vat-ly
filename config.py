@@ -61,6 +61,7 @@ DEFAULT_SETTINGS = {
     'claude_api_key': '',
     'niner_router_key': '',
     'niner_router_url': 'http://localhost:20128/v1',
+    'doc_de':        'nhanh',          # Gemini im lặng quá 20 giây: 'nhanh' = Claude đọc kèm, 'tiet_kiem' = chờ tiếp
     'model_theory':  VISION_MODELS[0],
     'model_exercise': VISION_MODELS[0],
 }

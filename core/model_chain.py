@@ -11,6 +11,7 @@ Ba kiểu "model chết" đã gặp thật:
   - HTTP 200 kèm câu "Gemini 3.5 Flash is no longer available. Please switch to ..."
     thay cho nội dung (không có lỗi HTTP — phải đọc NỘI DUNG mới biết)
 """
+import re
 import threading
 import time
 
@@ -41,6 +42,15 @@ _QUOTA_MARKS = ('reset after', 'all accounts unavailable', 'no more accounts',
                 'quota', 'exhausted', 'insufficient', 'credit', 'capacity')
 QUOTA_TTL_DEFAULT = 300     # không đọc được "reset after" → nhớ 5 phút
 QUOTA_TTL_MAX = 1800        # nhớ tối đa 30 phút rồi thử lại 9Router (tài khoản khác có thể đã hồi)
+BANNED_TTL = 6 * 3600       # nhà cung cấp CẤM tài khoản (403): 9Router ghi "reset after 12s" nhưng hỏi lại vẫn 403,
+                            # mỗi lần mất 10–33 giây (đo 26/12/2026). Nhưng một lần 403 chưa chắc: 9Router có nhiều
+                            # tài khoản, ghép mã lỗi của tài khoản bị cấm với giờ hồi của tài khoản còn tốt. → lần
+                            # đầu nghỉ BAN_FIRST, hỏi lại vẫn 403 mới nghỉ BANNED_TTL. Nhớ qua lần khởi động lại;
+                            # gọi được một lần, Lưu Cài đặt hoặc "Kiểm tra 9Router" thì quên
+BAN_FIRST = 600
+_403_RE = re.compile(r'\[403\]|HTTP 403\b')
+_lan_403: dict = {}         # model → lúc gặp 403 lần đầu
+_so_cam = None              # file nhớ các model bị cấm (app đặt lúc khởi động; bộ kiểm tra không dùng)
 
 
 class ModelDead(RuntimeError):
@@ -103,12 +113,63 @@ def is_dead(model: str) -> bool:
         return True
 
 
+def remember_in(path: str) -> None:
+    """App gọi lúc khởi động: nạp lại các model đang bị cấm từ file, và từ nay ghi vào đó."""
+    global _so_cam
+    import json
+    _so_cam = path
+    try:
+        with open(path, encoding='utf-8') as f:
+            cu = json.load(f)
+        with _lock:
+            for m, d in cu.items():
+                if time.time() - d['dau'] < 86400:
+                    _lan_403[m] = d['dau']
+                if 0 < d.get('den', 0) - time.time() <= BANNED_TTL:
+                    _dead[m] = (d['den'] - BANNED_TTL, BANNED_TTL)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        pass
+
+
+def _ghi_cam() -> None:
+    if not _so_cam:
+        return
+    import json
+    try:
+        with _lock:
+            so = {m: {'dau': t, **({'den': _dead[m][0] + BANNED_TTL} if _dead.get(m, (0, 0))[1] == BANNED_TTL else {})}
+                  for m, t in _lan_403.items()}
+        with open(_so_cam, 'w', encoding='utf-8') as f:
+            json.dump(so, f)
+    except OSError:
+        pass
+
+
+def _nghi_403(model: str, why: str, ttl: int) -> int:
+    """403: lần đầu nghỉ BAN_FIRST; ≥ 5 phút sau hỏi lại vẫn 403 (trong vòng một ngày) → bị cấm thật."""
+    if not _403_RE.search(why or ''):
+        return ttl
+    now = time.time()
+    dau = _lan_403.get(model, 0)
+    if now - dau >= 86400:
+        dau = _lan_403[model] = now
+    return BANNED_TTL if now - dau >= 300 else max(ttl, BAN_FIRST)
+
+
+def mark_ok(model: str) -> None:
+    """Vừa gọi được → không phải bị cấm."""
+    if _lan_403.pop(model, None) is not None:
+        _ghi_cam()
+
+
 def mark_dead(model: str, why: str = '', ttl: int = None) -> None:
     """ttl: số giây nhớ (mặc định DEAD_TTL). Hết lượt dùng cooldown_for(lỗi)."""
-    ttl = int(ttl or DEAD_TTL)
+    ttl = _nghi_403(model, why, int(ttl or DEAD_TTL))
     with _lock:
         first = model not in _dead
         _dead[model] = (time.time(), ttl)
+    if model in _lan_403:
+        _ghi_cam()
     if first:
         print(f'[Model] {model} không dùng được ({(why or "").strip()[:140]}) '
               f'→ chuyển đường kế, thử lại sau {max(1, round(ttl / 60))} phút', flush=True)
@@ -128,8 +189,7 @@ def looks_exhausted(err=None, text=None) -> bool:
 
 def cooldown_for(err) -> int:
     """Số giây nên tránh model sau lỗi err: đọc "reset after 2h 30m 5s" của 9Router,
-    kẹp trong [60 s, QUOTA_TTL_MAX]; không đọc được → QUOTA_TTL_DEFAULT."""
-    import re
+    kẹp trong [60 s, QUOTA_TTL_MAX]; không đọc được → QUOTA_TTL_DEFAULT. (403: _nghi_403 lo tiếp.)"""
     m = re.search(r'reset after\s+((?:\d+\s*[hms]\s*)+)', str(err or ''), re.I)
     if not m:
         return QUOTA_TTL_DEFAULT
@@ -144,6 +204,8 @@ def reset() -> None:
     _down_until = 0.0
     with _lock:
         _dead.clear()
+        _lan_403.clear()
+    _ghi_cam()
 
 
 def vision_models(preferred=None) -> list:
@@ -183,7 +245,9 @@ def run_chain(call, preferred=None, passthrough: tuple = ()):
         if router_down():
             raise ModelDead('9Router không chạy')
         try:
-            return call(m)
+            r = call(m)
+            mark_ok(m)
+            return r
         except Exception as e:  # noqa: BLE001
             if passthrough and isinstance(e, passthrough):
                 raise

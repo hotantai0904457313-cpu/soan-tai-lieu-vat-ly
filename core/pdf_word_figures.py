@@ -58,10 +58,10 @@ SCAN_FIG_MAX_RATIO = 6.0  # quá dài/dẹt = dòng công thức, không phải 
 ZOOM_SCAN = 4.0           # crop trang scan ở 288 DPI (scan gốc thường 300 DPI)
 DPI_SCAN = int(72 * ZOOM_SCAN)
 
-_QNUM_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu|Bài)\s*(\d+)', re.IGNORECASE)
+_QNUM_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu(?:\s*hỏi)?|Bài)\s*(\d+)', re.IGNORECASE)
 _ODL_IMG_RE = re.compile(r'!\[[^\]]*\]\(<?[^)<>]*?_images[/\\]imageFile\d+\.[A-Za-z]+>?\)')
 _BLOCK_START_RE = re.compile(
-    r'^\s*(?:\*\*)?\s*(?:Câu\s*\d|Bài\s*\d|PHẦN|Phần\s|[A-D][.)]|[a-d][.)]|\||!\[|#|-{3,})',
+    r'^\s*(?:\*\*)?\s*(?:Câu(?:\s*hỏi)?\s*\d|Bài\s*\d|PHẦN|Phần\s|[A-D][.)]|[a-d][.)]|\||!\[|#|-{3,})',
     re.IGNORECASE)
 _WORD_RUN_RE = re.compile(r'[^\W\d_]+(?:\s+[^\W\d_]+)+')   # chuỗi ≥ 2 từ chỉ gồm chữ cái
 
@@ -125,6 +125,10 @@ def _running_key(t: str) -> str:
     return re.sub(r'\d+', '#', _norm(t))
 
 
+# "Câu n", phương án A–D, ý a)–d): không bao giờ là chữ chạy, dù "A. tăng 2 lần." lặp ở mép hai trang
+_LA_NOI_DUNG_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:(?:Câu(?:\s*hỏi)?|Bài)\s*\d|\(?[A-Da-d]\s*[.)])', re.IGNORECASE)
+
+
 def _running_texts(doc) -> set:
     """Chữ CHẠY ở mép trên/dưới trang (tên trường, "GV: …", số trang): cùng nội dung
     (bỏ chữ số) lặp trên ≥ 2 trang và ≥ nửa số trang. Tính 1 lần / tài liệu."""
@@ -149,7 +153,7 @@ def _running_texts(doc) -> set:
                     continue
                 k = _running_key(t)
                 # "Câu 5." đứng riêng ở đầu nhiều trang / nhãn "A." không phải chữ chạy
-                if _QNUM_RE.match(t) or sum(ch.isalnum() for ch in k) < 4:
+                if _LA_NOI_DUNG_RE.match(t) or sum(ch.isalnum() for ch in k) < 4:
                     continue
                 seen.setdefault(k, set()).add(pno)
     need = max(2, (doc.page_count + 1) // 2)
@@ -161,7 +165,45 @@ def _running_texts(doc) -> set:
             if len(ps) >= 3 and _BRAND_TXT_RE.search(k) and not _STRUCT_TXT_RE.match(k)}
     if len(_RUNNING_CACHE) > 8:
         _RUNNING_CACHE.clear()
+        _LAP_MEP_CACHE.clear()
     _RUNNING_CACHE[key] = out
+    _LAP_MEP_CACHE[key] = {k for k, ps in seen.items() if len(ps) >= 2}
+    return out
+
+
+_LAP_MEP_CACHE: dict = {}
+
+
+def bo_chu_chay(rows: List[dict], doc, page_h: float) -> List[dict]:
+    """Bỏ hàng chữ chạy đầu / chân trang. Hàng ghép từ nhiều mảnh ("THPT CHUYÊN NGUYỄN DU" bên trái,
+    "GV: TRẦN VĂN BÌNH" bên phải) thì xét TỪNG MẢNH, vì chữ chạy được nhớ theo mảnh. Hàng mép trang lặp ở ≥ 2 trang
+    nhưng chưa tới nửa số trang (chân trang chẵn / lẻ) thì giữ chữ, chỉ đánh dấu 'chay' để không bị coi là
+    tiêu đề lý thuyết."""
+    if doc is None or len(doc) < 2 or not page_h:
+        return rows
+    running = _running_texts(doc)
+    lap = _LAP_MEP_CACHE.get((id(doc), getattr(doc, 'name', ''), doc.page_count), set())
+    out = []
+    for r in rows:
+        if r.get('y1', r['y']) < 0.10 * page_h or r.get('y0', r['y']) > 0.90 * page_h:
+            if _running_key(r['text']) in running:
+                continue
+            manh = r.get('manh') or [r['text']]
+            con = [m for m in manh if _LA_NOI_DUNG_RE.match(m) or _running_key(m) not in running]
+            if len(con) < len(manh):
+                # chỉ còn số trang / dấu → bỏ cả hàng; còn chữ của đề ("B. 3,3 m   LÊ VĂN CƯỜNG") → chỉ bỏ mảnh chạy
+                if not any(re.search(r'[^\W\d_]', m) for m in con):
+                    continue
+                for m in manh:
+                    if m not in con:
+                        r['text'] = ' '.join(r['text'].replace(m, ' ', 1).split())
+                r['manh'] = con
+                if not r['text']:
+                    continue
+            chu = [k for k in map(_running_key, con) if re.search(r'[^\W\d_]', k)]
+            if chu and all(k in lap for k in chu):
+                r['chay'] = True
+        out.append(r)
     return out
 
 
@@ -773,7 +815,7 @@ def _find_line(md_norm: List[str], keys: List[str], cursor: int) -> int:
 def _qnum_pat(num: str):
     """Dòng mở đầu câu số num: "Câu 10." / "**Câu 10:**" / "Bài 10" / "10. …" (trần)."""
     n = re.escape(num)
-    return re.compile(r'^\s*(?:\*\*)?\s*(?:(?:Câu|Bài)\s*' + n + r'(?!\d)'
+    return re.compile(r'^\s*(?:\*\*)?\s*(?:(?:Câu(?:\s*hỏi)?|Bài)\s*' + n + r'(?!\d)'
                       r'|(?:[-•]\s+)?' + n + r'\s*\\?[.)]\s)', re.IGNORECASE)
 
 
@@ -871,7 +913,7 @@ def _y_fallback(md_lines: List[str], lo: int, hi: int, yfrac: float) -> int:
 
 
 # Đầu một câu/ví dụ (để bám hình vào) và dòng mở đầu phương án / ý a) b)
-_QBLOCK_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu|Bài|Ví\s*dụ|Minh\s*họa)\s*\d+',
+_QBLOCK_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu(?:\s*hỏi)?|Bài|Ví\s*dụ|Minh\s*h(?:ọa|oạ)|VD)\s*\d+',
                         re.IGNORECASE)
 _OPTION_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:[A-D]|[a-d])\s*(?:\*\*)?\s*[.)]')
 _LEFTOVER_RE = re.compile(r'^\s*\*\[Hình(?::[^\]]*| trong trang gốc)\]\*\s*$')
@@ -1042,32 +1084,40 @@ def collect_page_figures(page, fig_dir: Path, page_no: int, lines=None,
     # Trang có lớp chữ: neo theo BỘ QUY TẮC CÙNG HÀNG (core/figure_rules G1–G4) —
     # mốc = dòng "Câu N" ngang hàng hình / câu gần nhất phía trên đỉnh hình. Hình
     # thuộc câu dở từ trang trước (G4) hoặc trang không có "Câu" → cách neo cũ.
-    rows, anchors = [], set()
+    rows, anchors, theory = [], set(), set()
     if not scan:
         try:
-            from core.figure_rules import page_rows, is_anchor_text
+            from core.figure_rules import page_rows, is_anchor_text, theory_rows
             rows = page_rows(page)
+            try:
+                rows = bo_chu_chay(rows, page.parent, page.rect.height)
+            except Exception:
+                pass
             anchors = {i for i, rw in enumerate(rows) if is_anchor_text(rw['text'])}
+            if anchors:
+                theory = theory_rows(rows, anchors, page_h=page.rect.height)
             if not anchors:
                 # Đề đánh số trần "1." "2." (không có chữ "Câu"): dùng chính các dòng số
                 # làm mốc — trước đây rơi về cách neo cũ, hình lưới Câu 2 đặt cạnh câu
                 # (mép trên ngang dòng phương án Câu 1) bị gắn vào Câu 1
                 anchors = _bare_number_anchors(rows)
         except Exception:
-            rows, anchors = [], set()
+            rows, anchors, theory = [], set(), set()
     out = []
     for k, r in enumerate(rects, 1):
         png = fig_dir / f"p{page_no}_det{k}.png"
         if not _render(page, r, png, zoom=zoom, avoid=tabs):
             continue
-        anchor, qnum = None, None
+        anchor, qnum, cua_lt = None, None, False
         if anchors:
             try:
                 from core.figure_rules import owner_row
-                oi = owner_row(r, rows, page.rect.width, anchors, page.rect.height)
+                oi = owner_row(r, rows, page.rect.width, anchors, page.rect.height, theory)
             except Exception:
                 oi = None
-            if oi is not None:
+            # hình của mục lý thuyết (G6): đặt ngay dưới dòng chữ sát trên nó, không kéo về ví dụ đứng trước
+            cua_lt = oi is not None and oi in theory
+            if oi is not None and not cua_lt:
                 rw = rows[oi]
                 anchor = {'rect': fitz.Rect(rw['x0'], rw['y0'], rw['x1'], rw['y1']),
                           'text': rw['text'], 'y': rw['y']}
@@ -1076,7 +1126,7 @@ def collect_page_figures(page, fig_dir: Path, page_no: int, lines=None,
         if anchor is None:
             anchor = _choose_anchor(r, lines)
         out.append({'rect': r, 'png': png, 'anchor': anchor,
-                    'qnum': qnum or _qnum_above(r, lines)})
+                    'qnum': None if cua_lt else qnum or _qnum_above(r, lines)})
     return out, drop_ids, protected
 
 

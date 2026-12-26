@@ -131,7 +131,7 @@ def build_pdf(path):
 
     # tiêu đề chạy (lặp mọi trang) sát mép trên
     for pg in doc:
-        put(pg, 50, 14, 'THPT HÀ HUY TẬP                                   GV: HỒ TẤN TÀI', size=9)
+        put(pg, 50, 14, 'THPT HÀ HUY TẬP                                   GV: TRẦN VĂN BÌNH', size=9)
     doc.save(path)
     doc.close()
 
@@ -205,7 +205,359 @@ def q_with(doc, num, startswith):
     return None, None
 
 
+def build_ly_thuyet_pdf(path):
+    """Phiếu học của Thầy: lý thuyết xen "Minh họa n", hàng kẻ chấm, vạch màu bên trái khối ví dụ."""
+    d = fitz.open()
+
+    def dam(p, x, y, t, size=11):
+        p.insert_text((x, y), t, fontsize=size, fontname='tnrb', fontfile=r'C:\Windows\Fonts\timesbd.ttf')
+
+    def ke(p, y0, n):
+        for k in range(n):
+            p.draw_line((50, y0 + 18 * k), (560, y0 + 18 * k), dashes='[1 1] 0', width=.7)
+        p.draw_rect(fitz.Rect(47, y0 - 60, 50, y0 + 18 * n), fill=(.9, .6, 0), color=None)
+    p = d.new_page(width=595, height=842)
+    dam(p, 150, 50, 'BÀI 16. LỰC TƯƠNG TÁC GIỮA HAI ĐIỆN TÍCH')
+    dam(p, 52, 90, '1. Điện tích. Điện tích điểm')
+    put(p, 52, 108, '- Điện tích là vật mang điện, vật tích điện hay vật bị nhiễm điện.')
+    p.insert_image(fitz.Rect(420, 96, 550, 176), stream=graph_png(seed=31))            # lý thuyết 1
+    put(p, 60, 215, 'Minh họa 1 (KNTT). Một quả cầu mang điện đặt gần thanh kim loại như hình vẽ,')
+    put(p, 60, 231, 'hãy giải thích hiện tượng xảy ra với thanh.')
+    p.insert_image(fitz.Rect(430, 236, 550, 306), stream=graph_png(seed=32))            # Minh họa 1
+    ke(p, 330, 5)
+    dam(p, 52, 445, '2. Sự tương tác giữa hai điện tích')
+    put(p, 52, 463, '- Hai điện tích cùng dấu thì đẩy nhau, hai điện tích trái dấu thì hút nhau.')
+    p.insert_image(fitz.Rect(200, 480, 400, 570), stream=graph_png(seed=33))            # lý thuyết 2
+    put(p, 60, 620, 'Minh hoạ 2. Hai điện tích đặt cách nhau 15 cm trong không khí, đẩy nhau một lực')
+    put(p, 60, 636, 'bằng 2 N. Tính độ lớn mỗi điện tích.')
+    ke(p, 670, 6)
+    p = d.new_page(width=595, height=842)
+    dam(p, 52, 50, 'b. Sự nhiễm điện của các vật')
+    p.insert_image(fitz.Rect(150, 62, 450, 180), stream=graph_png(seed=34))             # lý thuyết, đầu trang
+    put(p, 60, 205, 'Ví dụ 3. Thanh nhựa nhiễm điện âm đưa lại gần quả cầu như hình vẽ. Quả cầu')
+    put(p, 60, 221, 'nhiễm điện thế nào?')
+    p.insert_image(fitz.Rect(430, 215, 550, 295), stream=graph_png(seed=35))            # Ví dụ 3
+    p.insert_text((60, 330), 'Bài toán:', fontsize=11, fontname='tnrb', fontfile=r'C:\Windows\Fonts\timesbd.ttf')
+    put(p, 112, 330, 'Hai quả cầu giống nhau treo ở hai đầu dây có cùng chiều dài thì cách nhau r.')
+    p.insert_image(fitz.Rect(420, 324, 550, 404), stream=graph_png(seed=36))            # lý thuyết (bài toán mẫu)
+    put(p, 60, 440, 'VD 4. Tính lực điện tổng hợp tác dụng lên điện tích đặt tại đỉnh tam giác.')
+    p.insert_image(fitz.Rect(430, 436, 550, 516), stream=graph_png(seed=37))            # VD 4
+    ke(p, 560, 10)
+    d.save(path)
+    d.close()
+
+
+def ly_thuyet_xen_vi_du():
+    from core.importer import _json_to_document, import_with_vision_9router  # noqa: F401
+    path = os.path.join(tempfile.mkdtemp(), 'ly_thuyet.pdf')
+    build_ly_thuyet_pdf(path)
+    doc = import_pdf(path)
+    m = doc._fig_meta
+    chu = {f[f.index('_p') + 1:].replace('_chung', '')[:-4]: (m['anchors'][o]['kind'], m['anchors'][o].get('head', '')[:14])
+           for f, o in m['fig_owner'].items()}
+    check(len(chu) == 7, f'đủ 7 hình, hàng kẻ chấm và vạch màu không thành hình ({len(chu)})')
+    mong = {'p0_fig0': ('lt', '1. Điện tích.'), 'p0_fig1': ('q', 'Minh họa 1'), 'p0_fig2': ('lt', '2. Sự tương'),
+            'p1_fig0': ('lt', 'b. Sự nhiễm'), 'p1_fig1': ('q', 'Ví dụ 3.'), 'p1_fig2': ('lt', 'Bài toán:'), 'p1_fig3': ('q', 'VD 4.')}
+    for k, (loai, dau) in mong.items():
+        check(chu.get(k, ('', ''))[0] == loai and chu[k][1].startswith(dau), f'{k} thuộc {dau!r} — {chu.get(k)}')
+    check(not any('_chung' in f for f in m['fig_owner']), 'hình của ví dụ không bị đánh dấu là hình câu ghép')
+
+    lt = lambda nhan, chu_='': {'type': 'ly_thuyet', 'label': nhan, 'intro': chu_, 'questions': []}      # noqa: E731
+    vd = lambda *q: {'type': 'tu_luan', 'label': 'VÍ DỤ', 'intro': '', 'questions': [                     # noqa: E731
+        {'number': n, 'text': t, 'kind': 'vi_du'} for n, t in q]}
+    m1 = (1, '(KNTT). Một quả cầu mang điện đặt gần thanh kim loại như hình vẽ, hãy giải thích hiện tượng xảy ra với thanh.')
+    m2 = (2, 'Hai điện tích đặt cách nhau 15 cm trong không khí, đẩy nhau một lực bằng 2 N. Tính độ lớn mỗi điện tích.')
+    v3 = (3, 'Thanh nhựa nhiễm điện âm đưa lại gần quả cầu như hình vẽ. Quả cầu nhiễm điện thế nào?')
+    v4 = (4, 'Tính lực điện tổng hợp tác dụng lên điện tích đặt tại đỉnh tam giác.')
+
+    def ghep(secs):
+        jd = _json_to_document({'sections': secs}, 'x', {}, [], img_by_pos=_align_fallback_images(secs, doc))
+        return ([(q.number, [im.filename[im.filename.index('_p') + 1:-4] for im in q.images]) for s in jd.sections for q in s.questions],
+                [(s.label[:12], [im.filename[im.filename.index('_p') + 1:-4] for im in s.images]) for s in jd.sections if s.images])
+    q_, s_ = ghep([lt('1. Điện tích. Điện tích điểm', '- Điện tích là vật mang điện'), vd(m1), lt('2. Sự tương tác giữa hai điện tích'), vd(m2),
+                   lt('b. Sự nhiễm điện của các vật'), vd(v3), lt('', 'Bài toán: Hai quả cầu giống nhau treo ở hai đầu dây'), vd(v4)])
+    dung_q = [(1, ['p0_fig1']), (2, []), (3, ['p1_fig1']), (4, ['p1_fig3'])]
+    check(q_ == dung_q, f'AI đọc đủ: mỗi ví dụ đúng hình của mình — {q_}')
+    check([h for _, h in s_] == [['p0_fig0'], ['p0_fig2'], ['p1_fig0'], ['p1_fig2']], f'… hình lý thuyết nằm ở phần lý thuyết — {s_}')
+    secs = [vd(m1, m2, v3, v4)]
+    q_, s_ = ghep(secs)
+    check(q_ == dung_q, f'AI bỏ mất lý thuyết: hình lý thuyết vẫn không rơi vào ví dụ — {q_}')
+    check([h for _, h in s_] == [['p0_fig0'], ['p0_fig2'], ['p1_fig0'], ['p1_fig2']], f'… mở phần riêng đúng chỗ — {s_}')
+    thuong = [(q.number, len(q.images)) for s in doc.sections for q in s.questions]
+    check(thuong == [(1, 1), (2, 0), (3, 1), (4, 1)], f'không gọi được AI: bản đọc thường cũng gắn đúng — {thuong}')
+
+    g = _merge_vision_sections([[lt('b. Sự nhiễm điện', 'AAA'), vd(v3), lt('Chú ý', 'BBB')],
+                                [lt('c. Định luật bảo toàn', 'CCC'), lt('II. ĐỊNH LUẬT COULOMB', 'DDD')]], dedupe='last')
+    check([s['intro'] for s in g if s['type'] == 'ly_thuyet'] == ['AAA', 'BBB', 'CCC', 'DDD'],
+          'các mục lý thuyết liền nhau không bị mất chữ khi gộp trang')
+    g = _merge_vision_sections([[lt('1. Điện tích', '- Điện tích là vật mang điện\n- Điện tích điểm là một vật có kích')],
+                                [lt('1. Điện tích', '- Điện tích điểm là một vật có kích thước rất nhỏ\n- Đơn vị là culông')]], dedupe='last')
+    check(len(g) == 1 and g[0]['intro'].split('\n') == ['- Điện tích là vật mang điện', '- Điện tích điểm là một vật có kích thước rất nhỏ',
+                                                      '- Đơn vị là culông'], 'mục vắt hai trang: nối lại, không lặp dòng')
+
+    R = FR.is_theory_row
+    check(all(R({'text': t, 'dam': 1}) for t in ('II. Định luật Coulomb', '1. Điện tích', 'a. Thuyết electron:', 'Chú ý:', 'A. LÝ THUYẾT'))
+          and all(R({'text': t, 'dam': 0}) for t in ('DẠNG 2: LỰC ĐIỆN', 'II. ĐỊNH LUẬT COULOMB', 'BÀI TẬP TRẮC NGHIỆM')), 'nhận tiêu đề lý thuyết')
+    check(not any(R({'text': t, 'dam': 1}) for t in ('A. 10 cm', 'D. UV', 'a) Tính chu kì', 'PHẦN I. Câu trắc nghiệm', 'Minh họa 3. Cho'))
+          and not any(R({'text': t, 'dam': 0}) for t in ('1. Một vật', 'I. Sóng cơ là', 'a. Tính lực')), 'phương án, ý hỏi, câu đánh số trần không phải lý thuyết')
+    from core.importer import match_question, split_multi_options
+    check([len(split_multi_options(x)) for x in ('A. UAD = UAB + UBC.', 'A. AM. B. AN. C. AP. D. AQ.', 'A. 10 cm.B. 20 cm.', '**A.** 1 s   **B.** 2 s')] == [1, 4, 2, 2],
+          'kí hiệu tận cùng bằng A–D không bị tách thành phương án')
+    check(split_multi_options('A. 5 NB. 10 NC. 15 ND. 20 N') == ['A. 5 N', 'B. 10 N', 'C. 15 N', 'D. 20 N']
+          and match_question('5.200 g nước ở 20 °C được đun đến khi sôi. Tính nhiệt lượng')
+          and not match_question('2.10–6 C và 3.10–6 C. Lực tương tác là'), 'phương án dính liền đơn vị; "5.200 g nước" là câu 5')
+    check(FR.is_anchor_text('Câu hỏi 06: Một Anten Radar phát ra những sóng điện từ') and match_question('Câu hỏi 06: Một Anten').group(1) == '06'
+          and not FR.is_anchor_text('Câu hỏi: Vì sao trời xanh?') and not match_question('Câu hỏi thảo luận: 3 nhóm')
+          and not match_question('câu hỏi 5 và 6: Một xe chuyển động') and not match_question('câu hỏi 3 để tính thời gian') and match_question('Câu 1[HTT]: Sóng'), 'nhãn "Câu hỏi 06:" cũng là một câu')
+    rs = [{'text': 'Câu 5. Một vật rơi tự do.', 'dam': 0}, {'text': 'Lưu ý: lấy g = 10 m/s2.', 'dam': .2, 'dam0': True}]
+    check(FR.theory_rows(rs, {0}) == set(), '"Lưu ý:" trong một câu hỏi vẫn là lời của câu đó')
+    figs = {}
+    with fitz.open(path) as d:
+        from pathlib import Path
+        for n in (0, 1):
+            for f in collect_page_figures(d[n], Path(tempfile.mkdtemp()), n + 1)[0]:
+                figs[round(f['rect'].y0)] = ' '.join((f['anchor'] or {}).get('text', '').split())[:12]
+    check(figs.get(236, '').startswith('Minh họa 1') and figs.get(436, '').startswith('VD 4')
+          and not any(t.startswith(('Minh hoạ', 'Ví dụ', 'VD')) for y, t in figs.items() if y in (96, 480, 324)),
+          f'PDF sang Word: hình lý thuyết không kéo về ví dụ đứng trước — {figs}')
+
+
+def _chu(p, x, y, t, size=11, dam=False):
+    p.insert_text((x, y), t, fontsize=size, fontname='tnrb' if dam else 'tnr',
+                  fontfile=r'C:\Windows\Fonts\timesbd.ttf' if dam else FONT)
+
+
+def _doc_pdf(ve, trang=1):
+    """Dựng PDF rồi đọc bằng import_pdf → (câu [(số, số phương án + ý, số hình)], số hình của các phần, tài liệu)."""
+    path = os.path.join(tempfile.mkdtemp(), 'ca.pdf')
+    d = fitz.open()
+    for _ in range(trang):
+        d.new_page(width=595, height=842)
+    ve(*[d[k] for k in range(trang)])
+    d.save(path)
+    d.close()
+    doc = import_pdf(path)
+    return ([(q.number, len(q.options) + len(q.sub_items), len(q.images)) for s in doc.sections for q in s.questions],
+            sum(len(s.images) for s in doc.sections), doc)
+
+
+def cau_khong_bi_nham_ly_thuyet():
+    """Ca do người soi độc lập dựng 26/12/2026: hình và phương án thật của câu bị đẩy sang lý thuyết."""
+    PA = ['A. 1 s.', 'B. 2 s.', 'C. 3 s.', 'D. 4 s.']
+
+    def cau2(p, y):
+        for i, t in enumerate(['Câu 2. Đơn vị của điện trở trong hệ SI là gì?', 'A. ôm.     B. vôn.    C. ampe.    D. oát.']):
+            _chu(p, 50, y + 16 * i, t)
+
+    def mau(than, pa=PA, hinh=(400, 90, 540, 180), giua=(), dam=False):
+        def ve(p):
+            _chu(p, 50, 60, 'PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn.', dam=True)
+            y = 90
+            for t in than:
+                _chu(p, 50, y, t, dam=dam)
+                y += 16
+            for t, d in giua:
+                _chu(p, 50, y, t, dam=d)
+                y += 16
+            if hinh[0] < 400:                               # hình nằm giữa, dưới đề
+                hinh_ = fitz.Rect(hinh[0], y, hinh[2], y + 90)
+                y += 110
+            else:
+                hinh_ = fitz.Rect(*hinh)
+            p.insert_image(hinh_, stream=graph_png(seed=51))
+            for i, t in enumerate(pa):
+                _chu(p, 60, y + 16 * i, t)
+            cau2(p, max(y + 16 * len(pa), hinh_.y1) + 24)
+        return ve
+    GIUA = (220, 0, 380, 0)
+    ca = {
+        'phương án toàn kí hiệu viết hoa': mau(['Câu 1. Cho mạch điện như hình bên. Hệ thức nào đúng?'],
+                                               ['A. UAD = UAB + UBC.', 'B. UAD = UAB = UBC.', 'C. UAD = UAB – UBC.', 'D. UAD = UBC – UAB.']),
+        '"A. AM. B. AN. C. AP. D. AQ." một dòng': mau(['Câu 1. Trên hình bên, biên độ dao động là đoạn nào?'], ['A. AM.     B. AN.     C. AP.     D. AQ.']),
+        'tên đồ thị in hoa trên hình': mau(['Câu 1. Một vật chuyển động có đồ thị như hình dưới đây. Gia tốc là'], hinh=GIUA,
+                                          giua=[('ĐỒ THỊ VẬN TỐC – THỜI GIAN', False)]),
+        'cả đề in đậm, dòng hai mở bằng số': mau(['Câu 1. Hai điện tích đặt trong không khí như hình bên, độ lớn', '2.10–6 C và 3.10–6 C. Lực tương tác là'], dam=True),
+        '"Chú ý:" in đậm trong câu': mau(['Câu 1. Con lắc lò xo có đồ thị li độ như hình dưới. Chu kì là'], hinh=GIUA,
+                                         giua=[('Chú ý: mỗi ô trên trục thời gian ứng với 0,5 s.', True)]),
+        'chú thích "H.1. Sóng thứ nhất" in đậm': mau(['Câu 1. Quan sát hình dưới đây và cho biết chu kì sóng.'], hinh=GIUA,
+                                                    giua=[('H.1. Sóng thứ nhất', True)]),
+        'câu đánh số trần, đề in đậm': None,
+    }
+    for ten, ve in ca.items():
+        if ve is None:
+            def ve(p):
+                _chu(p, 50, 90, '1. Một vật dao động điều hoà với biên độ 5 cm. Quỹ đạo dài', dam=True)
+                for i, t in enumerate(PA):
+                    _chu(p, 60, 106 + 16 * i, t)
+                _chu(p, 50, 190, '2. Đồ thị li độ của vật như hình vẽ. Chu kì là', dam=True)
+                p.insert_image(fitz.Rect(400, 186, 540, 276), stream=graph_png(seed=52))
+                for i, t in enumerate(PA):
+                    _chu(p, 60, 206 + 16 * i, t)
+            c, h, _ = _doc_pdf(ve)
+            check(c == [(1, 4, 0), (2, 4, 1)] and h == 0, f'{ten} — {c}, hình ở phần: {h}')
+            continue
+        c, h, _ = _doc_pdf(ve)
+        check(c == [(1, 4, 1), (2, 4, 0)] and h == 0, f'{ten}: hình và phương án vẫn của Câu 1 — {c}, hình ở phần: {h}')
+
+    def y_hoi(p):
+        _chu(p, 50, 60, 'PHẦN IV. TỰ LUẬN', dam=True)
+        _chu(p, 50, 90, 'Câu 1. Cho mạch điện như hình vẽ, biết R1 = 2 Ω, R2 = 3 Ω.')
+        _chu(p, 60, 106, 'a. Tính điện trở tương đương của mạch.', dam=True)
+        p.insert_image(fitz.Rect(220, 120, 380, 210), stream=graph_png(seed=53))
+        _chu(p, 60, 230, 'b. Tính cường độ dòng điện mạch chính.', dam=True)
+    c, h, _ = _doc_pdf(y_hoi)
+    check([x[2] for x in c] == [1] and h == 0, f'ý hỏi "a. Tính…" in đậm không phải mục lý thuyết — {c}')
+
+    def dau_trang(p1, p2):
+        for p in (p1, p2):
+            _chu(p, 50, 40, 'THPT CHUYÊN NGUYỄN DU', dam=True)
+            _chu(p, 400, 40, 'GV: TRẦN VĂN BÌNH', dam=True)
+            _chu(p, 400, 812, 'LÊ VĂN CƯỜNG')
+        _chu(p1, 50, 90, 'Câu 1. Đơn vị của điện tích là gì?')
+        _chu(p1, 60, 106, 'A. culông.     B. vôn.    C. ampe.    D. oát.')
+        _chu(p1, 50, 760, 'Câu 2. Đồ thị li độ của một vật như hình vẽ. Chu kì là bao nhiêu?')
+        _chu(p1, 60, 812, 'A. 1 s.')
+        p2.insert_image(fitz.Rect(200, 60, 360, 150), stream=graph_png(seed=54))
+        for i, t in enumerate(PA[1:]):
+            _chu(p2, 60, 170 + 16 * i, t)
+        _chu(p2, 50, 240, 'Câu 3. Một vật rơi tự do. Tính thời gian rơi của vật.')
+    c, h, doc = _doc_pdf(dau_trang, 2)
+    chu = ' '.join([s.label + s.intro for s in doc.sections] + [q.text + ' '.join(q.options) for s in doc.sections for q in s.questions])
+    check(c == [(1, 4, 0), (2, 4, 1), (3, 0, 0)] and h == 0, f'đầu trang tên trường + tên Thầy: câu vắt trang còn đủ phương án và hình — {c}')
+    check('CHUYÊN' not in chu and 'CƯỜNG' not in chu and 'A. 1 s.' in chu,
+          'chữ chạy đầu / chân trang không lẫn vào đề, phương án nằm cùng hàng chân trang vẫn còn')
+
+    def phieu(p):
+        for k in (0, 1):
+            _chu(p, 50, 60 + 200 * k, ['1. Điện tích', '2. Tương tác điện'][k], dam=True)
+            _chu(p, 50, 76 + 200 * k, ['Vật bị nhiễm điện còn gọi là vật mang điện, vật tích điện.', 'Điện tích cùng dấu đẩy nhau, trái dấu hút nhau.'][k])
+            p.insert_image(fitz.Rect(200, 90 + 200 * k, 360, 180 + 200 * k), stream=graph_png(seed=55 + k))
+    c, h, doc = _doc_pdf(phieu)
+    lt = [{'type': 'ly_thuyet', 'label': s.label, 'intro': s.intro, 'questions': []} for s in doc.sections if s.type == 'ly_thuyet']
+    from core.importer import _json_to_document, _theory_home, _fill_missing_theory
+    jd = _json_to_document({'sections': lt}, 'x', {}, [], img_by_pos=_align_fallback_images(lt, doc))
+    check(h == 2 and [len(s.images) for s in jd.sections] == [1, 1], 'phiếu chỉ có lý thuyết: AI đọc xong hình vẫn còn đủ, đúng mục')
+
+    L = lambda nhan, chu_: {'type': 'ly_thuyet', 'label': nhan, 'intro': chu_, 'questions': []}      # noqa: E731
+    V = lambda n: {'type': 'tu_luan', 'label': '', 'intro': '', 'questions': [{'number': n, 'text': f'Ví dụ số {n}', 'kind': 'vi_du'}]}   # noqa: E731
+    B = 'Phương pháp giải\nBước 1: Vẽ hình, biểu diễn các lực.'
+    for dd in ('', 'last'):
+        g = _merge_vision_sections([[L('Chú ý', 'Đơn vị của điện tích là culông.'), V(1), L('Chú ý', 'Hằng số điện môi của không khí xấp xỉ 1.'), V(2),
+                                    L('DẠNG 1', B), V(3), L('DẠNG 2', B)]], dedupe=dd)
+        check([(s['label'], s['intro'], len(s['questions'])) for s in g if s['type'] == 'ly_thuyet'] == [
+            ('Chú ý', 'Đơn vị của điện tích là culông.', 0), ('Chú ý', 'Hằng số điện môi của không khí xấp xỉ 1.', 0), ('DẠNG 1', B, 0), ('DẠNG 2', B, 0)],
+              f'mục trùng tên, dòng trùng nhau ở các dạng khác nhau: giữ đủ, đúng chỗ (dedupe={dd!r})')
+    a = lambda dau: {'head': dau, 'text': dau, 'kind': 'lt'}                                          # noqa: E731
+    secs = [L('3. Điện trường', 'Khác với định luật Coulomb trong điện môi, điện trường tồn tại quanh điện tích.'),
+            L('4. Định luật Coulomb trong điện môi', 'Lực giảm đi.'), V(1), L('Phương pháp giải', 'x'), V(2), L('Phương pháp giải', 'y')]
+    check(_theory_home(a('4. Định luật Coulomb trong điện môi'), secs, 0, 1) == 1, 'mục trước chỉ NHẮC tên mục sau → hình vẫn về mục sau')
+    check(_theory_home(a('Phương pháp giải:'), secs, 0, 1) is None, 'tiêu đề lặp ở mỗi dạng → không gắn bừa vào dạng khác')
+
+    def bo_sot(p):
+        _chu(p, 50, 60, 'Ví dụ 1. Hai điện tích đặt cách nhau 10 cm. Tính lực tương tác giữa chúng.')
+        _chu(p, 50, 100, '3. Thuyết electron', dam=True)
+        _chu(p, 50, 116, '- Thuyết electron được dùng để giải thích các hiện tượng về điện dựa trên sự cư trú của các')
+        _chu(p, 50, 132, 'electron.')
+        _chu(p, 50, 170, 'Ví dụ 2. Thanh nhựa nhiễm điện âm đưa lại gần quả cầu. Quả cầu nhiễm điện gì?')
+    _, _, doc = _doc_pdf(bo_sot)
+    ai = [{'type': 'tu_luan', 'label': 'VÍ DỤ', 'intro': '', 'questions': [
+        {'number': 1, 'text': 'Hai điện tích đặt cách nhau 10 cm. Tính lực tương tác giữa chúng.', 'kind': 'vi_du'},
+        {'number': 2, 'text': 'Thanh nhựa nhiễm điện âm đưa lại gần quả cầu. Quả cầu nhiễm điện gì?', 'kind': 'vi_du'}]}]
+    sot = _fill_missing_theory(ai, doc)
+    check(len(sot) == 1 and [s['type'] for s in ai] == ['tu_luan', 'ly_thuyet', 'tu_luan'] and ai[1]['intro'].endswith('cư trú của các electron.'),
+          f'AI bỏ sót cả mục lý thuyết → bù từ lớp chữ, đúng chỗ, báo tên mục — {sot}')
+    check(_fill_missing_theory(ai, doc) == [], '… đã có rồi thì không bù lần nữa')
+
+    # Người soi vòng hai (26/12/2026)
+    def so_tran(p):                                  # câu đánh số trần, đề in đậm, ngay dưới tiêu đề PHẦN
+        _chu(p, 50, 60, 'PHẦN II. TRẮC NGHIỆM ĐÚNG SAI', dam=True)
+        for k, (t, y) in enumerate([('1. Một vật dao động điều hoà với phương trình x = 5cos(4πt) cm.', 90),
+                                    ('2. Đồ thị li độ theo thời gian của một vật như hình bên.', 190)]):
+            _chu(p, 50, y, t, dam=True)
+            for i, y_ in enumerate(['a) Biên độ dao động là 5 cm.', 'b) Chu kì là 2 s.', 'c) Tần số là 1 Hz.', 'd) Pha ban đầu bằng 0.']):
+                _chu(p, 60, y + 18 + 16 * i, y_)
+        p.insert_image(fitz.Rect(360, 200, 520, 270), stream=graph_png(seed=61))
+        _chu(p, 50, 320, 'PHẦN III. TRẢ LỜI NGẮN', dam=True)
+        _chu(p, 50, 350, '1. Một con lắc đơn dài 1 m dao động với chu kì bao nhiêu giây?', dam=True)
+        _chu(p, 50, 380, '2. Từ đồ thị bên dưới, tính tốc độ cực đại của vật theo cm/s.', dam=True)
+        p.insert_image(fitz.Rect(200, 400, 360, 490), stream=graph_png(seed=62))
+    c, h, doc = _doc_pdf(so_tran)
+    check(c == [(1, 4, 0), (2, 4, 1), (1, 0, 0), (2, 0, 1)] and h == 0 and [s.type for s in doc.sections] == ['dung_sai', 'tra_loi_ngan'],
+          f'câu đánh số trần in đậm dưới tiêu đề PHẦN vẫn là câu, giữ hình — {c}')
+
+    def ten_do_thi(p):
+        _chu(p, 50, 60, 'PHẦN III. TRẢ LỜI NGẮN', dam=True)
+        _chu(p, 50, 90, 'Câu 1. Đồ thị bên dưới cho biết áp suất của một khối khí thay đổi theo nhiệt độ.')
+        _chu(p, 150, 116, 'SỰ PHỤ THUỘC CỦA ÁP SUẤT VÀO NHIỆT ĐỘ', dam=True)
+        p.insert_image(fitz.Rect(200, 126, 360, 216), stream=graph_png(seed=63))
+        _chu(p, 50, 236, 'Tính áp suất của khối khí ở 27 °C theo đơn vị kPa, làm tròn đến hàng đơn vị.')
+        _chu(p, 50, 270, 'Câu 2. Một bình kín chứa 2 mol khí ở 300 K. Tính động năng trung bình của phân tử.')
+    c, h, doc = _doc_pdf(ten_do_thi)
+    check(c == [(1, 0, 1), (2, 0, 0)] and h == 0 and 'tròn' in doc.sections[0].questions[0].text,
+          f'tên đồ thị in hoa trong câu không có phương án: câu giữ hình và nửa đề sau — {c}')
+
+    def mep_trang(p1, p2):                           # phương án "tăng … lần" ở mép dưới trang 1 và mép trên trang 2
+        _chu(p1, 50, 700, 'Câu 1. Tăng khối lượng vật nặng lên 4 lần thì chu kì con lắc lò xo')
+        _chu(p2, 50, 700, 'Câu 2. Tăng chiều dài con lắc đơn lên 9 lần thì chu kì dao động')
+        for p, n in ((p1, 2), (p2, 3)):
+            for i, t in enumerate([f'A. tăng {n} lần.', f'B. giảm {n} lần.', f'C. tăng {n * n} lần.', f'D. giảm {n * n} lần.']):
+                _chu(p, 60 + 120 * i, 800, t)
+    c, _, _ = _doc_pdf(mep_trang, 2)
+    check([x[:2] for x in c] == [(1, 4), (2, 4)], f'phương án giống nhau ở mép hai trang không phải chữ chạy — {c}')
+
+    def _lop_chu(ss):
+        d_ = _json_to_document({'sections': ss}, 'x', {}, [])
+        d_._fig_meta = [{}]
+        return d_
+    CT = '- Vận tốc: v = – ωAsin(ωt + φ); vmax = ωA\n- Gia tốc: a = – ω²Acos(ωt + φ) = – ω²x; amax = ω²A'
+    fb = _lop_chu([L('1. Phương trình dao động', 'Li độ là hàm côsin của thời gian: x = Acos(ωt + φ).'),
+                                         L('2. Vận tốc và gia tốc', CT), V(1)])
+    ai = [L('1. Phương trình dao động', 'Li độ là hàm côsin của thời gian: $x = A\\cos(\\omega t + \\varphi)$.'),
+          L('2. Vận tốc và gia tốc', '- Vận tốc: $v = -\\omega A\\sin(\\omega t + \\varphi)$; $v_{max} = \\omega A$'), V(1)]
+    check(_fill_missing_theory(ai, fb) == [], 'mục toàn công thức AI đã đọc (LaTeX) → không bù thành hai lần')
+    than = ('- Thuyết electron được dùng để giải thích các hiện tượng về điện dựa trên sự cư trú và di chuyển của các electron.\n'
+            '- Nguyên tử mất electron thì trở thành ion dương, nguyên tử nhận thêm electron thì trở thành ion âm.')
+    fb = _lop_chu([L('3. Thuyết electron – Sự nhiễm điện của các vật', than), V(1)])
+    ai = [L('3. Thuyết electron – Sự nhiễm điện của các vật', ''), V(1)]
+    check(len(_fill_missing_theory(ai, fb)) == 1 and len(ai) == 2 and ai[0]['intro'] == than,
+          'AI chép tiêu đề mục lý thuyết mà bỏ trống phần thân → điền thân, không lặp tiêu đề')
+    dong = [f'Dao động loại {t} là chuyển động lặp lại quanh vị trí cân bằng theo cách {t} riêng biệt.' for t in
+            ('tuần hoàn', 'điều hoà', 'tắt dần', 'duy trì', 'cưỡng bức', 'tự do', 'riêng lẻ', 'cộng hưởng', 'bền vững', 'phức tạp')]
+    fb = _lop_chu([L('I. LÝ THUYẾT', '\n'.join(dong)), V(1)])
+    ai = [L(f'{k + 1}. Mục {k + 1}', d) for k, d in enumerate(dong)] + [V(1)]
+    check(_fill_missing_theory(ai, fb) == [] and len(ai) == 11, 'AI chia một mục dài thành mười phần nhỏ → không bù thành hai lần')
+
+    # hình thật vẽ bằng đường ngang song song / trục tung sát lề chữ
+    def muc_nang_luong(p):
+        _chu(p, 50, 60, 'Câu 1. Sơ đồ mức năng lượng của nguyên tử hydro như hình vẽ. Nguyên tử phát ra mấy bức xạ khi electron')
+        for k in range(5):
+            p.draw_line((150, 140 + 28 * k), (440, 140 + 28 * k), width=1)
+        for k in range(4):
+            p.draw_line((200 + 50 * k, 140 + 28 * k), (200 + 50 * k, 252), width=1)
+            p.draw_line((200 + 50 * k, 252), (196 + 50 * k, 244), width=1)
+        _chu(p, 50, 300, 'chuyển từ mức cao nhất về mức cơ bản? Hãy giải thích.')
+    c, h, _ = _doc_pdf(muc_nang_luong)
+    check(c and c[0][2] == 1, f'sơ đồ mức năng lượng vẽ bằng các đường ngang không bị coi là hàng kẻ — {c}')
+
+    def truc_sat_le(p):
+        _chu(p, 50, 60, 'Câu 1. Đồ thị li độ theo thời gian của một vật dao động điều hoà như hình vẽ. Tính chu kì của vật.')
+        p.draw_line((50, 110), (50, 230), width=1)
+        p.draw_line((47, 170), (230, 170), width=1)
+        for k in range(18):
+            p.draw_line((50 + 10 * k, 170 - 30 * (k % 2)), (60 + 10 * k, 170 - 30 * ((k + 1) % 2)), width=1)
+    path = os.path.join(tempfile.mkdtemp(), 'truc.pdf')
+    d = fitz.open()
+    truc_sat_le(d.new_page(width=595, height=842))
+    d.save(path)
+    d.close()
+    with fitz.open(path) as d:
+        r = FR.figure_rects(d[0], extra_tables=[])
+    check(len(r) == 1 and r[0].y0 <= 111 and r[0].y1 >= 229, f'trục tung nằm đúng lề trái vẫn thuộc đồ thị — {r}')
+
+
 def main():
+    ly_thuyet_xen_vi_du()
+    cau_khong_bi_nham_ly_thuyet()
     tmp = tempfile.mkdtemp()
     pdf = os.path.join(tmp, 'de_gia.pdf')
     build_pdf(pdf)

@@ -437,25 +437,38 @@ try:
         """Nhập đề lúc 9Router tắt; kq: câu trả lời lần lượt của khóa trực tiếp (claude: khóa Claude đọc)."""
         goi_mot.clear()
 
-        def gia_doc(imgs, keys, prompt=None):
+        def gia_doc(imgs, keys, prompt=None, truoc=None, luot=None, chi_truoc=False):
             goi_mot.append(len(imgs))
-            if claude:
-                C._calls['nhap'] = C.count('nhap') + 1
+            if claude and luot is not None:
+                luot.nguon = 'claude'
             r = kq[min(len(goi_mot), len(kq)) - 1]
             if isinstance(r, Exception):
                 raise r
             return r
         I._call_gemini_vision_json = gia_doc
-        goc_luong, I.P2W_VISION_WORKERS = I.P2W_VISION_WORKERS, 1     # một luồng: câu trả lời thứ mấy là của trang mấy
+        goc_luong = I.P2W_VISION_WORKERS, I.DIRECT_WORKERS
+        I.P2W_VISION_WORKERS = I.DIRECT_WORKERS = 1                    # một luồng: câu trả lời thứ mấy là của trang mấy
         MC.reset(); MC.mark_router_down('thử')
         try:
             d = I.import_with_vision_9router(tep, 'k9', 'http://x/v1', gemini_key=K3C)
         finally:
-            I._call_gemini_vision_json, I.P2W_VISION_WORKERS = goc_mot, goc_luong
+            I._call_gemini_vision_json = goc_mot
+            I.P2W_VISION_WORKERS, I.DIRECT_WORKERS = goc_luong
         return d, getattr(d, 'import_warning', '') or ''
     d, bao = nhap_ngan(de(18, 4, 6))
     check('đề ngắn, 9Router tắt: khóa trực tiếp đọc cả đề một lượt, đủ câu thì thôi', goi_mot == [4]
           and [len(s.questions) for s in d.sections] == [18, 4, 6] and not bao, (goi_mot, bao))
+    MC.reset()
+    goi_9r, goc_9r, goc_g = [], I._call_9router_vision_json, I._call_gemini_vision_json
+    I._call_9router_vision_json = lambda *a, **k: goi_9r.append(1) or de(18, 4, 6)
+    I._call_gemini_vision_json = lambda *a, **k: de(18, 4, 6)
+    chu_cho = []
+    try:
+        d = I.import_with_vision_9router(CHU, '', 'http://x/v1', gemini_key=K3C, bao=chu_cho.append)
+    finally:
+        I._call_9router_vision_json, I._call_gemini_vision_json = goc_9r, goc_g
+    check('không nhập khóa 9Router → đi thẳng khóa trực tiếp, vẫn báo tiến độ', not goi_9r and len(chu_cho) > 1
+          and [len(s.questions) for s in d.sections] == [18, 4, 6], (goi_9r, chu_cho))
     d, bao = nhap_ngan(de(18, 4))
     check('AI đọc thiếu nhiều câu so với lớp chữ → đọc lại từng trang (trước đây không ai biết)',
           goi_mot == [4, 1, 1, 1, 1], goi_mot)
@@ -540,7 +553,7 @@ try:
     def nhap_9loi(tep, kq):
         """9Router ĐANG chạy nhưng báo lỗi lạ (khóa sai, quá giờ)."""
         goi_mot.clear()
-        I._call_gemini_vision_json = lambda imgs, keys, prompt=None: (
+        I._call_gemini_vision_json = lambda imgs, keys, prompt=None, **_k: (
             goi_mot.append(len(imgs)), kq(imgs) if callable(kq) else kq)[1]
         try:
             d = I.import_with_vision_9router(tep, 'k9', 'http://x/v1', gemini_key=K3C)
@@ -567,6 +580,150 @@ try:
     I.LONG_DOC_PAGES, I._call_9router_vision_json = goc_dai, goc9
     check('trang không có câu nào (chỉ ghi HẾT) → không đọc thêm ba dải, không báo hỏng', goi_mot == [1, 1]
           and 'hỏng' not in bao, (goi_mot, bao))
+
+    print('K. Gemini im lặng → Claude chạy kèm')
+    import threading as _th
+    goc_cho = C._cho
+    treo = _th.Event()
+
+    def cham(kq='gemini'):
+        treo.wait(20)
+        return kq
+    C._cho = 0.3
+    C.reset_slow()
+    t = time.time()
+    check('quá hạn chờ → lấy bản của Claude, không đợi Gemini hết giờ', C.with_backup(cham, lambda: 'claude') == 'claude'
+          and time.time() - t < 5 and C.gemini_slow(), time.time() - t)
+    hoi = []
+    check('… mấy phút sau đi thẳng Claude, không hỏi Gemini nữa', C.with_backup(lambda: hoi.append(1), lambda: 'c') == 'c' and not hoi)
+    check('… Claude cũng lỗi thì quay lại Gemini', C.with_backup(lambda: 'g', lambda: 1 / 0) == 'g')
+    C.reset_slow()
+    goi_c = []
+    check('Gemini trả lời kịp → không tốn tiền Claude', C.with_backup(lambda: 'g', lambda: goi_c.append(1)) == 'g'
+          and not goi_c and not C.gemini_slow())
+    check('Google chặn nội dung → không gọi Claude', isinstance(loi(C.with_backup, lambda: (_ for _ in ()).throw(
+        I.VisionBlocked('RECITATION')), lambda: goi_c.append(1), (I.VisionBlocked,)), I.VisionBlocked) and not goi_c)
+    check('Gemini báo lỗi → Claude ngay, không đợi hết hạn chờ', C.with_backup(lambda: 1 / 0, lambda: 'c') == 'c' and not C.gemini_slow())
+    check('hỏi 9Router lâu cũng tính vào hạn chờ', C.with_backup(cham, lambda: 'c', luot=C.Luot(time.time() - 60)) == 'c')
+    C.reset_slow()
+    hang, luot, goi_c = _th.Event(), C.Luot(), []
+
+    def xep_hang():                                             # đợi 1 giây mới tới lượt, trả lời trong 0,1 giây
+        time.sleep(1)
+        luot.vao()
+        time.sleep(0.1)
+        return 'g'
+    check('còn xếp hàng thì chưa tính giờ chờ → Gemini khỏe không bị gọi Claude oan',
+          C.with_backup(xep_hang, lambda: goi_c.append(1), luot=luot) == 'g' and not goi_c and luot.nguon == 'gemini')
+    luot = C.Luot()
+    C._nghi_luc = time.time()
+    check('… trang khác vừa quá hạn thì trang đang xếp hàng khỏi chờ', C.with_backup(cham, lambda: 'c', luot=luot) == 'c'
+          and luot.nguon == 'claude')
+    check('… và lượt Gemini còn xếp hàng không gửi nữa', isinstance(loi(luot.vao), RuntimeError))
+    C.reset_slow()
+    check('cả đề một lượt mà lâu là bình thường → không kết luận Google chậm', C.with_backup(cham, lambda: 'c', trang=4) == 'c'
+          and not C.gemini_slow() and C.ly_do(time.time() - 5) == 'Google trả lời chậm')
+    C.reset_slow()
+    goc_cl, C.CHO_CLAUDE = C.CHO_CLAUDE, 0.3
+    C.set_mode({'doc_de': 'claude'})
+    t = time.time()
+    check('Claude là đường chính mà im lặng → hỏi kèm Gemini, không treo', C.with_backup(lambda: 'g', cham) == 'g' and time.time() - t < 5
+          and C.ly_do(0) == 'Cài đặt đang để Claude đọc đề')
+    C.CHO_CLAUDE = goc_cl
+    C.set_mode({})
+    C._cho = 0.3
+    C.reset_slow()
+    treo2 = _th.Event()
+    _th.Timer(0.8, treo2.set).start()
+    check('Claude hỏng giữa chừng → vẫn đợi được bản của Gemini', C.with_backup(
+        lambda: (treo2.wait(20), 'g')[1], lambda: 1 / 0) == 'g')
+    C.set_mode({'doc_de': 'claude'})
+    check('Cài đặt "Claude đọc luôn"', C.gemini_slow() and C.with_backup(lambda: hoi.append(1), lambda: 'c') == 'c' and not hoi)
+    C.set_mode({'doc_de': 'tiet_kiem'})
+    treo3 = _th.Event()
+    _th.Timer(0.6, treo3.set).start()
+    check('Cài đặt "tiết kiệm": chờ Gemini tới cùng', C.with_backup(lambda: (treo3.wait(20), 'g')[1], lambda: 'c') == 'g')
+    C.set_mode({})
+    check('mặc định: chờ 20 giây', C._cho == C.CHO_GEMINI == 20)
+    treo.set()
+    C._cho = goc_cho
+    C.reset_slow()
+    MC.reset()
+    # Thầy đổi Cài đặt giữa chừng: trang Claude đang đọc không bị vứt; đề sau tính giờ chờ lại từ đầu
+    C.set_mode({'doc_de': 'nhanh'})
+    C._cho = 0.3
+    ket = []
+    luong = threading.Thread(target=lambda: ket.append(C.with_backup(lambda: (time.sleep(2), None)[1], lambda: (time.sleep(.8), 'claude')[1])))
+    luong.start()
+    time.sleep(.6)
+    C.set_mode({'doc_de': 'tiet_kiem'})
+    luong.join(10)
+    check('đổi Cài đặt lúc Claude đang đọc → lượt đang chạy vẫn xong', ket == ['claude'], ket)
+    C._nghi_luc = time.time()
+    C.set_mode({})
+    check('bắt đầu đề mới → quên lượt chậm của đề trước', C._nghi_luc == 0.0, C._nghi_luc)
+    truoc = C.count('nhap')
+    goc_gui, C._gui = C._gui, lambda *a: (_ for _ in ()).throw(RuntimeError('400 credit balance is too low'))
+    try:
+        goc_read('x', [('image/png', 'AA==')], 'sk-ant-GIA', 'nhap')
+        bao = ''
+    except RuntimeError as e:
+        bao = str(e)
+    finally:
+        C._gui = goc_gui
+    check('khóa Claude hết tiền → không báo là có tính tiền', 'credit' in bao and C.count('nhap') == truoc, (bao, truoc, C.count('nhap')))
+    # PDF→Word: trang kết thúc bằng công thức trông như bị cắt. Khóa trực tiếp có báo khi cắt thật nên không đọc lại
+    from pathlib import Path as _P
+    from PIL import Image as _I
+    b = io.BytesIO()
+    _I.new('RGB', (600, 800), 'white').save(b, 'PNG')
+    md = ('**Câu 1.** Một vật dao động điều hoà với biên độ 4 cm và tần số góc 10 rad/s, viết phương trình.\n\nPhương trình '
+          'dao động của vật nặng khi chọn gốc thời gian lúc vật ở biên dương là $x = 4\\cos(10t)$')
+    luot_c, goc_doc, goc_ch = [], C.read_page, P._vision_call_chain
+    C.read_page = lambda *a: (luot_c.append(1), (json.dumps({'markdown': md, 'figures': []}), False))[1]
+    P._vision_call_chain = lambda *a, **k: (time.sleep(1.5), json.dumps({'markdown': md, 'figures': []}))[1]
+    fig = _P(TMP) / 'fig_cut'
+    fig.mkdir(exist_ok=True)
+    try:
+        for che_do in ('claude', 'nhanh'):
+            luot_c.clear()
+            C.reset_slow()
+            C.set_mode({'doc_de': che_do})
+            if che_do == 'nhanh':
+                C._cho = 0.3
+            r = P._read_page_checked(0, (b.getvalue(), 600, 800), fig, _P(CHU), True, 'auto', 'http://x', 'k9', K3C)
+            check(f'PDF→Word, 9Router đang chạy mà Claude đọc (chế độ {che_do}) → một trang một lượt, không phải ba',
+                  len(luot_c) == 1 and not r['failed'], (luot_c, r))
+    finally:
+        C.read_page, P._vision_call_chain = goc_doc, goc_ch
+        C.set_mode({})
+        C.reset_slow()
+        MC.reset()
+    cam = os.path.join(TMP, 'cam.json')
+    L403 = "[antigravity/gemini] [403]: HTTP 403 (reset after 12s)"
+
+    def bat_lai():                                              # như vừa khởi động lại app
+        MC._dead.clear(); MC._lan_403.clear(); MC.remember_in(cam)
+    MC.remember_in(cam)
+    MC.mark_dead('m/cam', L403, ttl=MC.cooldown_for(L403))
+    MC.mark_dead('m/het', '503 hết lượt', ttl=MC.cooldown_for('503 All accounts unavailable (reset after 12s)'))
+    check('403 lần đầu → chỉ nghỉ 10 phút (9Router có thể còn tài khoản khác tốt)', MC._dead['m/cam'][1] == MC.BAN_FIRST)
+    MC._lan_403['m/cam'] -= 400
+    MC._ghi_cam()
+    bat_lai()
+    check('… khởi động lại thì hỏi lại', not MC.is_dead('m/cam'))
+    MC.mark_dead('m/cam', L403, ttl=MC.cooldown_for(L403))
+    bat_lai()
+    check('… vài phút sau vẫn 403 → bị cấm thật: nghỉ dài, nhớ qua lần khởi động lại; chỉ hết lượt thì không nhớ',
+          MC.is_dead('m/cam') and MC._dead['m/cam'][1] == MC.BANNED_TTL and not MC.is_dead('m/het'))
+    MC._dead.clear()
+    MC.mark_ok('m/cam')
+    MC.mark_dead('m/cam', L403, ttl=MC.cooldown_for(L403))
+    check('… gọi được một lần → xoá án, 403 sau tính lại từ đầu', MC._dead['m/cam'][1] == MC.BAN_FIRST)
+    MC.reset()
+    bat_lai()
+    check('Lưu Cài đặt / Kiểm tra 9Router → quên, thử lại ngay', not MC.is_dead('m/cam') and not MC._lan_403)
+    MC._so_cam = None
 
     goc_pd = I.find_pandoc, I.pandoc_docx_to_markdown, I.pandoc_docx_to_html
     I.find_pandoc, I.pandoc_docx_to_html = lambda: 'pandoc', lambda *a: None

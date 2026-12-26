@@ -86,6 +86,7 @@
 11.dao-dong | T | $v_{\max} = \omega A = 20\pi\text{ cm/s} \approx 62,8\text{ cm/s}$; $a_{\max} = \omega^2A = 80\pi^2\text{ cm/s}^2 \approx 8\text{ m/s}^2$
 11.dao-dong | T | $\left(\dfrac{x}{A}\right)^2 + \left(\dfrac{v}{\omega A}\right)^2 = 1$; $\dfrac{v^2}{\omega^2A^2} + \dfrac{a^2}{\omega^4A^2} = 1$
 11.dao-dong | T | Quãng đường trong một chu kì $S = 4A = 20\text{ cm}$; trong $\dfrac{T}{4}$ là $A$; $\Delta t = \dfrac{T}{6} = \dfrac{1}{12}\text{ s}$
+11.dao-dong | T | Vật dao động điều hoà với chu kì $2T$; sau thời gian $0,5T$ vật đổi chiều chuyển động; cảm ứng từ $B = 2 T$
 11.dao-dong | T | Độ lệch pha $\Delta\varphi = \varphi_2 - \varphi_1 = \dfrac{\pi}{2}\text{ rad}$; $\varphi = -\dfrac{2\pi}{3}$
 11.con-lac | T | $T = 2\pi\sqrt{\dfrac{m}{k}}$; $\omega = \sqrt{\dfrac{k}{m}}$; $T = 2\pi\sqrt{\dfrac{\ell}{g}}$; $f = \dfrac{1}{2\pi}\sqrt{\dfrac{g}{l}}$
 11.con-lac | T | $T = 2\pi\sqrt{\frac{l}{g}} = 2\pi\sqrt{\frac{1}{\pi^2}} = 2\text{ s}$ (lấy $g = \pi^2\text{ m/s}^2$)

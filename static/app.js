@@ -223,6 +223,18 @@ async function handleFileImport(file, fileType, pageRange = '') {
   const formData = new FormData();
   formData.append('file', file);
   if (pageRange) formData.append('page_range', pageRange);
+  // Màn chờ nói app đang làm tới đâu
+  const maTienDo = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  formData.append('ma_tien_do', maTienDo);
+  const batDau = Date.now();
+  let chuTienDo = loadingMessages[fileType] || 'Đang xử lý...';
+  const hoiTienDo = setInterval(async () => {
+    try {
+      const t = await (await fetch('/api/import/tien-do/' + maTienDo)).json();
+      if (t.chu) chuTienDo = t.chu;
+    } catch { /* máy chủ bận: giữ chữ cũ */ }
+    $('loading-text').textContent = `${chuTienDo} (${Math.round((Date.now() - batDau) / 1000)} giây)`;
+  }, 1000);
 
   try {
     const r = await fetch('/api/import', { method: 'POST', body: formData });
@@ -261,6 +273,7 @@ async function handleFileImport(file, fileType, pageRange = '') {
   } catch (e) {
     showToast('Lỗi kết nối server: ' + e.message, 'error');
   } finally {
+    clearInterval(hoiTienDo);
     hideLoading();
   }
 }
@@ -1721,10 +1734,53 @@ function scopeSave() {
 }
 
 // ── AI Giải bài ───────────────────────────────────────────────────
+// Câu nhắc tới hình mà trong đề không còn hình nào (Thầy đã xoá, hoặc nhập bị sót): AI chỉ đoán theo chữ
+const NHAC_HINH_RE = new RegExp([
+  // như hình, trên hình, quan sát sơ đồ… — không tính hình học (hình chữ nhật), hình dạng, màn hình, mô hình
+  '(?:như|trong|ở|theo|từ|cho|trên|vào|xem|quan\\s*sát|dựa\\s*vào|ứng\\s*với)\\s+(?:các\\s+|những\\s+|hai\\s+)?(?:hình(?!\\s*(?:thành|dạng|thức|học|chữ|vuông|tròn|tam|bình|thoi|chiếu|trụ|cầu|lập|phẳng|thang|nón|hộp|sin|elip|ảnh))|sơ\\s*đồ)',
+  '(?:như|cho|xem|quan\\s*sát)\\s+(?:các\\s+|những\\s+|hai\\s+)?đồ\\s*thị',
+  // "trên đồ thị (v – t), diện tích…" nói về đồ thị nói chung thì không tính
+  '(?:ở|theo|từ|trên|vào)\\s+(?:các\\s+|những\\s+|hai\\s+)?đồ\\s*thị(?!\\s*(?:\\(|độ|vận|gia|li|toạ|tọa|hàm|của|sự|quãng|[pvxatd]\\s*[-–,)]))',
+  'đồ\\s*thị[^.?!]{0,80}như\\s+(?:sau|hình)',
+  '(?<!(?:màn|mô|địa|truyền|điển|loại)\\s)hình\\s+(?:vẽ|bên|dưới|trên|sau|này|\\d)',
+  '(?:hình\\s*ảnh|ảnh|đồ\\s*thị|sơ\\s*đồ|giản\\s*đồ|biểu\\s*đồ)\\s+(?:chụp\\s+)?(?:bên|dưới|sau|hình|ở\\s+(?:bên|dưới))',
+  '\\(\\s*hình',
+].join('|'), 'i');
+// "Đồ thị nào sau đây…": cần hình khi các phương án không phải là câu chữ
+const HINH_NAO_RE = /(?:hình|đồ\s*thị|sơ\s*đồ|giản\s*đồ|biểu\s*đồ)\s+nào|(?:nào|sau\s*đây)\s+là\s+đồ\s*thị/i;
+
+function thieuHinh(q) {
+  const dau = groupInfo(q)?.leader || q;
+  const co = (q.images || []).length || (dau.shared_images || []).length || (q.option_images || []).some(x => (x || []).length);
+  if (co) return false;
+  const chu = [q.text, ...(q.sub_items || []), dau.shared_context || ''].join('\n').normalize('NFC');
+  if (NHAC_HINH_RE.test(chu)) return true;
+  const pa = (q.options || []).map(o => String(o).normalize('NFC').replace(/^\s*\(?[A-D]\s*[.):]?\s*/, '').trim());
+  if (pa.length && pa.every(o => /^(?:hình|đồ\s*thị|sơ\s*đồ)\s*\(?\s*(?:[a-d]|\d+)\s*\)?\s*\.?$/i.test(o))) return true;
+  return HINH_NAO_RE.test(chu) && pa.join('').replace(/[^\p{L}]/gu, '').length < 40;
+}
+
+// true = giải tiếp. Bấm Huỷ thì đưa Thầy tới câu đầu tiên thiếu hình
+function hoiThieuHinh(qs) {
+  const thieu = qs.filter(thieuHinh);
+  if (!thieu.length) return true;
+  const ke = ds => ds.slice(0, 12).map(q => `${q.kind === 'vi_du' ? 'Ví dụ' : 'Câu'} ${q.number}`).join(', ') + (ds.length > 12 ? '…' : '');
+  // Số câu lặp giữa các phần → ghi kèm tên phần
+  const phan = (state.currentDoc?.sections || []).map(s => [s.label || 'Phần không tên', (s.questions || []).filter(q => thieu.includes(q))])
+    .filter(([, ds]) => ds.length);
+  const ds = phan.length < 2 ? ' ' + ke(thieu) + '.'
+    : phan.slice(0, 8).map(([ten, x]) => `\n- ${ten.length > 45 ? ten.slice(0, 45) + '…' : ten}: ${ke(x)}`).join('') + (phan.length > 8 ? '\n- …' : '');
+  if (confirm(`${thieu.length} câu nhắc tới hình nhưng chưa có hình:${ds}\n`
+    + 'AI sẽ chỉ đoán theo chữ nên dễ giải sai.\n\nBấm OK để vẫn giải, Huỷ để thêm hình trước.')) return true;
+  document.getElementById(`sol-${thieu[0].id}`)?.closest('.question-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return false;
+}
+
 async function solveAll() {
   if (!state.currentDoc) { showToast('Chưa có tài liệu', 'warning'); return; }
   if (!state.isOnline) { showToast('Không có kết nối internet', 'error'); return; }
   if (state.isSolving) { showToast('AI đang giải — vui lòng chờ...', 'warning'); return; }
+  if (!hoiThieuHinh(tlAllQuestions())) return;
   state.isSolving = true;
 
   showAIStatus('AI đang giải bài...');
@@ -1869,6 +1925,7 @@ function baoHinhLoi(loi) {
 
 async function solveOne(q, card, btn) {
   if (!state.isOnline) { showToast('Không có kết nối internet', 'error'); return; }
+  if (!hoiThieuHinh([q])) return;
 
   // Spinner trên nút
   const origHtml = btn.innerHTML;
@@ -3482,6 +3539,7 @@ async function openSettings() {
     o.onfocus = () => { if (o.value === '***') o.select(); };   // dán là thay hẳn khóa cũ
   });
   $('set-claude').value    = s.claude_api_key    ? '***' : '';
+  $('set-doc-de').value    = ['claude', 'tiet_kiem'].includes(s.doc_de) ? s.doc_de : 'nhanh';
   $('set-niner-key').value = s.niner_router_key  ? '***' : '';
   $('set-niner-url').value = s.niner_router_url || 'http://localhost:20128/v1';
   $('set-model-th').value  = s.model_theory  || 'ag/gemini-3-flash';
@@ -3533,6 +3591,7 @@ async function saveSettings() {
     ...Object.fromEntries(KHOA_GEMINI.map(([id, f]) => [f, $(id).value])),
     bo_khoa:          KHOA_GEMINI.filter(([id]) => $(id).dataset.bo && !$(id).value).map(([, f]) => f),
     claude_api_key:   $('set-claude').value,
+    doc_de:           $('set-doc-de').value,
     niner_router_key: $('set-niner-key').value,
     niner_router_url: $('set-niner-url').value || 'http://localhost:20128/v1',
     model_theory:     $('set-model-th').value,

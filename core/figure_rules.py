@@ -53,8 +53,42 @@ except Exception:  # pragma: no cover
 
 # Mốc đầu câu. "Câu 1." / "Câu 1:" / "**Câu 1**" / "Bài 2" / "Ví dụ 3" — PHÂN BIỆT HOA
 # THƯỜNG: dòng vắt "câu 3 bằng cách tô vào phiếu trả lời…" (lời dẫn phần) không phải
-# đầu câu
-QSTART_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu|CÂU|Bài|BÀI|Ví\s*dụ|VÍ\s*DỤ)\s*\d+(?!\s*[,/-]\s*\d)')
+# đầu câu.
+# Nhãn ví dụ / bài tập có đánh số: đề của Thầy ghi "Minh họa 1 (KNTT)." (26/12/2026: thiếu nhãn
+# này nên từ trang 3 không còn mốc nào, 11 hình của Minh họa 7–28 dồn hết về Ví dụ 6 ở đầu đề)
+_NHAN_VD = (r'(?:Bài\s*tập\s*|BÀI\s*TẬP\s*)?(?:Ví\s*dụ|VÍ\s*DỤ)(?:\s*(?:minh\s*h(?:oạ|ọa)|MINH\s*H(?:OẠ|ỌA)))?'
+            r'|(?:(?:Câu|Bài\s*tập)\s*minh|Minh)\s*h(?:oạ|ọa)|MINH\s*H(?:OẠ|ỌA)|VD'
+            r'|Bài\s*(?:tập|toán|mẫu)|BÀI\s*(?:TẬP|TOÁN|MẪU)|Luyện\s*tập|LUYỆN\s*TẬP|Vận\s*dụng|VẬN\s*DỤNG')
+QSTART_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu(?:\s*hỏi)?|CÂU(?:\s*HỎI)?|Bài|BÀI|' + _NHAN_VD + r')\s*\d+(?!\s*[,/-]\s*\d)')
+_VD_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:' + _NHAN_VD + r')\s*\d+')
+
+# ── Mốc LÝ THUYẾT: tiêu đề mục kiến thức đứng sau một ví dụ → ví dụ đó đã hết, hình phía sau là
+# của lý thuyết. Nhận theo NGỮ CẢNH (theory_rows): đang ở trong "Câu n" thì phải thật chắc, vì nhận oan
+# là câu mất hình, mất phương án (soi 26/12/2026: đầu trang tên trường, "A. AM. B. AN.", tên đồ thị)
+_LT_CHAC_RE = re.compile(r'^\s*(DẠNG|Dạng|CHỦ\s*ĐỀ|Chủ\s*đề|CHUYÊN\s*ĐỀ|Chuyên\s*đề|CHƯƠNG|Chương)\s*(?:\d+|[IVX]+)\b')
+# "1. Điện tích", "1.1. Mô hình", "II. Định luật", "III  Lực": sau số phải là CHỮ HOA, nên "2.10–6 C",
+# "1.5 m", "H.1. Sóng" (chú thích hình) không phải
+_LT_SO_RE = re.compile(r'^\s*(?:\d{1,2}(?:\.\d{1,2})*\s*[.)]|\d{1,2}(?:\.\d{1,2})+|[IVX]{1,4}\s*[.)]|[IVX]{2,4}\s|[E-H]\s*[.)])\s*([^\W\d_])')
+_LT_CHU_RE = re.compile(r'^\s*[a-eđ]\s*\.\s*([^\W\d_])')
+# "a. Tính lực điện" là ý hỏi của bài, "a. Thuyết electron" là mục lý thuyết
+_Y_HOI_RE = re.compile(r'^\s*[a-eđ]\s*\.\s*(?:Tính|Tìm|Xác\s*định|Hỏi|Vẽ|Viết|Chứng\s*minh|So\s*sánh|Nêu|Giải\s*thích|Cho|Biết|Nếu|Khi'
+                       r'|Lập|Hãy|Tại|Trong|Để|Với|Bỏ|Kể|Phân\s*tích|Mô\s*tả|Chỉ|Ước|Sau|Lực|Có|Một|Độ\s*lớn|Vectơ|Véc)\b')
+_LT_TU_RE = re.compile(r'^\s*(?i:Chú\s*ý|Lưu\s*ý|Ghi\s*nhớ|Nhận\s*xét|Kết\s*luận|Định\s*nghĩa|Định\s*luật|Khái\s*niệm|Phương\s*pháp'
+                       r'|Tóm\s*tắt|Kiến\s*thức|Tính\s*chất|Đặc\s*điểm|Lý\s*thuyết|Lí\s*thuyết|Công\s*thức|Mở\s*rộng)\b|^\s*[-•*+]\s*\S')
+# Nhãn không đánh số, chữ nhãn in đậm rồi tới nội dung thường: "Bài toán: Hai quả cầu…", "Mẹo 1: Nếu…"
+_LT_NHAN_RE = re.compile(r'^\s*(?i:Bài\s*toán|Mẹo(?:\s*\d+)?|Phương\s*pháp(?:\s*giải)?|Chú\s*ý|Lưu\s*ý|Ghi\s*nhớ|Nhận\s*xét'
+                         r'|Kết\s*luận|Mở\s*rộng|Tổng\s*quát)\s*:')
+_BAI_TOAN_RE = re.compile(r'^\s*(?i:Bài\s*toán)\s*:')
+_TEN_BAI_RE = re.compile(r'^\s*(?:BÀI|Bài)\s*\d+\s*[.:\-–]?\s*')
+# Tên hình / tên bảng viết hoa ngay trên hình của một câu: "ĐỒ THỊ VẬN TỐC – THỜI GIAN" ("BẢNG ĐÁP ÁN" thì không)
+_TEN_HINH_RE = re.compile(r'^\s*(?:ĐỒ\s*THỊ|BẢNG(?!\s*ĐÁP)|HÌNH|SƠ\s*ĐỒ|BIỂU\s*ĐỒ|GIẢN\s*ĐỒ|MÔ\s*HÌNH|THÍ\s*NGHIỆM|KẾT\s*QUẢ)\b')
+# Dòng IN HOA chắc chắn là tiêu đề, không bao giờ là tên hình trong đề của một câu
+_TIEU_DE_RE = re.compile(r'^\s*(?:ĐỀ\s+(?:KI|ÔN|THI|SỐ|CƯƠNG)|SỞ\s+GI|BỘ\s+GI|BẢNG\s+ĐÁP|ĐÁP\s+ÁN|HƯỚNG\s+DẪN|LỜI\s+GIẢI|PHẦN|'
+                         r'CHƯƠNG|CHỦ\s+ĐỀ|DẠNG|BÀI\s+TẬP|KIẾN\s+THỨC|LÝ\s+THUYẾT|PHƯƠNG\s+PHÁP)\b')
+# Tiêu đề phần CÂU HỎI: sau nó là câu, kể cả câu đánh số trần "1." "2." in đậm
+_PHAN_CAU_RE = re.compile(r'trắc\s*nghiệm|đúng\s*[-–/]?\s*sai|trả\s*lời\s*ngắn|tự\s*luận', re.IGNORECASE)
+_Y_CON_RE = re.compile(r'^\s*\(?([a-d])\s*\)')           # ý a) b) c) d) của câu Đúng–Sai / tự luận
+DAM_MIN = 0.9            # dòng in đậm: ≥ 90 % số chữ
 _PART_HEADER_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:PHẦN|Phần)\s+(?:[IVX]+|\d+)\b')
 # Vùng "hình" thực chất là phiếu tô trắc nghiệm / khung thông tin thí sinh
 _NOT_FIGURE_RE = re.compile(r'phiếu\s*trả\s*lời|số\s*báo\s*danh|họ\s*(?:và\s*)?tên\s*thí\s*sinh',
@@ -65,6 +99,7 @@ MENTION_RE = re.compile(
     re.IGNORECASE)
 # Nhãn phương án đứng riêng ("A." "B)" "(C)") — dùng cho C3
 _OPT_LABEL_RE = re.compile(r'\(?\s*([A-D])\s*[.):]\s*', re.UNICODE)
+_OPT_LINE_RE = re.compile(r'^\s*\(?[A-D]\s*[.):]\s*')
 
 # Hình thuộc CÂU DẪN của câu ghép ("Sử dụng … cho câu 4 và 5") — tên file mang
 # hậu tố này để core/shared_stem chuyển đúng hình đó vào nhóm (dấu đi theo tên
@@ -88,12 +123,175 @@ def _is_stem_intro(text: str) -> bool:
         return False
 
 
+def bold_chars(spans) -> tuple:
+    """(số chữ in đậm, tổng số chữ) của các span PyMuPDF."""
+    dam = tong = 0
+    for s in spans or ():
+        n = sum(1 for c in s.get('text') or '' if c.isalnum())
+        tong += n
+        if s.get('flags', 0) & 16 or 'bold' in (s.get('font') or '').lower():
+            dam += n
+    return dam, tong
+
+
+def bold_first(spans) -> bool:
+    """Chữ đầu dòng in đậm."""
+    s = next((s for s in spans or () if (s.get('text') or '').strip()), None)
+    return bool(s) and bold_chars([s])[0] > 0
+
+
+def bold_frac(frags) -> float:
+    return sum(f['dam'][0] for f in frags) / max(1, sum(f['dam'][1] for f in frags))
+
+
+def _in_hoa(t: str, chu_min: int = 6) -> bool:
+    """Dòng toàn chữ IN HOA, ít nhất 2 từ."""
+    chu = [c for c in t if c.isalpha()]
+    return len(chu) >= chu_min and len(re.findall(r'[^\W\d_]{2,}', t)) >= 2 and all(c.isupper() for c in chu)
+
+
+def _is_lesson_title(t: str) -> bool:
+    """"BÀI 16. LỰC TƯƠNG TÁC GIỮA HAI ĐIỆN TÍCH" là tên bài học, không phải bài tập số 16."""
+    m = _TEN_BAI_RE.match(t)
+    return bool(m) and _in_hoa(t[m.end():])
+
+
+def _chu_viet_hoa(t: str) -> bool:
+    """Chữ IN HOA là TỪ tiếng Việt thật (có dấu, ≥ 2 từ), không phải kí hiệu: "LÝ THUYẾT" khác "UAD = UAB + UBC",
+    "AM. B. AN."."""
+    import unicodedata
+    return (_in_hoa(t) and '=' not in t and not re.search(r'\s[B-D]\s*[.):]', t)
+            and any(unicodedata.combining(c) for c in unicodedata.normalize('NFD', t)) and len(re.findall(r'[^\W\d_]{3,}', t)) >= 1)
+
+
+def _la_dong_pa(t: str) -> Optional[str]:
+    """Dòng phương án → chữ cái A–D. "A. LÝ THUYẾT" không phải phương án."""
+    o = _OPT_LINE_RE.match(t)
+    return re.search(r'[A-D]', t).group(0) if o and not _chu_viet_hoa(t[o.end():]) else None
+
+
+def theory_kind(row: dict) -> str:
+    """Hàng chữ trông như tiêu đề lý thuyết loại nào: 'chac' (tên bài, DẠNG n) · 'hoa' (cả dòng IN HOA) ·
+    'hoaso' (IN HOA có đánh số) · 'so' (in đậm, đánh số) · 'dam' (in đậm: "a. …", "Chú ý", gạch đầu dòng) ·
+    'nhan' (chỉ nhãn in đậm) · 'baitoan' · '' (không phải). Có tính hay không còn tuỳ ngữ cảnh: theory_rows.
+    row cần 'text', thêm 'dam' (tỉ lệ chữ in đậm), 'dam0' (chữ đầu in đậm), 'chay' (chữ chạy đầu / chân trang)."""
+    t = (row.get('text') or '').strip()
+    if not t or len(t) > 160 or row.get('chay') or _la_dong_pa(t):
+        return ''
+    if _is_lesson_title(t):
+        return 'chac'
+    if _PART_HEADER_RE.match(t) or QSTART_RE.match(t) or _is_stem_intro(t):
+        return ''
+    dam = row.get('dam', 0) >= DAM_MIN
+    m = _LT_CHAC_RE.match(t)
+    if m and (m.group(1).isupper() or dam or row.get('dam0')):
+        return 'chac'
+    if _chu_viet_hoa(t) and not _TEN_HINH_RE.match(t):
+        if re.match(r'\s*(?:\d{1,2}(?:\.\d{1,2})*|[IVX]{1,4}|[A-H])\s*[.):]|\s*[IVX]{1,4}\s', t):
+            return 'hoaso'
+        if sum(c.isalpha() for c in t) >= 8:
+            return 'hoa'
+    if dam:
+        m = _LT_SO_RE.match(t)
+        if m and m.group(1).isupper() and len(t) <= 85 and '?' not in t and not re.search(r'thí\s*sinh|mỗi\s*câu', t, re.I):
+            return 'so'
+        m = _LT_CHU_RE.match(t)
+        if (m and m.group(1).isupper() and not _Y_HOI_RE.match(t)) or _LT_TU_RE.match(t):
+            return 'dam'
+    if (dam or row.get('dam0')) and _LT_NHAN_RE.match(t):
+        return 'baitoan' if _BAI_TOAN_RE.match(t) else 'nhan'
+    return ''
+
+
+def is_theory_row(row: dict) -> bool:
+    """Hàng chữ trông như tiêu đề lý thuyết (chưa xét ngữ cảnh)."""
+    return theory_kind(row) not in ('', 'nhan')
+
+
+def _con_phuong_an(rows: List[dict], i: int, anchors: set, tt: dict, k: str = '') -> bool:
+    """Sau hàng i vẫn còn phương án A–D / ý a)–d) của câu đang dở → câu chưa hết, hàng i không thể là lý thuyết."""
+    col = rows[i].get('col', 0)
+    y_co: list = []
+    for j in range(i + 1, len(rows)):
+        if j in anchors:
+            return False
+        if rows[j].get('col', 0) != col:
+            continue
+        L = _la_dong_pa(rows[j]['text'])
+        if L:
+            # "1. Một vật…" in đậm rồi tới A. B. C. D. là câu đánh số trần, không phải mục lý thuyết
+            return L != 'A' or k == 'so' or (tt['o'] in ('cau', 'vd') and not tt['pa'])
+        y = _Y_CON_RE.match(rows[j]['text'])
+        if y and tt['o'] == 'cau':
+            return y.group(1) != 'a' or not tt['pa']
+        if y and k == 'so':                 # "1. Một vật…" in đậm rồi đủ ý a) b) c) d) là câu Đúng–Sai đánh số trần
+            y_co.append(y.group(1))
+            if ''.join(y_co) == 'abcd':
+                return True
+    return False
+
+
+def theory_rows(rows: List[dict], anchors: set, tt: Optional[dict] = None, page_h: float = 0.0) -> set:
+    """G6 — các hàng là mốc lý thuyết của trang.
+    tt: trạng thái mang từ trang trước sang trang sau, được cập nhật tại chỗ: 'o' đang ở đâu ('lt' lý thuyết,
+    'vd' ví dụ, 'cau' câu hỏi) · 'pa' câu đang dở đã có phương án / ý chưa · 'dam' cả đề của câu in đậm ·
+    'hinh' đề của câu có nhắc hình · 'tran' đang trong phần câu hỏi mà chưa thấy "Câu n" (có thể đánh số trần).
+    Không truyền = coi như đang ở giữa một câu hỏi (dè dặt nhất).
+    Trong "Câu n" chỉ nhận loại chắc; trong ví dụ nhận thêm "a. Thuyết…", "Chú ý:". Câu còn phương án phía sau
+    thì không nhận loại nào."""
+    tt = {'o': 'cau', 'pa': False, 'dam': False} if tt is None else tt
+    cuoi = max(anchors, default=-1)
+    out = set()
+    for i, r in enumerate(rows):
+        t = r['text']
+        if i in anchors:
+            tt.update(o='vd' if is_example_text(t) else 'cau', dam=r.get('dam', 0) >= DAM_MIN and len(t) > 40,
+                      pa=bool(re.search(r'\sA\s*[.)].*\sB\s*[.)]', t)), hinh=mentions_figure(t), tran=False)
+            continue
+        if _PHAN_CAU_RE.search(t) and len(t) < 120 and (r.get('dam', 0) >= DAM_MIN or r.get('dam0') or _PART_HEADER_RE.match(t)
+                                                       or _chu_viet_hoa(t)):
+            if theory_kind(r) and not _con_phuong_an(rows, i, anchors, tt):
+                out.add(i)
+            tt.update(o='cau', pa=False, dam=False, hinh=False, tran=True)
+            continue
+        if _la_dong_pa(t) or _Y_CON_RE.match(t):
+            tt['pa'] = True
+            continue
+        k = theory_kind(r)
+        if not k and mentions_figure(t):
+            tt['hinh'] = True
+        if k == 'so' and tt.get('tran') and re.match(r'\s*\d', t):
+            tt['hinh'] = mentions_figure(t)
+            continue
+        if not k or (tt['o'] == 'lt' and re.match(r'\s*[-•*+]', t)):    # gạch đầu dòng trong mục lý thuyết: vẫn mục đó
+            continue
+        if tt['o'] == 'cau':
+            nhan = k in ('chac', 'hoaso', 'baitoan') or (k == 'so' and not tt['dam']) or (
+                # in hoa ở đầu trang giữa câu = tiêu đề trang; câu chưa có phương án mà đang nói về một hình, hoặc
+                # từ đây tới cuối trang không còn câu nào khác = tên của hình / đoạn văn trong đề câu đó
+                k == 'hoa' and not (page_h and r['y'] < 0.10 * page_h)
+                and (tt['pa'] or _TIEU_DE_RE.match(t) or (not tt.get('hinh') and i < cuoi)))
+        elif tt['o'] == 'vd':
+            nhan = k in ('chac', 'hoaso', 'baitoan', 'hoa', 'so') or not tt['dam']
+        else:
+            nhan = True
+        if nhan and not _con_phuong_an(rows, i, anchors, tt, k):
+            out.add(i)
+            tt.update(o='lt', pa=False, dam=False, hinh=False)
+    return out
+
+
 def is_anchor_text(text: str) -> bool:
     """Dòng là mốc đầu câu ("Câu N") hoặc câu dẫn của câu ghép."""
     t = (text or '').strip()
-    if not t:
+    if not t or _is_lesson_title(t):
         return False
     return bool(QSTART_RE.match(t)) or _is_stem_intro(t)
+
+
+def is_example_text(text: str) -> bool:
+    """Dòng mở đầu một ví dụ / minh hoạ / bài tập mẫu có đánh số."""
+    return bool(_VD_RE.match((text or '').strip()))
 
 
 def mentions_figure(text: str) -> bool:
@@ -121,7 +319,8 @@ def page_rows(page) -> List[dict]:
                 continue
             x0, y0, x1, y1 = ln.get('bbox', (0, 0, 0, 0))
             sz = max((s.get('size', 0) or 0) for s in spans) or (y1 - y0)
-            frags.append({'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'sz': sz, 'text': t})
+            frags.append({'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'sz': sz, 'text': t,
+                          'dam': bold_chars(spans), 'dam0': bold_first(spans)})
     if not frags:
         return []
     mid = page.rect.width / 2
@@ -166,6 +365,8 @@ def page_rows(page) -> List[dict]:
                 rows_out.append({'x0': min(f['x0'] for f in part), 'x1': max(f['x1'] for f in part),
                                  'y0': min(f['y0'] for f in part), 'y1': max(f['y1'] for f in part),
                                  'y': (a['y0'] + a['y1']) / 2, 'col': col,
+                                 'dam': bold_frac(part), 'dam0': part[0]['dam0'],
+                                 'manh': [f['text'] for f in part],
                                  'text': ' '.join(f['text'] for f in part)})
     rows_out.sort(key=lambda r: (r['col'], round(r['y'], 1), r['x0']))
     return rows_out
@@ -222,14 +423,27 @@ def _band_beside_top(rows, p: int, top: int, rect) -> bool:
 
 
 def owner_row(rect, rows: List[dict], page_w: float,
-              anchors: Optional[set] = None, page_h: float = 0.0) -> Optional[int]:
-    """Chỉ số hàng MỐC (đầu câu / câu dẫn) sở hữu hình theo G1–G4.
-    None = hình thuộc câu đang dở từ trang trước (G4)."""
+              anchors: Optional[set] = None, page_h: float = 0.0,
+              theory: Optional[set] = None) -> Optional[int]:
+    """Chỉ số hàng MỐC (đầu câu / câu dẫn / tiêu đề lý thuyết) sở hữu hình theo G1–G4, G6.
+    None = hình thuộc câu đang dở từ trang trước (G4).
+    theory: các hàng tiêu đề lý thuyết (is_theory_row); không truyền = không xét G6."""
     if anchors is None:
         anchors = {i for i, r in enumerate(rows) if is_anchor_text(r['text'])}
-    if not anchors:
-        return None
     fcol = _fig_col(rect, rows, page_w)
+
+    def _g6(p: Optional[int]) -> Optional[int]:
+        """G6 — giữa mốc p và ĐỈNH hình có tiêu đề lý thuyết → ví dụ / câu p đã hết, hình là của
+        mục lý thuyết đó."""
+        y = rows[p]['y'] if p is not None else -1e9
+        lt = [b for b in sorted(theory or (), key=lambda i: rows[i]['y'])
+              if rows[b].get('col', 0) == fcol and rows[b]['y'] > y
+              and (rows[b]['y0'] <= rect.y0 + TOP_TOL
+                   or _beside(rows[b], rect) and rows[b]['y'] <= rect.y0 + 0.35 * rect.height)]
+        return lt[-1] if lt else p
+
+    if not anchors:
+        return _g6(None)
     same = sorted((i for i in anchors if rows[i].get('col', 0) == fcol),
                   key=lambda i: rows[i]['y'])
     above = [i for i in same if rows[i]['y0'] <= rect.y0 + TOP_TOL]
@@ -245,8 +459,11 @@ def owner_row(rect, rows: List[dict], page_w: float,
                 top = hit[0]
         k = same.index(top)
         p = same[k - 1] if k > 0 else None
-        if p is not None and not _header_between(rows, p, top):
-            frac = (rows[top]['y'] - rect.y0) / max(rect.height, 1.0)
+        frac = (rows[top]['y'] - rect.y0) / max(rect.height, 1.0)
+        lt = _g6(p)
+        if lt != p and frac > SIDE_LOWER_FRAC and not mentions_figure(_band_text(rows, top, anchors)):
+            return lt                     # hình của mục lý thuyết, câu ngang hàng chỉ chạm phần dưới
+        if p is not None and lt == p and not _header_between(rows, p, top):
             pm = mentions_figure(_band_text(rows, p, anchors))
             sm = mentions_figure(_band_text(rows, top, anchors))
             # G2a — mốc ngang hàng chỉ chạm phần DƯỚI hình: phần lớn hình nằm cạnh câu
@@ -262,7 +479,7 @@ def owner_row(rect, rows: List[dict], page_w: float,
 
     # G3 — mốc gần nhất phía trên đỉnh hình
     if above:
-        return above[-1]
+        return _g6(above[-1])
     if fcol == 1:
         left = sorted((i for i in anchors if rows[i].get('col', 0) == 0),
                       key=lambda i: rows[i]['y'])
@@ -273,6 +490,8 @@ def owner_row(rect, rows: List[dict], page_w: float,
     # chữ nội dung nào phía trên / ngang hàng — chỉ có tiêu đề trang) và câu NGAY DƯỚI,
     # sát hình, có nhắc tới hình → câu đó. Có phương án/chữ của câu trước nằm cạnh
     # hình thì hình chắc chắn thuộc câu dở.
+    if _g6(None) is not None:
+        return _g6(None)                  # trang mở đầu bằng tiêu đề lý thuyết
     below = [i for i in same if rows[i]['y0'] >= rect.y1 - 2]
     if below:
         b = below[0]
@@ -356,7 +575,7 @@ _BRAND_RE = re.compile(
     r'tiktok|\bgroup\b|hotline|tailieu|tài\s*liệu\s*ôn\s*thi|luyện\s*thi|kh(?:óa|oá)\s*học|'
     r'đăng\s*ký|liên\s*hệ\s*:?\s*\d|\b0\d{9}\b', re.IGNORECASE)
 _ANCHOR_LINE_RE = re.compile(
-    r'(?m)^\s*(?:Câu|CÂU|Bài|BÀI)\s*\d+|^\s*(?:PHẦN|Phần)\s+(?:[IVX]+|\d+)')
+    r'(?m)^\s*(?:Câu(?:\s*hỏi)?|CÂU(?:\s*HỎI)?|Bài|BÀI)\s*\d+|^\s*(?:PHẦN|Phần)\s+(?:[IVX]+|\d+)')
 COVER_MAX_CHARS = 400     # trang bìa: trước trang có câu hỏi đầu tiên, ít chữ
 BRAND_INNER_MAX = 120.0   # pt — ảnh mang chữ quảng bá bên trong chỉ là logo khi nhỏ
 BRAND_SIDE_MAX = 200.0    # pt — ảnh có chữ quảng bá sát bên chỉ là logo khi không quá to
@@ -658,7 +877,7 @@ def figure_rects(page, extra_tables=()) -> list:
     tabs, grid = W._table_rects(page)
     H = page.rect.height
     grid = [r for r in grid
-            if not (r.y1 < H * W.HEADER_FRAC or r.y0 > H * W.FOOTER_FRAC)
+            if min(r.width, r.height) >= W.MIN_PT and not (r.y1 < H * W.HEADER_FRAC or r.y0 > H * W.FOOTER_FRAC)
             # dải tiêu đề đóng khung đầu trang ("Vật lý 11 | GV …") không phải đồ thị
             and not (r.y0 < 0.05 * H and r.y1 < 0.20 * H)
             and W._text_cover(r, lines) < 0.35]
@@ -702,7 +921,7 @@ def page_tables(page, extra_tables=()) -> list:
     return list(tabs) + [fitz.Rect(t) for t in extra_tables or ()]
 
 
-def page_figures(page, rows: List[dict], extra_tables=()) -> List[dict]:
+def page_figures(page, rows: List[dict], extra_tables=(), theory: Optional[set] = None) -> List[dict]:
     """Hình của 1 trang theo C1–C4 + chủ sở hữu theo G1–G4.
     rows: hàng chữ của trang (định dạng chung, thứ tự đọc).
     → [{'rect', 'png' (bytes), 'row' (chỉ số hàng đích | None = câu dở trang trước),
@@ -722,7 +941,7 @@ def page_figures(page, rows: List[dict], extra_tables=()) -> List[dict]:
     info = []
     for r in rects:
         lb = _label_for(r, labels) if labels else None
-        info.append({'rect': r, 'owner': owner_row(r, rows, W_, anchors, H_), 'label': lb})
+        info.append({'rect': r, 'owner': owner_row(r, rows, W_, anchors, H_, theory), 'label': lb})
     by_owner: dict = {}
     for k, it in enumerate(info):
         if it['label'] is not None:
@@ -752,7 +971,7 @@ def page_figures(page, rows: List[dict], extra_tables=()) -> List[dict]:
             png = crop_png(page, r, avoid=avoid)
             if png is None:
                 continue
-            out.append({'rect': r, 'png': png, 'row': owner_row(r, rows, W_, anchors, H_),
+            out.append({'rect': r, 'png': png, 'row': owner_row(r, rows, W_, anchors, H_, theory),
                         'option': None})
     out.sort(key=lambda f: (f['rect'].y0, f['rect'].x0))
     return out
@@ -761,6 +980,7 @@ def page_figures(page, rows: List[dict], extra_tables=()) -> List[dict]:
 # ── G5: ghép câu AI ↔ câu đọc lớp chữ theo thứ tự + độ giống chữ ───────────
 
 _LATEX_CMD_RE = re.compile(r'\\[A-Za-z]+')
+_NHAN_DAU_RE = re.compile(r'^(?:(?:câu(?:\s*hỏi)?|bài|' + _NHAN_VD.casefold().replace('\\S', '\\s') + r')\s*)\d+\s*')
 
 
 def norm_text(s: str, n: int = 80) -> str:
@@ -769,8 +989,8 @@ def norm_text(s: str, n: int = 80) -> str:
     s = s.casefold()
     s = re.sub(r'[^\w]+', ' ', s).replace('_', ' ')
     s = re.sub(r'\s+', ' ', s).strip()
-    # bỏ nhãn đầu câu "câu 5" — so phần nội dung
-    s = re.sub(r'^(?:câu|bài)\s*\d+\s*', '', s)
+    # bỏ nhãn đầu câu "câu 5", "minh họa 3" — so phần nội dung (AI đọc ra thì nhãn đã được bỏ)
+    s = _NHAN_DAU_RE.sub('', s)
     return s[:n]
 
 

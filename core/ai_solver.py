@@ -901,7 +901,7 @@ class _SolveRoute:
     def call(self, prompt: str) -> str:
         """Gọi AI cho 1 phần đề; đường hỏng thì tự chuyển đường kế và gọi lại phần đó. Lỗi chỉ
         thuộc về phần này thì riêng phần này đi đường kế, các phần khác vẫn ở đường cũ."""
-        from core.model_chain import is_dead, looks_dead, looks_exhausted, router_down
+        from core.model_chain import is_dead, looks_dead, looks_exhausted, mark_ok, router_down
         bo, loi = set(), ''
         while True:
             with self._lock:
@@ -926,6 +926,8 @@ class _SolveRoute:
                 with self._lock:
                     self._hong_lien[i] = 0
                 self._luong.ten = name
+                if kind == 'router':
+                    mark_ok(mdl)
                 return text
             except Exception as e:  # noqa: BLE001
                 if not self._loi_rieng(i, e):

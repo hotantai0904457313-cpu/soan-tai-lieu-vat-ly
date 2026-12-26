@@ -315,7 +315,9 @@ try:
           not X.kiem_giai(['N1-I-01'], th, gi, {'trung': [{'giu': 'N1-I-01', 'bo': ['N2-I-01']}]})['loi'])
     from core.latex_normalize import prepare_word_math as pw
     check('biến viết liền sau số, công thức đứng riêng → Word in thành đơn vị → bắt được',
-          X.bien_thanh_don_vi('Sau thời gian $1,5T$ vật đi được $6A$', pw) == ['1,5T', '6A'])
+          X.bien_thanh_don_vi('Sau đó $1,5T$ vật đi được $6A$', pw) == ['1,5T', '6A'])
+    check('… "thời gian 1,5T": từ 26/12/2026 Word in đúng chu kì T → chỉ còn báo 6A',
+          X.bien_thanh_don_vi('Sau thời gian $1,5T$ vật đi được $6A$', pw) == ['6A'])
     check('đơn vị thật và biến đúng → không báo oan', not X.bien_thanh_don_vi('$I = 2\\text{A}$, $S = 4A$, $s = 2A - 2A\\cos\\alpha$, 20 N', pw))
     # Từ 25/12/2026 bộ máy xét cả dòng: "= 1,5T" nối vào phương trình thì T là chu kì. Cảnh báo phải theo đúng
     # cái Word sẽ in (từng xét từng cụm $…$ rời nên báo oan dòng này).

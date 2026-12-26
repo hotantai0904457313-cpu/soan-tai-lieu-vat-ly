@@ -894,6 +894,15 @@
           Lấy key tại: <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a>
         </div>
       </div>
+      <div class="form-group">
+        <label for="set-doc-de">Ai đọc đề khi nhập</label>
+        <select id="set-doc-de">
+          <option value="nhanh">Gemini đọc, quá 20 giây chưa xong thì Claude đọc giúp</option>
+          <option value="claude">Claude đọc luôn (nhanh nhất)</option>
+          <option value="tiet_kiem">Chờ Gemini, chỉ nhờ Claude khi Gemini báo lỗi (đỡ tốn tiền nhất)</option>
+        </select>
+        <div class="goi-y">Áp dụng cho Nhập đề và PDF sang Word. Claude đọc tính tiền chừng 50 đồng một trang.</div>
+      </div>
       <div class="form-section"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-lien-ket"></use></svg> 9Router (Local AI Proxy — Miễn phí)</div>
       <div class="form-group">
         <label>

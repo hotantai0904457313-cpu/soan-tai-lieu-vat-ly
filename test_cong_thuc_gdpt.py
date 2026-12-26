@@ -66,6 +66,9 @@ CASES = [
     ('$S = 4A$', '='),                                   # quãng đường = 4 biên độ (≠ 4 ampe)
     ('$s = 2A$', '='),
     ('$t = 2T$', '='),                                   # 2 chu kì (≠ 2 tesla)
+    ('chu kì $2T$.', '='),                               # chữ đứng trước nói rõ: chu kì, không phải tesla
+    ('trong khoảng thời gian $0,5T$ đầu', '='),
+    ('thời gian từ trường tăng đến $2 T$', r'thời gian từ trường tăng đến $2\mathrm{T}$'),
     (r'$\Delta t = 3T/4$', '='),
     ('$C_b = 2C$', '='),
     ("$T' = 2T$", '='),

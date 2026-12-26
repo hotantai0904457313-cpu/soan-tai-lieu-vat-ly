@@ -166,6 +166,48 @@ def _is_faint(d) -> bool:
 
 # ── Hàm chính ────────────────────────────────────────────────────────────
 
+_RULE_W_FRAC = 0.45       # đường ngang dài ≥ 45 % trang và có ≥ 1 đường nữa thẳng hàng với nó
+_RULE_W_ONE = 0.80        # một đường ngang lẻ dài ≥ 80 % trang
+_BAR_W = 6.0              # vạch dọc mảnh ở mép trái cột chữ
+
+
+def _layout_lines(prims, page_w: float, text_lines) -> set:
+    """Chỉ số các nét DÀN TRANG, không phải hình vẽ: hàng kẻ chấm cho học sinh ghi bài, gạch dưới
+    tiêu đề / đầu trang, vạch màu bên trái khối ví dụ. Chúng nằm sát nhau nên gộp thành một "hình"
+    to bằng nửa trang, nuốt cả hình thật lẫn đề của 2 câu (đề Bài 16 của Thầy, 26/12/2026).
+    Hình thật cũng có khi là các đường ngang song song (mức năng lượng, đường sức từ đều): chúng đứng
+    giữa trang và có mũi tên / dây dẫn chạm vào → giữ. Trục tung sát lề trái chạm trục hoành → giữ."""
+    doc = [b for b, _n, _t in prims if b[2] - b[0] < 3.0 and b[3] - b[1] >= 8.0]
+
+    def vien_bang(b) -> bool:             # có nét dọc ở CẢ hai đầu: viền khung / bảng, để nguyên
+        return all(any(abs(v[0] - x) < 3.0 and v[1] - 3.0 <= b[1] <= v[3] + 3.0 for v in doc) for x in (b[0], b[2]))
+    ngang = [(k, b) for k, (b, _n, _t) in enumerate(prims)
+             if b[3] - b[1] < 3.0 and b[2] - b[0] >= _RULE_W_FRAC * page_w and not vien_bang(b)]
+    dai = [t for t in text_lines if t[2] - t[0] > 0.3 * page_w]
+    le, ri = (min(t[0] for t in dai), max(t[2] for t in dai)) if dai else (0.0, page_w)
+    la_ngang = {k for k, _b in ngang}
+    vach = {k for k, (b, _n, _t) in enumerate(prims) if k not in la_ngang
+            and 1.2 <= b[2] - b[0] <= _BAR_W and b[3] - b[1] >= 12.0 and b[2] <= le + 2.0} if dai else set()
+    khac = [b for k, (b, _n, _t) in enumerate(prims) if k not in la_ngang and k not in vach]
+
+    def cham(b) -> bool:                  # có nét vẽ khác chạm vào
+        return any(p[0] <= b[2] + 1.0 and p[2] >= b[0] - 1.0 and p[1] <= b[3] + 1.0 and p[3] >= b[1] - 1.0 for p in khac)
+
+    def thang_hang(b, c) -> bool:
+        return abs(c[0] - b[0]) < 2.5 and abs(c[2] - b[2]) < 2.5
+    bo = set()
+    for k, b in ngang:
+        if b[2] - b[0] >= _RULE_W_ONE * page_w:
+            bo.add(k)
+            continue
+        nhom = [c for j, c in ngang if thang_hang(b, c)]
+        if not any(abs(c[1] - b[1]) > 6.0 for c in nhom):
+            continue
+        if (b[0] <= le + 15.0 and b[2] >= ri - 15.0) or not any(cham(c) for c in nhom):
+            bo.add(k)
+    return bo | {k for k in vach if not cham(prims[k][0])}
+
+
 def extract_vector_figures(page, table_rects=(), text_lines=None, zoom=3.0,
                            min_size=40.0, min_paths=4, max_area_frac=0.60,
                            gap=6.0, pad=2.0, drop_text_outlines=True,
@@ -223,6 +265,10 @@ def extract_vector_figures(page, table_rects=(), text_lines=None, zoom=3.0,
             tiny = 1 if max(w, h) < _TINY_PT else 0
             prims.append((box, max(1, n), tiny))
 
+        bo = _layout_lines(prims, page_rect[2] - page_rect[0],
+                           [t for t in (_as_box(t) for t in (text_lines or ())) if t])
+        if bo:
+            prims = [p for k, p in enumerate(prims) if k not in bo]
         if not prims:
             return out
 
