@@ -26,7 +26,7 @@ Câu gốc: *Nếu khoảng cách giữa hai điện tích điểm tăng 2 lần
 | Mục | Bắt buộc | Nội dung |
 |---|---|---|
 | `ma`, `ten` | nên có | mã và tên ngắn để Thầy nhận ra câu |
-| `kieu` | có | `trac_nghiem` · `dung_sai` · `tra_loi_ngan` · `tu_luan` |
+| `kieu` | có | `trac_nghiem` · `dung_sai` · `tra_loi_ngan` · `tu_luan` · `nhom` (câu ghép, xem mục 6b) |
 | `bien` | có | các số (hoặc chữ) được đổi, xem mục 3 |
 | `hang_so` | khi dùng | `{"k": 9e9, "e": 1.6e-19, "g": 10}`; phải là giá trị có trong kho |
 | `suy_ra` | khi dùng | đại lượng tính từ biến, theo thứ tự: `{"ten", "bt", "don_vi"}`. Thêm `"chu": ["tăng", "giảm"]` thì kết quả 0 / 1 in thành chữ |
@@ -80,6 +80,9 @@ Dòng kho chưa đối chiếu sách thì câu mang nhãn "ước lượng".
 | `{{x:e-9}}` | ép số mũ −9 (11,2.10^{-9}) |
 | `{{x:+e-6}}` | ghi cả dấu cộng |
 | `{{x:|}}` | lấy độ lớn |
+| `{{x:c}}` | viết bằng chữ: "hai dao động" |
+
+Mã tự dọn dấu trong lời giải: "= + 3π/4" → "= 3π/4", "8^2.-0,1" → "8^2.(-0,1)", "1π" → "π".
 
 ## 5. Phương án nhiễu
 
@@ -104,9 +107,16 @@ Dòng kho chưa đối chiếu sách thì câu mang nhãn "ước lượng".
 - **Ý tính toán:** `{"mau": "… bằng ${{v:~3}}\\mathrm{N}$", "don_vi": "N", "dung": "F", "goc": 7.73, "sai": [{"bt": "F13+F23", "loi": "…"}], "giai": "…"}`.
   `goc` là số đề gốc in (đúng hay sai do mã tự so). Giá trị sai lệch dưới 10 % bị bỏ.
 - **Ý mà chỗ đổi là chữ:** thêm `"cac_chu": ["thiếu", "thừa"]`; `dung` cho số thứ tự 0 hoặc 1, `goc` là chữ in trong đề gốc.
-- **Ý phát biểu:** `{"chu": "…", "dung": true, "giai": "…"}`; chữ giữ nguyên.
+- **Ý phát biểu:** `{"chu": "…", "dung": true, "giai": "…"}`; chữ giữ nguyên. Đúng hay sai tuỳ bộ số thì `dung` là biểu thức.
+- Ô khẳng định viết `{{v}}` hay `{{KD}}` đều được; khuôn do AI viết dùng `{{KD}}`. Số dạng a.10^n đứng ngoài công thức thì mã tự bọc `$…$`.
 
 `sinh(…, mau_ds='goc')` giữ mẫu Đ/S của câu gốc, `'tron'` trộn lại (không để cả bốn ý cùng Đúng hay cùng Sai).
+
+## 6b. Câu ghép
+
+Các mục chung (`bien`, `suy_ra`, `rang_buoc`…) như khuôn một câu, thêm `"kieu": "nhom"`, `"chung"` là đoạn dữ liệu có ô trống, `"cau"` là danh sách 2 đến 8 phần riêng
+(`kieu`, `de`, `phuong_an` hoặc `y` hoặc `dap_an`, `loi_giai`). Câu không phụ thuộc số liệu: `{"kieu": "giu", "li_do": "…", "goc": {…}, "loi_giai": "…"}`; đề của nó có nhắc số liệu chung thì thêm `"thay"` để số ấy đổi theo.
+Mở và sinh bằng `core/nhom_tuong_tu.py`; `rut_khuon.mo(khuon)` tự nhận ra loại nào.
 
 ## 7. Hình
 
@@ -125,6 +135,16 @@ khai mà vẽ không được, hoặc hình lệch với chữ của đề, thì
 3. Đề không còn số nào nằm cứng mà chưa khai hằng số hay lí do.
 4. Số gốc thoả mọi ràng buộc của chính khuôn.
 5. Sinh thử 30 câu: lắp được, công thức sạch khi xuất Word, hình khớp chữ.
+
+Khuôn do AI viết còn phải qua hai điều nữa (`core/rut_khuon.py`):
+
+6. Không đổi số là **sự thật của một vật cụ thể**: danh sách `su_that` trong `core/kho_dai_luong.json`. Gặp loại mới thì thêm một dòng ở đó.
+7. Đề hỏi "bao nhiêu kN" thì đáp án phải in theo kN.
+8. Đề (hay lời dẫn của phần) ghi cách làm tròn, hằng số thì khuôn phải theo đúng: "làm tròn đến hàng phần mười" → đáp án in `:.1`, `g = 10`.
+9. Đáp án in ra không được thô quá 2 % so với giá trị tính được.
+10. Chữ kết luận đổi theo số ("thấp hơn", "nhanh dần", "hút nhau") phải là ô trống; viết cứng thì mã chỉ lấy những bộ số cho cùng kết luận.
+11. Hằng số của chất (nhiệt dung riêng, hằng số điện môi…) phải trùng bảng trong kho.
+12. Lời giải với số mới phải tính đúng từng dấu bằng (sai lệch do làm tròn chữ số cuối thì được) và không còn sót số cũ.
 
 ## 9. Dùng
 

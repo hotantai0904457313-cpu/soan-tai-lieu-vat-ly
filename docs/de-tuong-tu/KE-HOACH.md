@@ -1,6 +1,6 @@
 # Kế hoạch: tạo câu tương tự, đổi số liệu
 
-> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). **Giai đoạn 1: Thầy DUYỆT 26/12/2026 (mục 14).** Việc kế: giai đoạn 2, phiên mới. Bảy câu ở mục 12 Thầy đã chốt.
+> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). Giai đoạn 1: Thầy đã DUYỆT (mục 14). Giai đoạn 2: Thầy đã DUYỆT (mục 15). Bảy câu ở mục 12 Thầy đã chốt.
 > Số đo ở mục 1–10 lấy từ tài liệu Bài 16 của Thầy (140 câu) và một bản thử chạy ngoài app.
 > Kí hiệu: **[đo]** đã chạy mã, **[đọc]** đọc mã nguồn hoặc nguồn web, **[ước]** ước tính hay suy đoán.
 
@@ -156,7 +156,7 @@ Hình vectơ kiểu Phần II câu 7 cũng vẽ thử được với số mới 
 |---|---|---|
 | 0 (xong, Thầy đã duyệt) | Kho đại lượng, bộ chọn số, bộ thử khuôn; 10 khuôn viết tay từ Bài 16. Không AI, chưa giao diện | 10/10 khuôn tái tạo đúng đề gốc; 200 bộ số mỗi khuôn, 0 lỗi; Thầy đọc 20 câu mới, không câu nào phi lí |
 | 1 (xong, Thầy đã duyệt) | AI rút khuôn cho trắc nghiệm, trả lời ngắn, tự luận không hình; nút Tạo câu tương tự | 40 câu: ít nhất 90 % khuôn đúng ngay hoặc tự báo không làm được; **0 câu sai lọt qua** hai lần kiểm |
-| 2 | Đúng–sai, câu ghép, cả đề; tài liệu "Đề 2"; xuất Word, Azota | một đề 28 câu đi trọn đường; bộ soát sạch |
+| 2 (đã làm, chờ duyệt, còn đo đề 28 câu) | Đúng–sai, câu ghép, cả đề; tài liệu "Đề 2"; xuất Word, Azota | một đề 28 câu đi trọn đường; bộ soát sạch |
 | 3 | Đồ thị, bảng, hình bố trí (dùng chung bộ vẽ) | 20 câu có hình: hình khớp số 20/20; câu không vẽ được thì báo |
 | 4 (tuỳ chọn) | Đổi bối cảnh, biến thể câu định tính, nhiều mã đề, bản skill | Thầy quyết sau giai đoạn 3 |
 
@@ -213,7 +213,7 @@ Không gọi AI lần nào, tốn 0 đồng. Chưa có gì hiện trên giao di�
 
 **Nhiệt dung riêng:** Thầy chốt 26/12/2026 theo sách Kết nối tri thức (nước 4200, sắt 440, đồng 390); kho đã sửa.
 
-**Thầy chưa trả lời:** có đưa `khuon_bai16.json` (nguyên văn 10 câu gốc) lên kho GitHub công khai không.
+**`khuon_bai16.json`** (nguyên văn 10 câu gốc): Thầy đồng ý đưa lên kho GitHub công khai, 26/12/2026.
 
 ## 14. Giai đoạn 1: đã làm gì (Thầy duyệt 26/12/2026)
 
@@ -264,10 +264,76 @@ Vì không câu nào sai nên lần đo này **chưa cho biết** bước giải
 
 - Khuôn do **Gemini** viết: mới thử được 1 câu (đạt), hôm đo cả hai khóa hết lượt. Lần đo 40 câu là bằng khóa Claude.
 - 72 câu mới xuất Word và Azota: `soat_word.py` báo sạch, Azota nhận đủ đáp án. Chưa chạy VPT / AIOMT thật và chưa tải lên Azota.
-- Số là sự thật vật lí mà kho không có thì app không biết: câu electron trong nguyên tử hydrogen ra khoảng cách 8.10⁻¹⁰ m, tính đúng nhưng không ứng với quỹ đạo nào.
-- Đúng–Sai, câu ghép, câu có hình, bảng: app từ chối trước khi hỏi AI và nói lí do.
+- Câu có hình, bảng: app từ chối trước khi hỏi AI và nói lí do.
+- Hai chỗ hở lúc đó (số là sự thật vật lí; câu Đúng–Sai, câu ghép) đã làm ở giai đoạn 2.
 
-**Việc kế tiếp (phiên mới):** giai đoạn 2.
+## 15. Giai đoạn 2: đã làm gì (Thầy DUYỆT 26/12/2026)
+
+**Dùng thế nào.** Bảng Công cụ → **Tạo đề tương tự**. Hộp thoại báo trước câu nào giữ nguyên và vì sao, bao nhiêu lượt AI, chừng bao nhiêu tiền; bấm
+Bắt đầu thì hiện dần từng câu. Đầu hộp ghi "đổi N · giữ nguyên N · cần xem N". Mỗi câu có Nhận, Đổi số khác, Giữ câu gốc; có Nhận hết các câu đã khớp, Dừng, Làm tiếp.
+**Tạo Đề 2** lập tài liệu mới trong Thư viện, đề gốc không bị sửa. Nút Tạo câu tương tự ở ngăn phải nay nhận cả câu Đúng–Sai và câu ghép.
+
+| File | Nội dung |
+|---|---|
+| `core/de_tuong_tu.py` (mới) | cả đề: xem trước, chạy song song, trả dần, Dừng, lập "Đề 2" |
+| `core/nhom_tuong_tu.py` (mới) | câu ghép: cả nhóm một bộ số |
+| `core/rut_khuon.py` | lời dặn và khuôn cho Đúng–Sai, câu ghép; khoá số là sự thật; cách làm tròn, hằng số ghi trong đề; chấm lại câu trả lời cũ của AI mà không gọi AI |
+| `core/soat_loi_giai.py` | lời giải trái đáp án, so sánh ngược, tính sai với số mới |
+| `core/tuong_tu.py`, `core/kho_dai_luong.json` | quy tắc Q7 và 30 dòng `su_that` |
+| `app.py` | `/api/tuongtu/xem`, `/de` (trả dần), `/lap-de`; `/sinh` và `/kiem` nhận `mau_ds` |
+| `test_de_tuong_tu.py` (mới) | 163 mục, AI giả, khoảng 20 giây |
+
+**Quy tắc chính**
+
+- **Đúng–Sai:** chọn *trộn lại* hay *giữ như câu gốc*. Tạo cả đề thì mặc định trộn lại, tạo một câu thì mặc định giữ. Đã trộn thì không bao giờ cả bốn ý cùng Đúng hay cùng Sai. Mỗi ý sai gắn một lỗi.
+- **Câu ghép:** đổi số cả nhóm một lần. Câu trong nhóm không phụ thuộc số liệu thì giữ nguyên chữ, lời giải theo số mới. Nhận hay trả lại cũng theo cả nhóm.
+- **Số là sự thật** (nguyên tử hiđrô, DNA, thiên thể, nhiệt nóng chảy, công thoát…): mã khoá theo danh sách `su_that`, không chỉ dặn AI. Mọi số đều bị khoá thì giữ câu gốc và nói lí do.
+- **Câu dùng số liệu của câu khác** mà chưa ghép nhóm ("với lò xo ở Câu 1…") thì giữ cả hai và nhắc Thầy ghép nhóm.
+- **Cách làm tròn, hằng số** ghi ở lời dẫn của phần được đưa vào khuôn và vào lượt giải lại.
+- **Chữ cái đáp án** của các câu trắc nghiệm được rải đều A, B, C, D trong cả đề.
+- **Máy chủ dựng lại câu từ khuôn và hạt giống** khi lập đề, không tin nội dung trình duyệt gửi lên; câu chưa giải lại khớp thì không vào đề.
+- **Đề 3, Đề 4** dùng tiếp khuôn cũ với bộ số khác: 0 lượt viết khuôn, chỉ tốn lượt giải lại. Khuôn hết bộ số thì app báo câu này trùng câu của đề nào.
+- Khuôn đã trả tiền thì lưu ngay, bấm Dừng hay đóng hộp cũng không mất.
+- Câu giữ nguyên mang theo hình, đáp án, lời giải của đề gốc; đề gốc chưa giải thì app báo có mấy câu chưa có lời giải.
+
+**Nghiệm thu: đề 28 câu (`de_chu_28cau.pdf`, chủ đề dao động) đi trọn đường nhập → Đề 2 → xuất, AI thật bằng khóa Claude**
+
+| | Lượt 1, mã lúc đầu | Lượt 2, sau khi sửa |
+|---|---|---|
+| Lượt AI | 29 | 3 (dùng lại câu trả lời viết khuôn của lượt 1) |
+| Số mục viết được khuôn | 6/13 | **13/13** |
+| Câu đổi được số | 6 | **14/28** |
+| Không đổi | 14 giữ nguyên, 8 cần xem vì khuôn hỏng | 14 giữ nguyên, có lí do: 10 câu không có số liệu, 1 câu hỏi bằng biểu thức chữ, 1 câu có bảng, 2 câu có hình |
+| Tiền Claude | chừng 0,81 USD | 0,004 USD |
+
+- Bảy mục hỏng ở lượt 1 phần lớn không phải lỗi của AI: bộ kiểm loại oan (làm tròn, hai chữ số thập phân, dấu độ, kết luận bằng chữ). Đã sửa, rồi chấm lại đúng câu trả lời cũ.
+- **0 câu sai.** Hai lượt AI giải mù độc lập (không thấy đáp án) làm 42 câu mới lấy từ 13 khuôn ấy (39 câu khác nhau): một lượt khớp 42/42; lượt kia khớp 41, câu còn lại tính ra đúng 16 cm/s nhưng ghi nhầm chữ cái.
+  Lượt thứ ba soát lời giải thấy một phép nhân lệch ở chữ số cuối (64 × 0,104 ghi 6,65, đáp số vẫn đúng) và vài chỗ dấu viết xấu ("= + 3π/4", "1.180°"); dấu đã sửa.
+- Đề 2 xuất ra Word học sinh, Word đáp án, Azota, PDF; ba file Word qua `soat_word.py` đều sạch.
+
+**Đã kiểm thêm**
+
+- `chay_kiem_tra.py`: 30/30 bộ đạt.
+- Bốn lượt soi mã độc lập (khuôn, cả đề, giao diện, xuất file) ra khoảng 35 lỗi; lỗi nào dựng lại được đều đã sửa và có ca kiểm.
+- Bấm chuột thật trên bản sao app (AI giả): bấm đúp Bắt đầu và Dừng, Dừng rồi Làm tiếp, mất mạng giữa chừng, AI bận, câu lệch, đóng khi đang lập đề, cửa sổ 820 px, câu lẻ Đúng–Sai và nhóm câu ghép.
+- Làm hỏng ngẫu nhiên câu trả lời của AI rồi chấm bằng công thức viết riêng: loại sai duy nhất còn lọt qua bước dựng lại câu gốc là công thức sai ở ý mà đề gốc vốn ghi Sai; bước giải lại bắt cả 8/8 câu loại này.
+- Câu electron–proton trong nguyên tử hiđrô (chỗ hở của giai đoạn 1), đo lại bằng AI thật: nay giữ nguyên câu gốc kèm lí do.
+- Sinh 2.454 câu từ 50 khuôn do AI thật viết: không câu nào hỏng công thức, trùng phương án hay lời giải trái đáp án.
+
+**Tiền.** Cả giai đoạn 2 tốn chừng **1,05 USD** khóa Claude. App từng ghi thiếu khoảng một phần năm đến hai phần năm vì bỏ sót phí ghi bộ đệm; đã sửa, nên con số 1,35 USD của giai đoạn 1
+cũng thấp hơn thật. Ước mới: câu thường 0,04 USD, câu Đúng–Sai hay nhóm câu ghép 0,08 USD; đề 28 câu lần đầu chừng 0,6–0,8 USD, đề kế tiếp từ khuôn cũ dưới 0,01 USD.
+
+**Biết mà chưa sửa**
+
+- Phương án nhiễu do AI chọn có khi lộ: li độ lớn hơn biên độ, tốc độ gấp 16 lần giá trị cực đại. Không sai, nhưng học sinh loại được ngay.
+- Danh sách số là sự thật còn sót vài loại: vạch phổ hiđrô, tần số đài FM, bước sóng tia X, tần số siêu âm.
+
+**Chưa kiểm**
+
+- **Khuôn do Gemini viết:** cả hai khóa hết lượt `gemini-3.8-flash`, có lại khoảng 15 giờ ngày 27/12.
+- Đề thuộc chủ đề khác đi trọn đường (mới thử dao động; câu lẻ thì đã thử điện tích, nhiệt, sóng, điện xoay chiều).
+- VPT / AIOMT thật và tải lên Azota thật.
+- Câu có hình, bảng, đồ thị vẫn giữ nguyên câu gốc: thuộc giai đoạn 3.
 
 ## Nguồn
 

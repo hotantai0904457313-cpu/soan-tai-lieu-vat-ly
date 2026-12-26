@@ -40,6 +40,9 @@ GEMINI_DIRECT_MODELS = ['gemini-3.8-flash']
 CLAUDE_MODEL_FAST = 'claude-haiku-5-5'       # nhận xét đề, kiểm tra khóa
 CLAUDE_MODEL_STRONG = 'claude-sonnet-5-6'    # giải bài, đọc hình, mức độ
 CLAUDE_MODEL_READ = 'claude-haiku-5-5'       # đọc đề: Nhập đề, PDF→Word, PDF→Markdown (claude_read.py)
+# USD / triệu token (vào, ra); phần vào lấy từ bộ đệm tính bằng mấy phần giá vào. platform.claude.com, 26/12/2026
+CLAUDE_GIA = {'claude-sonnet-5-6': (2, 10, .05), 'claude-haiku-5-5': (.1, .5, .1)}
+CLAUDE_GHI_DEM = 1.25        # phần vào ghi mới vào bộ đệm (giữ 5 phút) tính bằng mấy phần giá vào
 
 # KHÔNG ghi tên model ở bất kỳ file nào khác — đổi model chỉ sửa 3 mục trên + model giải
 # bài trong trang Cài đặt (DB settings: model_theory / model_exercise). Quy trình đổi

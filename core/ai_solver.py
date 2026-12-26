@@ -303,7 +303,7 @@ def claude_text(msg) -> str:
 CLAUDE_MAX_TOKENS = 32000    # gồm cả phần suy nghĩ của model 5.x: đặt thấp thì hết chỗ trước khi viết ra chữ nào
 
 
-CLAUDE_DEM = []              # mỗi lượt gọi: (model, chữ vào, chữ vào lấy từ bộ đệm, chữ ra), để đo chi phí
+CLAUDE_DEM = []              # mỗi lượt gọi: (model, chữ vào, chữ vào lấy từ bộ đệm, chữ ra, chữ vào ghi vào bộ đệm), để đo chi phí
 
 
 def _call_claude(prompt: str, model: str, api_key: str, max_tokens: int = CLAUDE_MAX_TOKENS,
@@ -347,7 +347,8 @@ def _call_claude(prompt: str, model: str, api_key: str, max_tokens: int = CLAUDE
                 raise
             time.sleep(3 + random.uniform(0, 2))
     u = msg.usage
-    CLAUDE_DEM.append((model, u.input_tokens, getattr(u, 'cache_read_input_tokens', 0) or 0, u.output_tokens))
+    CLAUDE_DEM.append((model, u.input_tokens, getattr(u, 'cache_read_input_tokens', 0) or 0, u.output_tokens,
+                       getattr(u, 'cache_creation_input_tokens', 0) or 0))
     out = claude_text(msg)
     if getattr(msg, 'stop_reason', '') == 'schema_enforcement_failed':
         raise RuntimeError('Claude không trả được đúng khuôn kết quả.')

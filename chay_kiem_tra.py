@@ -48,6 +48,7 @@ TESTS = [
     ('test_hinh_giai.py', 'hình vectơ của lời giải: AI chỉ khai dữ kiện, máy tính và vẽ; khai sai thì không vẽ; hình không lọt sang Bản HS'),
     ('test_tong_hop_de.py', 'skill tổng hợp đề ôn: không rơi câu, lọc trùng không gộp nhầm, ma trận báo ô thiếu, mức chỉ in khi duyệt, đáp số tính lại'),
     ('test_rut_khuon.py', 'tạo câu tương tự (GĐ 1): AI viết khuôn (AI giả) sai thì hỏi lại đúng một lần, giải lại không lộ đáp án, chỉ nhận câu khớp, câu lạ thì giữ câu gốc'),
+    ('test_de_tuong_tu.py', 'tạo đề tương tự (GĐ 2): câu Đúng–Sai, câu ghép một bộ số, số là sự thật thì khoá, cả đề hiện dần và Dừng được, Đề 2 không mang hình cũ, ra Word và Azota sạch'),
     ('test_tuong_tu.py', 'tạo câu tương tự, đổi số (GĐ 0): 10 khuôn dựng lại đúng câu gốc, 200 bộ số mỗi khuôn giải lại khớp, số trong khoảng thực tế, đề mới không đi với hình cũ'),
 ]
 # Test dùng tempfile.mkdtemp mà không dọn → trước 16/10/2026 để lại hàng chục thư mục tmp*

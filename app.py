@@ -171,6 +171,14 @@ def _copy_new(filepath: str, folder: str) -> str:
     return ''
 
 
+def _ten_ngan(ten, dai=50, thay='TaiLieu') -> str:
+    """Tên tài liệu → tên file, bỏ kí tự lạ, cắt còn 50 chữ mà vẫn giữ đuôi "Đề 2": cắt mất đuôi thì đề mới trùng tên với đề gốc."""
+    s = ''.join(c for c in (ten or '') if c.isalnum() or c in ' _-').strip()
+    m = re.search(r'\s*Đề\s*\d+$', s) if len(s) > dai else None
+    duoi = m.group(0) if m else ''
+    return (s[:dai - len(duoi)].strip() + duoi).strip() or thay
+
+
 def send_export(out_path: str, settings: dict, mimetype: str):
     """Trả file cho nút Xuất PDF / Word / Azota / Bảng đáp án — mỗi lần xuất ra ĐÚNG MỘT file.
 
@@ -759,17 +767,28 @@ def api_tuongtu_khuon():
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
+def _tt_mau(data) -> str:
+    return 'tron' if data.get('mau_ds') == 'tron' else 'goc'
+
+
 @app.route('/api/tuongtu/sinh', methods=['POST'])
 def api_tuongtu_sinh():
-    """{bam, dot, document?, qid?}: đợt câu mới thứ `dot` từ khuôn đã lưu, không gọi AI."""
+    """{bam, dot, mau_ds, document?, qid?}: đợt câu mới thứ `dot` từ khuôn đã lưu, không gọi AI. mau_ds: câu Đúng–Sai giữ mẫu
+    Đ/S của câu gốc ('goc') hay trộn lại ('tron')."""
     data = request.get_json(force=True, silent=True) or {}
     from core import rut_khuon as RK
     try:
-        ra = RK.sinh_dot(str(data.get('bam') or ''), max(0, int(data.get('dot') or 0)))
+        ra = RK.sinh_dot(str(data.get('bam') or ''), max(0, int(data.get('dot') or 0)), _tt_mau(data))
         if data.get('document') and data.get('qid'):
+            from core.muc_do import collect
             doc = Document.from_dict(data['document'])
-            for c in ra['cau']:
-                c['level_ai'] = RK.muc_do_chep(doc, data['qid'], c)      # mức của câu gốc, làm đề xuất
+            ds = collect(doc)
+            for c in ra['cau']:                                          # mức của câu gốc, làm đề xuất
+                if c['type'] != 'nhom':
+                    c['level_ai'] = RK.muc_do_chep(doc, data['qid'], c, '', ds)
+                    continue
+                for qid, x in zip(RK.xet(doc, data['qid'], ds)[0]['qids'], c['nhom']):
+                    x['level_ai'] = RK.muc_do_chep(doc, qid, x, c['dan'] + c['chung'], ds)
         return jsonify(ra)
     except (RK.T.LoiKhuon, ValueError) as e:
         return jsonify({'error': str(e)}), 400
@@ -777,15 +796,79 @@ def api_tuongtu_sinh():
 
 @app.route('/api/tuongtu/kiem', methods=['POST'])
 def api_tuongtu_kiem():
-    """{bam, dot, lai}: AI giải lại các câu của đợt khi không thấy đáp án, mã đối chiếu từng ô."""
+    """{bam, dot, mau_ds, lai}: AI giải lại các câu của đợt khi không thấy đáp án, mã đối chiếu từng ô."""
     data = request.get_json(force=True, silent=True) or {}
     from core import rut_khuon as RK
     try:
-        return jsonify(RK.kiem_dot(str(data.get('bam') or ''), max(0, int(data.get('dot') or 0)), keys=_tt_keys, lai=bool(data.get('lai'))))
+        return jsonify(RK.kiem_dot(str(data.get('bam') or ''), max(0, int(data.get('dot') or 0)), keys=_tt_keys, lai=bool(data.get('lai')), mau_ds=_tt_mau(data)))
     except (RK.T.LoiKhuon, ValueError) as e:
         return jsonify({'error': str(e)}), 400
     except Exception as e:  # noqa: BLE001
         return jsonify({'error': f'AI chưa giải lại được: {str(e)[:300]}'}), 502
+
+
+# Cả đề một lượt (core/de_tuong_tu.py). Đề gốc không bị sửa; kết quả là một tài liệu mới.
+def _tt_doc(data):
+    if 'document' not in data:
+        raise ValueError('Thiếu dữ liệu')
+    return Document.from_dict(data['document'])
+
+
+@app.route('/api/tuongtu/xem', methods=['POST'])
+def api_tuongtu_xem():
+    """{document}: câu nào đổi được, câu nào giữ nguyên và vì sao, cần chừng mấy lượt AI, đang dùng khóa nào. Không gọi AI."""
+    from core import de_tuong_tu as DT, rut_khuon as RK
+    try:
+        ra = DT.xem(_tt_doc(request.get_json(force=True, silent=True) or {}))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    try:
+        keys, url, model = _tt_keys()
+        r = RK._KhuonRoute(model, *keys, url).current()
+        ra.update(duong=r[0], tinh_tien=r[1] == 'claude') if r else None
+    except RuntimeError as e:
+        ra['loi_ai'] = str(e)
+    return jsonify(ra)
+
+
+@app.route('/api/tuongtu/de', methods=['POST'])
+def api_tuongtu_de():
+    """{document, de_so, mau_ds, chi?, viet_lai?}: chạy cả đề, trả dần từng câu (SSE). Trình duyệt ngắt kết nối là dừng."""
+    import json as _json
+    data = request.get_json(force=True, silent=True) or {}
+    from core import de_tuong_tu as DT
+    try:
+        doc, de_so = _tt_doc(data), max(2, int(data.get('de_so') or 2))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    chi = set(data['chi']) if isinstance(data.get('chi'), list) else None
+
+    def _generate():
+        try:
+            for ev in DT.chay(doc, _tt_keys, de_so, _tt_mau(data), chi, bool(data.get('viet_lai'))):
+                yield f"data: {_json.dumps(ev, ensure_ascii=False)}\n\n"
+        except Exception as e:  # noqa: BLE001
+            yield f"data: {_json.dumps({'type': 'error', 'text': str(e)[:400]}, ensure_ascii=False)}\n\n"
+
+    return Response(stream_with_context(_generate()), content_type='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+@app.route('/api/tuongtu/lap-de', methods=['POST'])
+def api_tuongtu_lap_de():
+    """{document, chon: {mã câu: {bam, hat_giong}}, giu: {mã câu: lí do}, de_so}: dựng tài liệu "… – Đề n" và lưu vào Thư viện."""
+    data = request.get_json(force=True, silent=True) or {}
+    from core import de_tuong_tu as DT
+    try:
+        so = int(data['de_so']) if data.get('de_so') else None
+        ra = DT.lap_de(_tt_doc(data), data.get('chon') or {}, data.get('giu') or {}, so)
+    except (ValueError, KeyError, TypeError) as e:
+        return jsonify({'error': f'Chưa lập được đề mới: {e}'}), 400
+    if not ra['doi']:                                     # không lưu một "Đề 2" giống hệt đề gốc
+        return jsonify({'error': 'Chưa lập đề vì không câu mới nào vào được: ' + ('; '.join(ra['bo'][:6]) or 'Thầy chưa nhận câu nào'), 'bo': ra['bo']}), 400
+    ra['id'] = save_document(ra['document'])
+    DT.ghi_dung(ra)
+    return jsonify(ra)
 
 
 @app.route('/api/ai/review', methods=['POST'])
@@ -1004,7 +1087,7 @@ def api_export_pdf():
     from core.importer import plain_ds_tables
     plain_ds_tables(doc)        # bảng Đúng-Sai → ý a)–d) văn bản thuần (tài liệu nhập trước 14/11)
     suffix = '_DapAn' if show_sol else '_HocSinh'
-    safe = ''.join(c for c in (doc.title or 'TaiLieu') if c.isalnum() or c in ' _-')[:50].strip() or 'TaiLieu'
+    safe = _ten_ngan(doc.title)
     out_name = f'{safe}{suffix}.pdf'
     out_path = os.path.join(EXPORT_DIR, out_name)
     try:
@@ -1039,7 +1122,7 @@ def api_export_word():
     doc = Document.from_dict(data['document'])
     from core.importer import plain_ds_tables
     plain_ds_tables(doc)        # bảng Đúng-Sai → ý a)–d) văn bản thuần (tài liệu nhập trước 14/11)
-    safe_title = ''.join(c for c in (doc.title or '') if c.isalnum() or c in ' _-').strip()[:50] or 'TaiLieu'
+    safe_title = _ten_ngan(doc.title)
     # Như đường PDF: bản học sinh và bản đáp án phải khác tên — trước đây cùng tên
     # '<tiêu đề>.docx' nên xuất bản sau là ĐÈ bản trước trong Downloads
     suffix = '_DapAn' if show_sol else '_HocSinh'
@@ -1143,7 +1226,7 @@ def api_export_azota():
                      'azota_tf_item_tags': '1' if tf_item_tags else '0'})
     settings = get_settings()
     title = (data.get('title') or '').strip()
-    safe = ''.join(c for c in (title or doc.title or '') if c.isalnum() or c in ' _-').strip()[:50]
+    safe = _ten_ngan(title or doc.title, thay='')
     out_name = f'{safe or "De"}_Azota.docx'
     out_path = os.path.join(EXPORT_DIR, out_name)
     try:
@@ -1548,7 +1631,7 @@ def api_export_answer_table():
             stt += 1
 
     settings = get_settings()
-    safe_title = ''.join(c for c in doc.title if c.isalnum() or c in ' _-').strip()[:50] or 'TaiLieu'
+    safe_title = _ten_ngan(doc.title)
     out_path = os.path.join(EXPORT_DIR, f'BangDapAn_{safe_title}.xlsx')
     wb.save(out_path)
     return send_export(out_path, settings, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

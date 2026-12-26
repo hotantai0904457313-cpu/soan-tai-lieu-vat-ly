@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 import tempfile
+from contextlib import closing
 
 APP = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, APP)
@@ -162,6 +163,10 @@ check('sai lần đầu: hỏi lại đúng một lần kèm lỗi và khuôn c�
 kq, _, r = rut(D_LX, 'xin lỗi, tôi không làm được', LX['json'], force=True)
 check('lần đầu trả chữ thường thay vì JSON: hỏi lại', kq['trang_thai'] == 'dat' and len(r.hoi) == 2)
 kq, _, r = rut(D_LX, sai, sai, force=True)
+check('nhờ viết lại mà sai cả hai lần: giữ khuôn cũ đang tốt, nói rõ vì sao', kq['trang_thai'] == 'dat' and 'giữ khuôn cũ' in ' '.join(kq['nhac']) and len(r.hoi) == 2 and len(R.sinh_dot(BAM)['cau']) == 4, kq)
+with closing(db.get_conn()) as _c:
+    _c.execute('DELETE FROM khuon'), _c.commit()
+kq, _, r = rut(D_LX, sai, sai, force=True)
 check('sai cả hai lần: dừng và báo lí do', kq['trang_thai'] == 'loi' and kq['loi'] and len(r.hoi) == 2, kq)
 try:
     R.sinh_dot(BAM)
@@ -189,18 +194,21 @@ for n, d in (('nc', D_NC), ('tl', D_TL)):
     check(f'{n}: lưu được', rut(d, AI[n])[0]['trang_thai'] == 'dat')
 B_NC, B_TL = R.bam_cau(GOC['nc']), R.bam_cau(GOC['tl'])
 
-print('C. Câu chưa làm ở giai đoạn này thì từ chối trước khi hỏi AI')
+print('C. Câu chưa làm được thì từ chối trước khi hỏi AI')
 hinh = Image(id='h', filename='h.png', width=10, height=10)
 TU_CHOI = [
-    ('Đúng–Sai', Document(sections=[Section(type='dung_sai', questions=[Question(id='q1', text='Vật nặng 2 kg rơi.', sub_items=['a) P = 20 N.', 'b) P = 2 N.', 'c) 1.', 'd) 2.'])])]), 'Đúng–Sai'),
+    ('Đúng–Sai toàn phát biểu chữ', Document(sections=[Section(type='dung_sai', questions=[Question(id='q1', text='Xét vật rơi tự do.', sub_items=['a) Vật chuyển động nhanh dần đều.', 'b) Gia tốc hướng lên.', 'c) Cơ năng bảo toàn.', 'd) Vận tốc không đổi.'])])]), 'con số'),
+    ('Đúng–Sai thiếu ý', Document(sections=[Section(type='dung_sai', questions=[Question(id='q1', text='Vật nặng 2 kg rơi.', sub_items=['a) P = 20 N.', 'b) P = 2 N.'])])]), 'bốn ý'),
     ('có hình', tai_lieu(LX['de'], 'trac_nghiem_lua_chon', 'A', images=[hinh]), 'hình'),
     ('hình ở phương án', tai_lieu(LX['de'], 'trac_nghiem_lua_chon', 'A', option_images=[[hinh], [], [], []]), 'hình'),
     ('nhắc tới hình đã mất', tai_lieu('Cho mạch như hình vẽ, R = 5 Ω. Tính I.', 'tu_luan'), 'hình'),
-    ('câu ghép', tai_lieu(TL, 'tu_luan', group_id='g1'), 'câu ghép'),
+    ('câu ghép mất đoạn dữ liệu', tai_lieu(TL, 'tu_luan', group_id='g1'), 'câu ghép'),
+    ('câu ghép chỉ còn một câu', tai_lieu('Tính gia tốc.', 'tu_luan', group_id='g1', shared_context='Xe chạy 72 km/h thì hãm phanh, dừng sau 8 s.'), 'Bỏ ghép'),
+    ('câu ghép, dữ liệu chung có hình', tai_lieu('Tính gia tốc.', 'tu_luan', group_id='g1', shared_context='Xe chạy 72 km/h.', shared_images=[Image(id='h', filename='h.png', width=10, height=10)]), 'hình'),
     ('bảng số liệu', tai_lieu('Cho bảng', 'tu_luan'), 'số'),
     ('định tính', tai_lieu('Vì sao nước đá nổi trên mặt nước?', 'tu_luan'), 'con số'),
 ]
-TU_CHOI[5][1].sections[0].questions[0].text = 'Số liệu đo được:\n| t (s) | 1 | 2 |\n|---|---|---|\n| s (m) | 5 | 20 |\nTính g.'
+next(d for t, d, _ in TU_CHOI if t == 'bảng số liệu').sections[0].questions[0].text = 'Số liệu đo được:\n| t (s) | 1 | 2 |\n|---|---|---|\n| s (m) | 5 | 20 |\nTính g.'
 for ten, d, chu in TU_CHOI:
     kq, _, r = rut(d)
     check(f'{ten}: giữ câu gốc, có lí do, 0 lượt AI', kq['trang_thai'] == 'giu_nguyen' and not kq['bam'] and chu in ' '.join(kq['nhac']) and not r.hoi, kq)
@@ -254,13 +262,14 @@ for mau, e, mong in ((r'\frac{({{a}}) + ({{b}})}{2}', {'a': '-8', 'b': '6'}, r'\
 
 print('E. Giải lại: phiếu không lộ đáp án, mã so từng ô')
 k = T._khuon(db.get_khuon(BAM)['khuon'])
-chu = R.de_kiem(k, cau[:4])
+MUC = [R.muc_cua(k, c['nguon_goc'])[0] for c in cau]
+check('câu đưa đi giải lại đúng là câu Thầy thấy', all(m.c['text'] == c['text'] and m.c['options'] == c['options'] for m, c in zip(MUC, cau)))
+chu = R.de_kiem(MUC[:4])
 check('lời hỏi có đủ đề và phương án của 4 câu', all(c['text'][:40] in chu and all(o in chu for o in c['options']) for c in cau[:4]) and chu.count('PHIẾU ĐÁP ÁN') == 4)
 check('không có đáp án, lời giải, tên lỗi, giá trị suy ra',
       not any(l and l in chu for c in cau[:4] for l in c['loi_nhieu']) and not any(d in chu for c in cau[:4] for d in c['ai_solution'].split('\n')) and 'correct' not in chu and '=> Chọn' not in chu)
 check('phiếu để trống, ô chữ kèm các lựa chọn, có hằng số', '[1] [2] cm' in chu and '"cao hơn" / "thấp hơn"' in chu and 'g = 10' in chu, chu[:600])
 
-env = k._env(cau[0]['nguon_goc'] and R._chi_so(k, cau[0]['nguon_goc']['bo_so']))
 h, x = giai_lx(cau[0]['text'])
 A = cau[0]['correct_answer']
 SO = [
@@ -278,7 +287,7 @@ SO = [
     ('không trả lời', None, 'chua'),
 ]
 for ten, tra, mong in SO:
-    r = R.so_sanh(k, cau[0], env, tra)
+    r = R.so_sanh(MUC[0], tra)
     check(f'{ten} → {mong}', r['kq'] == mong, r)
 
 
@@ -324,8 +333,8 @@ db.save_kiem(BAM, r['kiem'])
 check('khuôn đã sửa: kết quả giải lại cũ không còn giá trị', all(c['kiem'] is None for c in R.sinh_dot(BAM)['cau']))
 kn = T._khuon(db.get_khuon(B_NC)['khuon'])
 c = cn[0]
-e = kn._env(R._chi_so(kn, c['nguon_goc']['bo_so']))
-check('trả lời ngắn: so theo giá trị', R.so_sanh(kn, c, e, {'o': [{'bt': '', 'gt': str(giai_nc(c['text']))}]})['kq'] == 'khop' and R.so_sanh(kn, c, e, {'o': [{'bt': '', 'gt': str(giai_nc(c['text']) + 2)}]})['kq'] == 'lech')
+m = R.muc_cua(kn, c['nguon_goc'])[0]
+check('trả lời ngắn: so theo giá trị', R.so_sanh(m, {'o': [{'bt': '', 'gt': str(giai_nc(c['text']))}]})['kq'] == 'khop' and R.so_sanh(m, {'o': [{'bt': '', 'gt': str(giai_nc(c['text']) + 2)}]})['kq'] == 'lech')
 
 print('F. Đường gọi AI')
 from core import ai_solver as AS
@@ -361,8 +370,9 @@ def chat(s):
     return chat(s['items']) if s.get('type') == 'array' else s.get('type') in ('string', 'number', 'integer', 'boolean')
 
 
-check('hai khuôn JSON đúng luật "strict"', chat(R.KHUON_JSON) and chat(R.KIEM_JSON))
-check('hai ví dụ trong lời dặn đủ và đúng thứ tự khoá', all(list(v['json']) == list(R.KHUON_JSON['properties']) for v in (LX, NC)))
+check('bốn khuôn JSON đúng luật "strict"', all(map(chat, (R.KHUON_JSON, R.KHUON_DS_JSON, R.KHUON_NHOM_JSON, R.KIEM_JSON))))
+check('bốn ví dụ trong lời dặn đủ và đúng thứ tự khoá', all(list(v['json']) == list(j['properties']) for v, j in ((LX, R.KHUON_JSON), (NC, R.KHUON_JSON), (R._VD3, R.KHUON_DS_JSON), (R._VD4, R.KHUON_NHOM_JSON)))
+      and all(list(x) == list(R.KHUON_NHOM_JSON['properties']['cau']['items']['properties']) for x in R._VD4['json']['cau']))
 
 print('G. Soát phép tính trong lời giải')
 for s, sai_ in ((r'$F = \frac{9.10^{9}.2}{3} = 5$', 1), (r'$F = 9.10^9.\frac{|2.10^{-6}.(-3).10^{-6}|}{0,1^2} = 5,4\mathrm{N}$', 0), (r'$x = 0,15\mathrm{m} = 15\mathrm{cm}$', 0),

@@ -234,6 +234,51 @@ def _chuoi(ct):
     return ds
 
 
+def _do_lam_tron(a, b, chu) -> bool:
+    """"0,518 = 0,5": vế sau là một con số trơ, chỉ lệch vì làm tròn tới chữ số cuối."""
+    m = re.match(r'\s*[-−]?\s*\d+(?:,(\d+))?(?![\d,]*\d)\s*(?:\\(?:mathrm|text|Omega|mu)|\\[,;: ]|\^\s*\{?\s*\\circ|°|$)', chu)
+    return bool(m) and abs(a - b) <= .51 * 10.0 ** -len(m.group(1) or '') and abs(a - b) <= (.1 if m.group(1) else .05) * max(abs(a), abs(b))
+
+
+_SO_SANH = re.compile(r'\\(?:leq?|geq?)(?![A-Za-z])|[<>]')
+_HON = re.compile(r'(\d+(?:,\d+)?)\s*([^\s\d.,;$]{1,6})?\$?\s*,?\s*(?:nên |thì |vẫn |lại |đã )?((?:lớn|cao|nhiều|nhanh|dài|nặng|mạnh|nhỏ|bé|thấp|ít|chậm|ngắn|nhẹ|yếu) hơn)\s+([^\d.;$]{6,60}?)\$?(\d+(?:,\d+)?)\s*([^\s\d.,;$]{1,6})?')
+
+
+def trai_dau(giai: str) -> list:
+    """Chỗ so sánh hai con số bị ngược: "$5 > 8$", "0,028 J lớn hơn thế năng 0,036 J"."""
+    ra = []
+    for m in _SPAN.finditer(giai or ''):
+        ct = m.group(1)
+        moc = [x for x in _SO_SANH.finditer(ct) if ct.count('{', 0, x.start()) == ct.count('}', 0, x.start())]
+        for x in moc:
+            trai = [y.end() for y in [*_NOI.finditer(ct), *moc] if y.end() <= x.start()]
+            phai = [y.start() for y in [*_NOI.finditer(ct), *moc] if y.start() >= x.end()]
+            a, b = tinh_ve(ct[max(trai, default=0):x.start()]), tinh_ve(ct[x.end():min(phai, default=len(ct))])
+            if a and b and bool(a[2]) == bool(b[2]):
+                p, q = (a[0] * a[1], b[0] * b[1]) if a[1] and b[1] else (a[0], b[0])
+                lon = x.group(0)[-1:] == '>' or x.group(0).startswith('\\g')
+                if (q - p if lon else p - q) > LECH * max(abs(p), abs(q)):
+                    ra.append(f'"{ct.strip()[:80]}": dấu so sánh ngược với hai con số')
+    for m in _HON.finditer(re.sub(r'\\(?:mathrm|text)\s*\{([^{}]*)\}|\$', lambda y: y.group(1) or '', giai or '')):
+        a, b = (float(x.replace(',', '.')) for x in (m.group(1), m.group(5)))
+        if m.group(2) == m.group(6) and (b - a if m.group(3).split()[0] in ('lớn', 'cao', 'nhiều', 'nhanh', 'dài', 'nặng', 'mạnh') else a - b) > LECH * max(abs(a), abs(b)):
+            ra.append(f'"{m.group(0)[:80]}": chữ "{m.group(3)}" ngược với hai con số')
+    return ra
+
+
+def ket_qua_cung(mau: str, cho_phep) -> list:
+    """Lời giải còn ô trống: chỗ "ω = √(k/m) = 20" gõ cứng kết quả. cho_phep(giá trị, có ghi đơn vị không) → số này được để cứng (hằng số, số không đổi)."""
+    ra = []
+    for m in _SPAN.finditer(mau or ''):
+        for ds in _chuoi(m.group(1)):
+            so = [(v, tinh_ve(v)) for v in ds if '{{' not in v]
+            don = [(v, t) for v, t in so if t and re.fullmatch(r'\s*[-−]?\s*\d+(?:,\d+)?(?:\s*(?:\.|\\cdot|\\times)\s*10\s*\^\s*\{?\s*-?\d+\s*\}?)?(?:\\[,;: ]|\s)*(?:\^\s*\{?\s*\\circ\s*\}?|°)?(?:\\[,;: ]|\s)*(?:\\(?:mathrm|text|Omega|mu).*)?', v)]
+            if len(ds) < 2 or not don or any(t and (v, t) not in don for v, t in so):          # không có vế chữ, hoặc có vế toàn số để lech() soát
+                continue
+            ra += [v.strip() for v, t in don if not cho_phep(abs(t[0]), t[2])]
+    return ra
+
+
 def lech(giai: str) -> list:
     """Các chỗ hai vế toàn số không bằng nhau trong lời giải."""
     from core.tuong_tu import in_so
@@ -251,7 +296,7 @@ def lech(giai: str) -> list:
                 t = tinh_ve(v)
                 if t is None:
                     continue
-                if truoc and not _bang(truoc[1], t):
+                if truoc and not _bang(truoc[1], t) and not _do_lam_tron(truoc[1][0], t[0], v):
                     ra.append(f'"{truoc[0].strip()[:90]}" tính ra {in_so(truoc[1][0], "t")} nhưng vế sau ghi "{v.strip()[:60]}"')
                 truoc = (v, t)
     return ra

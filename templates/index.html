@@ -58,7 +58,7 @@
     <button class="rail-btn" id="rail-nhap" onclick="triggerImportAny()"
             title="Nhập đề từ file Word, PDF hoặc ảnh — tự nhận loại file"><i class="ic-o mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg></i><span>Nhập đề</span></button>
     <button class="rail-btn" id="rail-cong-cu" onclick="toggleRailMenu(event)" aria-haspopup="true" aria-expanded="false"
-            title="PDF sang Word, PDF sang Markdown, tách hình, đổi form, tách bản"><i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cong-cu"></use></svg></i><span>Công cụ</span></button>
+            title="PDF sang Word, PDF sang Markdown, tách hình, đổi form, tạo đề tương tự, tách bản"><i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cong-cu"></use></svg></i><span>Công cụ</span></button>
     <div class="rail-spacer"></div>
     <button class="rail-btn" id="rail-cai-dat" onclick="openSettings()"
             title="Khóa AI, model, thông tin trường, thư mục lưu"><i class="ic-o mau-tim"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg></i><span>Cài đặt</span></button>
@@ -78,6 +78,9 @@
     </button>
     <button role="menuitem" onclick="closeRailMenu();openForm()">
       <i class="ic-o mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-mau"></use></svg></i><span><b>Đổi form sang mẫu Lớp lý Thầy Tài</b><small>Chuyên đề Word → PDF theo mẫu · giữ nguyên nội dung, số dòng kẻ</small></span>
+    </button>
+    <button role="menuitem" onclick="closeRailMenu();dtMo()">
+      <i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-doi"></use></svg></i><span><b>Tạo đề tương tự</b><small>Đổi số liệu cả đề đang mở → tài liệu mới "… – Đề 2", có đáp án</small></span>
     </button>
     <button role="menuitem" onclick="closeRailMenu();openTach()">
       <i class="ic-o mau-vang"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tach"></use></svg></i><span><b>Tách bản HS / GV</b><small>Bản gốc đã chạy VPT → Bản HS + Bản GV</small></span>
@@ -431,6 +434,11 @@
     </div>
     <div class="modal-body nhip">
       <div class="trang-thai" id="tt-bao" role="status" aria-live="polite"></div>
+      <div class="tt-cho" id="tt-mau" role="radiogroup" aria-label="Mẫu Đúng–Sai" hidden>
+        <b>Các ý Đúng–Sai:</b>
+        <label><input type="radio" name="tt-mau" value="goc" checked onchange="ttDoiMau('goc')"> giữ ý nào đúng, ý nào sai như câu gốc</label>
+        <label><input type="radio" name="tt-mau" value="tron" onchange="ttDoiMau('tron')"> trộn lại</label>
+      </div>
       <div class="tt-cot" id="tt-cot" hidden>
         <section class="tt-o"><h4>Câu gốc</h4><div id="tt-goc"></div></section>
         <section class="tt-o tt-o-moi"><h4>Câu mới <small id="tt-thu"></small></h4><div id="tt-moi"></div></section>
@@ -446,6 +454,35 @@
       <button class="btn btn-secondary" id="tt-giu" onclick="closeModal('tuongtu-modal')">Giữ câu gốc</button>
       <button class="btn btn-secondary" id="tt-doi" onclick="ttDoiSo()" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-giai-lai"></use></svg> Đổi số khác</button>
       <button class="btn btn-primary" id="tt-nhan" onclick="ttNhan()" hidden disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-duyet"></use></svg> Nhận</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL TẠO ĐỀ TƯƠNG TỰ (đổi số liệu cả đề) ════════════════ -->
+<div class="modal-overlay" id="detuongtu-modal">
+  <div class="modal-box" role="dialog" aria-labelledby="dt-tieu-de">
+    <div class="modal-header">
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-doi"></use></svg> <span id="dt-tieu-de">Tạo đề tương tự</span>
+      <button onclick="dtDong()" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
+    </div>
+    <div class="dt-dau-hop">
+      <div id="dt-dem" role="status" aria-live="polite"></div>
+      <div class="tt-cho" id="dt-mau" role="radiogroup" aria-label="Mẫu Đúng–Sai" title="Chọn trước khi bấm Bắt đầu" hidden>
+        <b>Các ý Đúng–Sai:</b>
+        <label><input type="radio" name="dt-mau" value="tron" checked onchange="dt.mau='tron'"> trộn lại</label>
+        <label><input type="radio" name="dt-mau" value="goc" onchange="dt.mau='goc'"> giữ như câu gốc</label>
+      </div>
+    </div>
+    <div class="modal-body nhip">
+      <div class="trang-thai" id="dt-bao" role="status" aria-live="polite"></div>
+      <div id="dt-ds"></div>
+    </div>
+    <div class="modal-footer">
+      <span id="dt-da-nhan"></span>
+      <button class="btn btn-secondary" id="dt-dong" onclick="dtDong()">Đóng</button>
+      <button class="btn btn-primary" id="dt-chay" onclick="dtBam()" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg> Bắt đầu</button>
+      <button class="btn btn-secondary" id="dt-nhan-het" onclick="dtNhanHet()" hidden></button>
+      <button class="btn btn-primary" id="dt-tao" onclick="dtTao()" hidden disabled></button>
     </div>
   </div>
 </div>

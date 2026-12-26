@@ -31,7 +31,6 @@ from core import bieu_thuc as B, rut_khuon as R, tuong_tu as T
 
 THU_MUC = os.path.join('data', 'tuong_tu')
 BO = os.path.join(THU_MUC, 'do_40_cau.json')
-GIA = {'claude-sonnet-5-6': (2, 10, .05), 'claude-haiku-5-5': (.1, .5, .1)}      # USD / triệu token (vào, ra), phần vào lấy từ bộ đệm tính bằng mấy phần giá vào; platform.claude.com 26/12/2026
 LOAI = {'mcq': 'trac_nghiem_lua_chon', 'short': 'tra_loi_ngan', 'essay': 'tu_luan'}
 
 
@@ -110,12 +109,7 @@ def _khong_goi():
 
 
 def tien() -> tuple:
-    from core.ai_solver import CLAUDE_DEM
-    usd = 0.0
-    for m, vao, dem, ra in CLAUDE_DEM:
-        a, b, h = GIA.get(m, GIA['claude-sonnet-5-6'])
-        usd += (vao * a + dem * a * h + ra * b) / 1e6
-    return len(CLAUDE_DEM), usd
+    return R.tien_claude()
 
 
 def in_cau(c, moi):
