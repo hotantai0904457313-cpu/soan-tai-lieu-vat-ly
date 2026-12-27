@@ -1,6 +1,6 @@
 # Kế hoạch: tạo câu tương tự, đổi số liệu
 
-> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). Giai đoạn 1: Thầy đã DUYỆT (mục 14). Giai đoạn 2: Thầy đã DUYỆT (mục 15). Giai đoạn 3: Thầy đã DUYỆT (mục 16). Giai đoạn 4: đã làm xong, chờ Thầy duyệt (mục 17). Bảy câu ở mục 12 Thầy đã chốt.
+> Lập 26/12/2026. Giai đoạn 0: Thầy đã DUYỆT (mục 13). Giai đoạn 1: Thầy đã DUYỆT (mục 14). Giai đoạn 2: Thầy đã DUYỆT (mục 15). Giai đoạn 3: Thầy đã DUYỆT (mục 16). Giai đoạn 4: Thầy đã DUYỆT (mục 17). Bảy câu ở mục 12 Thầy đã chốt.
 > Số đo ở mục 1–10 lấy từ tài liệu Bài 16 của Thầy (140 câu) và một bản thử chạy ngoài app.
 > Kí hiệu: **[đo]** đã chạy mã, **[đọc]** đọc mã nguồn hoặc nguồn web, **[ước]** ước tính hay suy đoán.
 
@@ -158,7 +158,7 @@ Hình vectơ kiểu Phần II câu 7 cũng vẽ thử được với số mới 
 | 1 (xong, Thầy đã duyệt) | AI rút khuôn cho trắc nghiệm, trả lời ngắn, tự luận không hình; nút Tạo câu tương tự | 40 câu: ít nhất 90 % khuôn đúng ngay hoặc tự báo không làm được; **0 câu sai lọt qua** hai lần kiểm |
 | 2 (xong, Thầy đã duyệt) | Đúng–sai, câu ghép, cả đề; tài liệu "Đề 2"; xuất Word, Azota | một đề 28 câu đi trọn đường; bộ soát sạch |
 | 3 (xong, Thầy đã duyệt) | Đồ thị, bảng, hình bố trí (dùng chung bộ vẽ) | 20 câu có hình: hình khớp số 20/20; câu không vẽ được thì báo |
-| 4 (xong, chờ Thầy duyệt) | Đổi bối cảnh, biến thể câu lí thuyết, nhiều mã đề, bản skill | 0 câu sai lọt qua hai lần kiểm; mã đề nào cũng tự so lại với đề gốc; skill chạy trọn đường từ bản giải nén |
+| 4 (xong, Thầy đã duyệt) | Đổi bối cảnh, biến thể câu lí thuyết, nhiều mã đề, bản skill | 0 câu sai lọt qua hai lần kiểm; mã đề nào cũng tự so lại với đề gốc; skill chạy trọn đường từ bản giải nén |
 
 ## 12. Rủi ro và bảy câu Thầy đã chốt
 
@@ -395,7 +395,7 @@ app vẽ hình mới bằng đúng số mới, hiện hình cũ và hình mới 
 **Một câu chờ Thầy quyết.** Hình minh hoạ không ghi số nào mà app không vẽ lại được (thanh thuỷ tinh, DNA, khối phổ kế): có cho giữ nguyên hình cũ trong đề mới không?
 Đề nghị: **chưa mở**. Mã không tự biết chắc trên hình không có số, và câu loại này ít; Thầy muốn thì mở kèm điều kiện Thầy bấm xác nhận từng câu "hình này không mang số liệu".
 
-## 17. Giai đoạn 4: đã làm gì (làm xong 27/12/2026, chờ Thầy duyệt)
+## 17. Giai đoạn 4: đã làm gì (Thầy DUYỆT 27/12/2026)
 
 **Dùng thế nào**
 
