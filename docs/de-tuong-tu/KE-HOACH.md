@@ -402,7 +402,7 @@ app vẽ hình mới bằng đúng số mới, hiện hình cũ và hình mới 
 - *Tạo câu tương tự* (ngăn phải): câu lí thuyết trắc nghiệm hoặc Đúng–Sai nay cũng ra câu mới, nhãn "AI soạn". Câu có số thì có thêm ô "Đổi thêm bối cảnh".
 - *Tạo đề tương tự* (bảng Công cụ): hai ô "Làm thêm": câu lí thuyết, đổi bối cảnh. Mặc định tắt, app nhớ lựa chọn lần trước, số lượt và số tiền báo lại ngay khi đánh dấu.
 - *Nhiều mã đề* (bảng Công cụ): từ đề đang mở ra 2–8 mã, mỗi mã một file, kèm `Bảng đáp án.xlsx`. Không cần AI, trừ khi chọn mỗi mã một bộ số mà bộ số chưa được giải lại.
-- Skill `de-tuong-tu`: Claude làm trọn gói ở nơi không mở app.
+- Skill `de-tuong-tu`: Claude làm trọn gói ở nơi không mở app. Đã đưa lên claude.ai 27/12/2026: `de-tuong-tu` 1.0.0, `tai-lieu-bai-tap-cong-cu` 1.4.0 (bộ máy nằm ở đây; sửa `core/` thì đóng gói và đưa lại cả gói này).
 
 | File | Nội dung |
 |---|---|
@@ -443,7 +443,7 @@ Người chấm mù chê hai chỗ, đã sửa lời dặn rồi đo lại 3 câ
 - Giao diện: Chrome chạy ẩn trên bản sao app, AI giả, bấm thật từng nút của ba hộp thoại, không lỗi JS.
 - Skill: giải nén bản đóng gói ra một chỗ không có app, chạy trọn đường tới Đề 2, Đề 3, ba mã đề, file Word qua bộ soát.
 
-**CHƯA kiểm:** khuôn, kho mệnh đề do Gemini viết (hai khóa hết lượt lúc đo); VPT, AIOMT, Azota thật trên file nhiều mã; in giấy; skill trên claude.ai (chưa đưa lên); câu lí thuyết trên đề nhiều chủ đề của Thầy.
+**CHƯA kiểm:** khuôn, kho mệnh đề do Gemini viết (hai khóa hết lượt lúc đo); VPT, AIOMT, Azota thật trên file nhiều mã; in giấy; skill chạy thật trên claude.ai; câu lí thuyết trên đề nhiều chủ đề của Thầy.
 
 **Biết mà chưa làm**
 

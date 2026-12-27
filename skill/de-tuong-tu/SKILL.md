@@ -24,17 +24,18 @@ Trên máy Thầy đã có app: việc này làm được ngay trong app (Công 
 ### 0. Lấy công cụ
 
 ```bash
-TT=$(for G in "$HOME/web soan tai lieu/vatly-app/skill" /mnt/skills "$HOME/.claude"; do find "$G" -path "*de-tuong-tu/scripts/tt_chay.py" -not -path "*/_xuat/*" -print0 2>/dev/null | xargs -0 -r ls -t 2>/dev/null; done | head -1); TT=$(dirname "$TT"); echo "$TT"
+tim() { for G in "$HOME/web soan tai lieu/vatly-app/skill" /mnt/skills "$HOME/.claude"; do find "$G" -path "*$1" -not -path "*/_xuat/*" -not -path "*/.trash/*" -print0 2>/dev/null | xargs -0 -r ls -t 2>/dev/null; done | head -1; }
+TT=$(dirname "$(tim de-tuong-tu/scripts/tt_chay.py)"); CC=$(dirname "$(tim tai-lieu-bai-tap-cong-cu/scripts/tl_dung.py)"); DD=$(tim tai-lieu-bai-tap/dinh-dang-json.md); echo "$TT | $CC | $DD"
 PY="$HOME/AppData/Local/Python/pythoncore-3.14-64/python.exe"; [ -x "$PY" ] || PY=python3
 VIEC="<thư mục việc>"
 ```
 
-`TT` in ra `.`: dùng thư mục gốc được báo khi nạp skill này (cộng `/scripts`). Cần thêm skill `tai-lieu-bai-tap-cong-cu` (bộ máy nằm ở đó). Nơi không có app: `pip install python-docx lxml pillow matplotlib openpyxl`.
+`TT` là script của skill này, `CC` là skill `tai-lieu-bai-tap-cong-cu` (bộ máy nằm ở đó, bắt buộc có), `DD` là định dạng JSON của đề, ở skill `tai-lieu-bai-tap`. Cái nào in ra `.` hoặc trống: nạp skill ấy rồi dùng thư mục gốc được báo khi nạp; `CC` tìm bằng cách đó thì `export TL_CONG_CU="$CC"`. Nơi không có app: `pip install python-docx lxml pillow matplotlib openpyxl`.
 
 ### 1. Có đề gốc dạng JSON
 
 - Tài liệu trong app: `GET http://localhost:5000/api/documents/<id>` lưu thành `de-goc.json`.
-- PDF, Word, ảnh chụp: đọc rồi viết `de-goc.json` theo [định dạng của skill `tai-lieu-bai-tap`](../tai-lieu-bai-tap/dinh-dang-json.md), hình cắt để ở `hinh/` cạnh nó. Chép đúng từng chữ, từng số; **ghi đủ đáp án**. Câu nào đề không cho đáp án thì giải trước, báo Thầy là đáp án do Claude giải.
+- PDF, Word, ảnh chụp: đọc rồi viết `de-goc.json` theo định dạng ghi ở tệp `$DD` (đọc trước khi viết), hình cắt để ở `hinh/` cạnh nó. Chép đúng từng chữ, từng số; **ghi đủ đáp án**. Câu nào đề không cho đáp án thì giải trước, báo Thầy là đáp án do Claude giải.
 - Câu dùng số liệu của câu khác ("với lò xo ở Câu 1…", "dùng dữ liệu sau cho Câu 5 và Câu 6"): ghi cùng một mã `nhom`, đoạn chung để ở `du_lieu_chung` của câu đầu nhóm. Không ghi thì script giữ nguyên cả hai câu.
 
 ### 2. Hỏi Thầy, một câu gọn
@@ -69,7 +70,7 @@ Script dừng ở mã thoát 3 và liệt kê các **phiếu** trong `hoi/`. Tr�
 
 ```bash
 "$PY" "$TT/tt_chay.py" de-goc.json -o "$VIEC" --de 2 --lap        # giữ nguyên mọi tuỳ chọn đã dùng
-"$PY" "<scripts của tai-lieu-bai-tap-cong-cu>/tl_dung.py" "$VIEC/de-2.json" -o "<thư mục giao>" --hinh "$VIEC/images"
+"$PY" "$CC/tl_dung.py" "$VIEC/de-2.json" -o "<thư mục giao>" --hinh "$VIEC/images"
 ```
 
 Phải thấy `BỘ SOÁT: SẠCH`. Mức độ của câu mới là đề xuất, chưa duyệt thì file không in. Muốn có Đề 3: cùng thư mục việc, `--de 3`; khuôn dùng lại, chỉ còn phiếu `giai-…`, ra `de-3.json`.
