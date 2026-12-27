@@ -102,7 +102,7 @@ Số liệu là *sự thật của vật cụ thể* (khoảng cách trong nguy�
 2. **Bảng số liệu:** tính từng ô từ khuôn, có thể thêm sai số đo có hạt giống; ghi thành bảng Markdown như app đang dùng.
 3. **Hình bố trí điện tích, lực, con lắc, mặt phẳng nghiêng, mạch điện đơn giản:** dùng bộ vẽ chung của phần lời giải.
 4. **Hình minh hoạ không mang số** (thanh thuỷ tinh, DNA): ~~giữ nguyên hình cũ~~. Thầy yêu cầu đề mới không bao giờ đi với hình cũ,
-   nên từ giai đoạn 0 mã cấm hẳn: câu loại này giữ nguyên câu gốc. Có mở ngoại lệ hay không: câu hỏi chờ Thầy ở cuối mục 16.
+   nên từ giai đoạn 0 mã cấm hẳn: câu loại này giữ nguyên câu gốc. Thầy chốt 27/12/2026: giữ như vậy, không mở ngoại lệ.
 5. **Hình mang số mà chưa vẽ lại được** (ảnh cân điện tử, ảnh chụp dụng cụ): không sinh câu mới, ghi "giữ nguyên vì hình chứa số 45,3 g". Không bao giờ để đề mới đi với hình cũ.
 
 ## 8. Ba ví dụ đã kiểm
@@ -392,8 +392,8 @@ app vẽ hình mới bằng đúng số mới, hiện hình cũ và hình mới 
 - VPT / AIOMT thật và tải lên Azota thật; in ra giấy.
 - Đề thật có nhiều hình đi trọn đường từ lúc nhập PDF: mới thử từng câu cắt từ đề thật.
 
-**Một câu chờ Thầy quyết.** Hình minh hoạ không ghi số nào mà app không vẽ lại được (thanh thuỷ tinh, DNA, khối phổ kế): có cho giữ nguyên hình cũ trong đề mới không?
-Đề nghị: **chưa mở**. Mã không tự biết chắc trên hình không có số, và câu loại này ít; Thầy muốn thì mở kèm điều kiện Thầy bấm xác nhận từng câu "hình này không mang số liệu".
+**Thầy chốt 27/12/2026: giữ như cũ, không mở ngoại lệ.** Câu hỏi khi ấy: hình minh hoạ không ghi số nào mà app không vẽ lại được (thanh thuỷ tinh, DNA, khối phổ kế): có cho giữ nguyên hình cũ trong đề mới không?
+App giữ nguyên cả câu gốc và nói lí do. Vì sao: mã không tự biết chắc trên hình không có số, và câu loại này ít. Sau này muốn mở thì kèm điều kiện Thầy bấm xác nhận từng câu "hình này không mang số liệu".
 
 ## 17. Giai đoạn 4: đã làm gì (Thầy DUYỆT 27/12/2026)
 
