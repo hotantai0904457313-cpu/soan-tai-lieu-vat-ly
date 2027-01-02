@@ -82,6 +82,12 @@ try:
     ok('một ý còn căn, π: để trống', luan_('a) Đáp số: $2\\pi$ s\nb) Đáp số: $10$ N', *HAI) == '')
     ok('một ý có nhãn, một ý không: để trống', luan_('a) Đáp số: 5 N\nĐáp số: 10 N') == '')
     ok('chưa có lời giải', luan_('', *HAI) == '' == luan_(''))
+    rong = Document(sections=[Section(type='khac', label='Dạng 3', questions=[Question(number=1)]), Section(type='trac_nghiem_lua_chon', label='TN', questions=[
+        Question(number=1, options=['A. ', 'B. ', 'C. ', 'D. ']), Question(number=2, text='Chọn câu đúng', options=['A. 1', 'B. 2', 'C. 3', 'D. 4']), Question(number=3, images=[nho])])])
+    L = phieu_web.lap_phieu(rong)
+    ok('câu chưa gõ gì không lên web, câu chỉ có hình thì vẫn lên', [[c['so'] for c in h['cau']] for h in L['phieu']['phan']] == [[2, 3]] and L['phieu']['so_cau'] == 2
+       and [c['i'] for c in L['cau']] == [0, 1], L['phieu']['phan'])
+    ok('câu trống được báo đúng tên phần', L['thieu']['trong'] == ['Câu 1 (Dạng 3)', 'Câu 1 (TN)'], L['thieu']['trong'])
     ok('tài liệu trống không văng lỗi', phieu_web.lap_phieu(Document())['phieu']['so_cau'] == 0)
 finally:
     for t in TEP:

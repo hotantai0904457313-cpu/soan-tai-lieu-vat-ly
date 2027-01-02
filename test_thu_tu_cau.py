@@ -84,6 +84,35 @@ m = _merge_vision_sections([[{'type': 'tu_luan', 'label': '',
                                             Q(9, 'x')]}]], dedupe='last')
 check('mẩu cụt gần như rỗng gộp vào câu trước cùng số', nums(m) == ['9'], nums(m))
 
+print('— Trang sau không có tiêu đề, AI tự đặt phần "Bài tập tự luận" —')
+NGAN, _d = '3. CÂU TRẮC NGHIỆM TRẢ LỜI NGẮN (1,5 ĐIỂM)', ' một thanh chắn đường dài 7,8 m có trọng lượng 2100 N, trọng tâm cách đầu trái 1,2 m'
+T1 = lambda: [{'type': 'tra_loi_ngan', 'label': NGAN, 'questions': [Q(k, f'Bài số {k}:{_d}') for k in (1, 2, 3)]}]
+T2 = lambda ds=(3, 4, 5), nhan='Bài tập tự luận': [{'type': 'tu_luan', 'label': nhan, 'questions': [Q(k, f'Bài số {k}:{_d}') for k in ds]}]
+def ghep(t1, t2, chu):
+    return [(s['type'], nums([s])) for s in _merge_vision_sections([t1, t2], dedupe='last', chu_trang=[NGAN + '\nCâu 1. Bài', chu])]
+check('câu vắt trang không lặp, các câu sau ở lại phần Trả lời ngắn', ghep(T1(), T2(), 'Câu 3. Một thanh\nCâu 4. Bài') == [('tra_loi_ngan', ['1', '2', '3', '4', '5'])],
+      ghep(T1(), T2(), 'Câu 3. Một thanh\nCâu 4. Bài'))
+check('trang sau mở đầu bằng câu kế tiếp: cũng vậy', ghep(T1(), T2((4, 5)), 'Câu 4. Bài') == [('tra_loi_ngan', ['1', '2', '3', '4', '5'])])
+check('trang sau có in tiêu đề thật: giữ phần mới, câu lặp vẫn bỏ', ghep(T1(), T2(), 'Câu 3. Một thanh\nBÀI TẬP TỰ LUẬN\nCâu 4. Bài')
+      == [('tra_loi_ngan', ['1', '2', '3']), ('tu_luan', ['4', '5'])])
+check('trang in tiêu đề tự luận mà AI ghi tên khác: giữ phần mới', ghep(T1(), T2((4, 5), 'Phần cuối'), 'PHẦN IV. TỰ LUẬN\nCâu 4. Bài')[-1] == ('tu_luan', ['4', '5']))
+check('số câu đếm lại từ 1: phần mới', ghep(T1(), [{'type': 'tu_luan', 'label': 'Bài tập', 'questions': [Q(1, 'Một quả cầu khối lượng 3 kg treo bằng dây vào tường nhẵn, tìm lực căng dây')]}],
+      'Câu 1. Một quả cầu') == [('tra_loi_ngan', ['1', '2', '3']), ('tu_luan', ['1'])])
+check('đề scan, không biết chữ của trang: chỉ bỏ câu lặp', ghep(T1(), T2(), None) == [('tra_loi_ngan', ['1', '2', '3']), ('tu_luan', ['4', '5'])])
+_k = T2(); _k[0]['questions'][0]['text'] = 'Hai lực song song cùng chiều cách nhau 30 cm, biết hợp lực 24 N, tìm lực thứ hai'
+check('cùng số mà khác đề: giữ cả hai', sum((n for _, n in ghep(T1(), _k, 'Câu 3. Hai lực')), []) == ['1', '2', '3', '3', '4', '5'])
+
+_pa, _tn = ['A. M = 0,6 N.m.', 'B. M = 600 N.m.', 'C. M = 6 N.m.', 'D. M = 60 N.m.'], 'trac_nghiem_lua_chon'
+_ds1 = lambda: {'type': 'dung_sai', 'label': 'Đúng sai', 'questions': [Q(1, 'Ta cần tác dụng một moment ngẫu lực 12 N.m để làm quay bánh xe')]}
+def mo_coi(so, pa, *them):
+    return nums(_merge_vision_sections([[{'type': _tn, 'label': 'Dạng 3', 'questions': [Q(12, 'Hai lực của ngẫu lực có độ lớn 20 N, moment của ngẫu lực là', list(_pa))]}, *them],
+        [{'type': _tn, 'label': 'PHẦN TRẮC NGHIỆM', 'questions': [Q(so, 'Ta cần tác dụng một ngẫu lực để làm quay bánh xe', pa)]},
+         _ds1()]], dedupe='last'))
+check('bốn phương án rớt sang đầu trang sau: bỏ câu AI bịa ra để chứa chúng', mo_coi(1, list(_pa)) == ['12', '1'], mo_coi(1, list(_pa)))
+check('… ảnh trang trước đã thấy cả câu đầu của phần sau', mo_coi(1, list(_pa), _ds1()) == ['12', '1'], mo_coi(1, list(_pa), _ds1()))
+check('câu kế tiếp thật có cùng bộ phương án: giữ', mo_coi(13, list(_pa)) == ['12', '13', '1'])
+check('câu 1 của phần mới, phương án khác: giữ', mo_coi(1, ['A. 1 N.m.', *_pa[1:]]) == ['12', '1', '1'])
+
 print('— Bù câu từ lớp chữ: theo VỊ TRÍ thật trong file —')
 reg = [{'type': 'khac', 'label': '', 'questions': [
     Q(56, 'Để tìm vết nứt trên bề mặt vật liệu người ta ứng dụng'),

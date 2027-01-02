@@ -7,7 +7,7 @@ mảng, mỗi doc dưới 1 MB):
           (v: dấu nhận từng câu, để so bản in này với bản in khác; tr: số trang giấy, do them_trang ghi, có thể thiếu)
   cau   = [{'i', 'so', 'vd', 'dang', 'phan', 'chung', 'hinh_chung', 'de', 'hinh', 'pa': [{'chu', 'hinh'}], 'dung', 'da', 'giai', 'hinh_giai', 'clip'}]
                                                                                                                   → doc de/{mã}/cau/{i}
-  thieu = {'dap_an': [nhãn câu…], 'loi_giai': […], 'hinh': […]}                                                 → để Thầy soát trước khi đưa lên
+  thieu = {'dap_an': [nhãn câu…], 'loi_giai': […], 'hinh': […], 'trong': [câu chưa gõ gì, không đưa lên]}                                                 → để Thầy soát trước khi đưa lên
 Quy tắc:
   - Số câu là số IN TRÊN PHIẾU (Question.number), không đánh lại như Azota: học sinh tìm theo tờ giấy đang cầm.
   - Đáp án lấy cùng một chỗ với Xuất Azota (Thầy thắng AI, không đoán); chưa có thì để trống và báo, không lấy bừa.
@@ -156,16 +156,26 @@ def _giai(q) -> str:
     return '' if s.startswith('[AI không giải được') else _chu(s)
 
 
+def _trong(q) -> bool:
+    """Câu chưa gõ gì (bấm nhầm nút Thêm câu): tờ giấy không có, học sinh bấm vào chỉ thấy trang trắng."""
+    chu = [re.sub(r'^\s*\(?[A-Da-d]\s*[).:]\s*', '', str(x or '')) for x in [*(q.options or []), *(q.sub_items or [])]]
+    return not (any(x.strip() for x in [q.text or '', q.shared_context or '', q.ai_solution or '', *chu])
+                or q.images or q.shared_images or any(q.option_images or []))
+
+
 def lap_phieu(doc, kem_hinh: bool = True, clip: dict = None) -> dict:
     """kem_hinh=False: bản nhanh để soát và so bản in, không nén hình. clip: {id câu: mã clip} do web_lop nhận ra trong kho; None thì lấy mã ghi ở câu."""
     from core.azota_export import _plan_question, _section_kind, PART_NAME
     from core.exporter import IMG_DIR
-    phan, cau, thieu, dau = [], [], {'dap_an': [], 'loi_giai': [], 'hinh': []}, []
+    phan, cau, thieu, dau = [], [], {'dap_an': [], 'loi_giai': [], 'hinh': [], 'trong': []}, []
     tmp = tempfile.mkdtemp(prefix='phieu_web_')
     try:
         for sec in doc.sections:
             loai_phan, muc = _section_kind(sec), []
             for q in sec.questions:
+                if _trong(q):
+                    thieu['trong'].append(f"Câu {q.number}" + (f' ({_rut(sec.label)})' if sec.label else ''))
+                    continue
                 loai = _dang(sec, q)
                 if loai is None:                                   # đoạn lý thuyết thuần: không có gì để tra đáp án
                     continue

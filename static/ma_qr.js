@@ -112,6 +112,7 @@ function qrVePhan(x) {
 function qrVeBan(t) {
   const x = qr.x, ly = [];
   if (x.hinh.length) ly.push(`<div class="ghi-chu vang">Mất tệp hình ở ${escHtml(x.hinh.join(', '))}. Thầy thêm lại hình trước khi đưa lên.</div>`);
+  if ((x.trong || []).length) ly.push(`<div class="ghi-chu vang">${escHtml(x.trong.join(', '))} đang để trống nên app không đưa lên. Thầy gõ đề vào, hoặc xoá câu đó đi.</div>`);
   if (x.clip_sua.length) ly.push(`<div class="ghi-chu vang">${escHtml(x.clip_sua.join(', '))}: đề đã sửa sau khi làm clip nên không gắn clip cũ, tránh video đọc sai số.</div>`);
   if (x.clip_gan.length) ly.push(`<div class="ghi-chu">Có clip gần giống, app chưa gắn vì hình hoặc đáp án hơi khác: ${escHtml(x.clip_gan.join(', '))}. Thầy tick Làm clip ở câu đó rồi chọn ở bước 1.</div>`);
   const s = t && t.so, ma = t && `<b class="qr-ma-nho">${t.ma}</b>`;

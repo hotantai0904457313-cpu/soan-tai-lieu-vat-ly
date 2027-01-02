@@ -2841,7 +2841,62 @@ def _add_theory(merged: list, sec: dict, chong_lan: bool = False) -> None:
     dich['intro'] = '\n'.join(cu)
 
 
-def _merge_vision_sections(section_lists: List[list], dedupe: str = '') -> list:
+_PHAN_TRAN = ('tra_loi_ngan', 'tu_luan')      # hai dạng mà câu chỉ có lời đề, AI hay ghi lẫn nhau
+
+
+def _cau_tran(q: dict) -> bool:
+    return not (q.get('options') or q.get('sub_items'))
+
+
+def _co_tieu_de(chu: str, label: str, stype: str) -> bool:
+    """Trang có in tiêu đề này, hay một dòng tiêu đề khác của dạng này, không."""
+    if (n := _norm_label(label)) and n in _norm_label(chu):
+        return True
+    return any(len(d) < 120 and not match_question(d) and detect_section_type(d) == stype for d in map(str.strip, chu.split('\n')) if d)
+
+
+def _bo_phuong_an_mo_coi(merged: list, sections: list) -> list:
+    """Bốn phương án của câu cuối trang trước rớt sang đầu trang này: AI bịa ra một câu để chứa chúng (đề moment, 02/01/2027).
+    Câu đầu trang có đúng các phương án của câu cuối ở một trong ba phần gần nhất (ảnh trang trước có kèm đầu trang này nên
+    sau câu ấy có khi đã là câu Đúng–Sai của phần mới), mà số không phải số kế tiếp → bỏ."""
+    gon = lambda q: [re.sub(r'\W+', '', str(o)).lower() for o in q.get('options') or []]
+    k = next((k for k, s in enumerate(sections) if isinstance(s, dict) and s.get('questions')), None)
+    if k is None:
+        return sections
+    dau = sections[k]['questions'][0]
+    b = _int_or_none(dau.get('number'))
+    so = [_int_or_none(s['questions'][-1].get('number')) for s in merged[-3:] if s.get('questions') and gon(s['questions'][-1]) == gon(dau)]
+    if len(gon(dau)) < 3 or b is None or not so or any(a is None or b in (a, a + 1) for a in so):
+        return sections
+    con = {**sections[k], 'questions': sections[k]['questions'][1:]}
+    return [*sections[:k], *([con] if con['questions'] or con.get('intro') else []), *sections[k + 1:]]
+
+
+def _so_cau_noi_tiep(truoc: dict, sec: dict, chu) -> int:
+    """Trang sau không có tiêu đề nên AI tự đặt tên và dạng ("Bài tập tự luận") cho mấy câu còn lại của phần Trả lời ngắn
+    ở trang trước → số câu đầu của sec thuộc về phần trước. Chỉ nhận khi tiêu đề phần trước ghi rõ dạng câu, trang này
+    không in tiêu đề mới (chu: chữ của trang, None là không biết nên không đụng), và số câu chạy tiếp."""
+    a, b = truoc.get('type'), sec.get('type')
+    qs = truoc.get('questions') or []
+    if (chu is None or a == b or a not in _PHAN_TRAN or b not in _PHAN_TRAN or not qs or sec.get('intro')
+            or detect_section_type(truoc.get('label') or '') != a or _co_tieu_de(chu, sec.get('label') or '', b)):
+        return 0
+    cuoi, n = _int_or_none(qs[-1].get('number')), 0
+    if cuoi is None or not _cau_tran(qs[-1]) or qs[-1].get('kind'):
+        return 0
+    for q in sec.get('questions') or []:
+        so = _int_or_none(q.get('number'))
+        if so is None or not _cau_tran(q) or q.get('kind'):
+            break
+        if so == cuoi + 1:
+            cuoi = so
+        elif not (so <= cuoi and any(str(x.get('number')) == str(q.get('number')) and _likely_same(x, q) for x in qs[-_DEDUPE_WINDOW:])):
+            break
+        n += 1
+    return n
+
+
+def _merge_vision_sections(section_lists: List[list], dedupe: str = '', chu_trang: list = None) -> list:
     """Gộp sections từ nhiều batch (theo thứ tự trang/dải). Nối phần cùng type khi:
     không nhãn, nhãn trùng, hoặc nhãn này là dạng rút gọn của nhãn kia ("PHẦN I" vs
     "PHẦN I - CÂU TRẮC NGHIỆM…" — AI tự đặt nhãn cho trang không có tiêu đề); phần
@@ -2853,7 +2908,8 @@ def _merge_vision_sections(section_lists: List[list], dedupe: str = '') -> list:
     câu: [..., 9, 10] + [9, 10, 11...] trước đây để lọt cả 2 bản (đề 28 câu thành 30).
     Phải giống nội dung vì số câu đếm lại từ 1 khi sang phần mới.
     Ví dụ và câu hỏi không bao giờ trùng nhau (khoá = loại + số — question_kind K4);
-    phần toàn ví dụ nối với phần toàn ví dụ liền trước dù AI đặt type khác nhau."""
+    phần toàn ví dụ nối với phần toàn ví dụ liền trước dù AI đặt type khác nhau.
+    chu_trang: chữ của từng trang, cùng thứ tự với section_lists (_so_cau_noi_tiep)."""
     from core.question_kind import tag_dict_sections, is_example_dict_section
     for _secs in section_lists or []:
         tag_dict_sections(_secs)
@@ -2918,7 +2974,8 @@ def _merge_vision_sections(section_lists: List[list], dedupe: str = '') -> list:
         for sec in reversed(recent):
             if (sec.get('type') or 'khac') != stype and not (
                     q.get('kind') == 'vi_du' and is_example_dict_section(sec)) and (
-                    q.get('options') or q.get('sub_items') or sec.get('type') not in ('tu_luan', 'khac') or len(_q_key(q)) < 40):
+                    not _cau_tran(q) or len(_q_key(q)) < 40 or (sec.get('type') not in ('tu_luan', 'khac') and not (
+                        stype in ('tu_luan', 'khac') and sec.get('type') == 'tra_loi_ngan'))):
                 continue
             qs = sec.get('questions') or []
             for k in range(len(qs) - 1, max(-1, len(qs) - 1 - _DEDUPE_WINDOW), -1):
@@ -2934,7 +2991,10 @@ def _merge_vision_sections(section_lists: List[list], dedupe: str = '') -> list:
                     return True
         return False
 
-    for sections in section_lists:
+    for i_trang, sections in enumerate(section_lists):
+        chu = chu_trang[i_trang] if chu_trang and i_trang < len(chu_trang) else None
+        if dedupe == 'last' and merged:
+            sections = _bo_phuong_an_mo_coi(merged, sections or [])
         n_truoc, lt_moi = len(merged), False       # lt_moi: trang này đã có mục lý thuyết mới → qua khỏi chỗ giáp
         for k_sec, sec in enumerate(sections or []):
             if not isinstance(sec, dict):
@@ -2946,6 +3006,13 @@ def _merge_vision_sections(section_lists: List[list], dedupe: str = '') -> list:
                 _add_theory(merged, sec, chong_lan=bool(dedupe) and bool(merged) and k_sec < 3 and not lt_moi)
                 lt_moi = lt_moi or len(merged) > n_truoc
                 continue
+            if dedupe == 'last' and merged and (n_noi := _so_cau_noi_tiep(merged[-1], sec, chu)):
+                for q in sec['questions'][:n_noi]:
+                    if not _dup_elsewhere(q, merged[-1]['type'], skip_last=True):
+                        _add_q(merged[-1], q)
+                if n_noi == len(sec['questions']):
+                    continue
+                sec = {**sec, 'questions': sec['questions'][n_noi:]}
             cont = False
             if merged:
                 pl, nl = _norm_label(merged[-1].get('label')), _norm_label(label)
@@ -3995,11 +4062,19 @@ def import_with_vision_9router(filepath: str, niner_key: str,
             thieu = _giai.thay_giai(day, _giai.moc_giai(doc_cuoi))
         giai = {'bc': bc, 'day': day or _giai.day_tu_le(le), 'thieu': thieu}
 
+    fallback_doc, chu_trang = _thuong(), None
+    if doc_dedupe == 'last' and pdf_is_text:
+        try:                                               # chữ của trang i và đầu trang i+1, đúng phần ảnh AI được xem
+            import fitz
+            with fitz.open(work_path) as _d:
+                _chu = [nfc(p.get_text()) for p in _d]
+            chu_trang = [None if i in scan_ids else '\n'.join(_chu[i:i + 2]) for i in range(len(section_lists))]
+        except Exception as e:  # noqa: BLE001
+            print(f'[tiêu đề trang] {e!r}', flush=True)
     _cleanup()
     bao('Đang ghép hình vào từng câu…')
-    fallback_doc = _thuong()
     img_by_qnum, img_by_order, img_by_key = ({}, [], {}) if fallback_doc is None else _collect_fallback_images(fallback_doc)
-    merged_sections = _merge_vision_sections(section_lists, dedupe=doc_dedupe)
+    merged_sections = _merge_vision_sections(section_lists, dedupe=doc_dedupe, chu_trang=chu_trang)
     if doc_dedupe != 'last' and pdf_is_text and merged_sections:
         # Đọc cả đề 1 lượt: bài tập "Bài n.", ví dụ AI bỏ sót → bù từ lớp chữ (ví dụ: chỉ khi số không lặp)
         try:

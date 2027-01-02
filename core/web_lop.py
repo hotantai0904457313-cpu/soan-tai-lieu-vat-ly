@@ -298,7 +298,7 @@ def xem(doc) -> dict:
         nhan = lambda ds: [f"{'Ví dụ' if c['vd'] else 'Câu'} {c['so']}" for c in ds]
         phan.append({'ten': p['ten'], 'so_cau': len(cau), 'thieu_dap': nhan([c for c in cau if (not c['da'] or '?' in c['da']) and c['dang'] != 'essay']), 'thieu_giai': nhan([c for c in cau if not c['giai']]),
                      'clip': sum(c['clip'] in co for c in cau), 'clip_cho': nhan([c for c in cau if c['clip'] and c['clip'] not in co])})
-    return {'phan': phan, 'hinh': L['thieu']['hinh'], 'so_cau': L['phieu']['so_cau'], 'ten': L['phieu']['ten'], 'lop': L['phieu']['lop'], 'v': L['phieu']['v'], 'ten_phan': L['phieu']['ten_phan'], 'bai': doan_bai(doc, L['cau']), 'clip_sua': nhac['sua'], 'clip_gan': nhac['gan']}
+    return {'phan': phan, 'hinh': L['thieu']['hinh'], 'trong': L['thieu']['trong'], 'so_cau': L['phieu']['so_cau'], 'ten': L['phieu']['ten'], 'lop': L['phieu']['lop'], 'v': L['phieu']['v'], 'ten_phan': L['phieu']['ten_phan'], 'bai': doan_bai(doc, L['cau']), 'clip_sua': nhac['sua'], 'clip_gan': nhac['gan']}
 
 
 def _ma_moi() -> str:
