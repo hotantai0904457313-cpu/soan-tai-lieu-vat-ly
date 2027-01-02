@@ -135,6 +135,8 @@ D = G.doc_cuoi(H('BẢNG ĐÁP ÁN\nPHẦN I.\nCâu 1 2 3 4 5\nĐáp án A B C D
 ok('bảng đáp án ba phần', [[x['dap'] for x in d['muc']] for d in D] == [list('ABCDA'), ['ĐSSĐ', 'SSĐĐ'], ['1,25', '400']], D)
 ok('1.B 2.C 3.D', [x['dap'] for d in G.doc_cuoi(H('ĐÁP ÁN\n1.B 2.C 3.D 4.A')) for x in d['muc']] == list('BCDA'))
 D = G.doc_cuoi(H('HƯỚNG DẪN GIẢI\nCâu 1. Ta có $F = ma = 2$ N. Chọn B.\nCâu 2. Theo đồ thị\nvận tốc tăng đều. Chọn A.'))
+S31 = G.doc_cuoi(H('HƯỚNG DẪN GIẢI\nCâu 31*. Ta có $F = ma = 2$ N. Chọn B.\nCâu 32(*). Theo đồ thị\nvận tốc tăng đều. Chọn A.'))
+ok('lời giải cuối tệp: câu khó gắn dấu sao vẫn là hai câu', [x['so'] for x in S31[0]['muc']] == [31, 32] and S31[0]['muc'][0]['giai'].endswith('Chọn B.'), S31)
 ok('lời giải cuối tệp theo câu', [x['so'] for x in D[0]['muc']] == [1, 2] and 'tăng đều' in D[0]['muc'][1]['giai'], D)
 
 

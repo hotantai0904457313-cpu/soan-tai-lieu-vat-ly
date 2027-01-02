@@ -7,6 +7,8 @@ gói thành skill (GĐ 3) chỉ cần thay file này — các file khác của g
 """
 import os
 
+from core.question_kind import SAO  # noqa: F401  dấu sao của câu khó
+
 
 def prepare_word_math(text: str) -> str:
     from core.latex_normalize import prepare_word_math as f

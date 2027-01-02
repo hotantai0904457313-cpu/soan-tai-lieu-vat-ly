@@ -68,7 +68,7 @@ DAN_TRA_LOI_NGAN = ('dòng cuối BẮT BUỘC là "=> Đáp số: <số> <đơn
 _SECTION_FORMAT_HINT['tra_loi_ngan'] += DAN_TRA_LOI_NGAN
 
 
-def _build_full_prompt(doc: Document, only_ids: set = None) -> tuple[str, dict]:
+def _build_full_prompt(doc: Document, only_ids: set = None, bai: dict = None) -> tuple[str, dict]:
     """Tạo prompt chứa toàn bộ đề. Trả về (prompt_text, {số_toàn_cục: q_id}).
 
     Đánh số [CÂU n] TOÀN CỤC liên tục qua mọi phần — số câu trong đề thi
@@ -78,14 +78,12 @@ def _build_full_prompt(doc: Document, only_ids: set = None) -> tuple[str, dict]:
     only_ids: chỉ IN RA các câu này (dùng cho lượt giải bù câu còn thiếu).
     Bộ đếm gnum VẪN chạy qua toàn bộ câu → câu số 7 ở lượt đầu vẫn là
     [CÂU 7] ở lượt giải bù, nên lời giải không bao giờ rơi nhầm câu.
+    bai: {q.id: mã bài học} (core/dinh_huong.nhan_bai) → thêm khối định hướng theo sách Kết nối tri thức.
     """
     from core.chuong_trinh import build_scope_prompt, REMINDER
 
     scope_text = build_scope_prompt(getattr(doc, 'ai_scope', None))
-    lines = []
-    if scope_text:
-        lines.append(scope_text)
-        lines.append('\n=== ĐỀ BÀI CẦN GIẢI ===')
+    lines, in_ra = [], {}
     num_to_id = {}
     gnum = 0
 
@@ -121,6 +119,7 @@ def _build_full_prompt(doc: Document, only_ids: set = None) -> tuple[str, dict]:
                 lines.append(f"\n[DỮ LIỆU CHUNG cho {tag}]"
                              + (" (có hình)" if ctx_imgs else ""))
                 lines.append(ctx)
+            in_ra[q.id] = f'CÂU {gnum}'
             lines.append(f"\n[CÂU {gnum}]")
             lines.append(q.text)
             if q.options:
@@ -136,6 +135,12 @@ def _build_full_prompt(doc: Document, only_ids: set = None) -> tuple[str, dict]:
                 for sub in q.sub_items:
                     lines.append(f"  {sub}")
 
+    dau = [scope_text] if scope_text else []
+    if bai:
+        from core.dinh_huong import khoi
+        dau += [x for x in [khoi(doc, in_ra, bai)] if x]
+    if dau:
+        lines = ['\n\n'.join(dau), '\n=== ĐỀ BÀI CẦN GIẢI ==='] + lines
     if scope_text:
         lines.append(REMINDER)
     return "\n".join(lines), num_to_id
@@ -1055,7 +1060,12 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
     so_cua = {qid: int(n) for n, qid in num_to_id.items()}
     de_cua = {q.id: HG.de_day_du(q, context_for(s, q)[0] or q.shared_context)
               for s in doc.sections for q in s.questions if q.id in so_cua}
-    can = {qid: HG.can_hinh(de) for qid, de in de_cua.items()}
+    # Câu thuộc bài nào của sách → công thức của bài, loại hình được vẽ (core/dinh_huong.py)
+    from core import dinh_huong as DH
+    bai = DH.nhan_bai(doc)
+    can, loai = {}, {}
+    for qid, de in de_cua.items():
+        can[qid], loai[qid] = DH.muc_hinh(de, bai.get(qid, ''))
     figures, hinh_loi = {}, {}
     # Câu trả lời ngắn: {q.id: tên phần + lời dẫn của phần + đề} — nơi ghi cách làm tròn đáp số
     ngan = {q.id: '\n'.join(x for x in (s.label, s.intro, de_cua[q.id]) if x)
@@ -1065,7 +1075,7 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
 
     def _tach_hinh(got):
         for qid in list(got):
-            got[qid], ims, loi = HG.tach_va_ve(got[qid], de_cua.get(qid, ''))
+            got[qid], ims, loi = HG.tach_va_ve(got[qid], de_cua.get(qid, ''), loai.get(qid))
             if ims:
                 figures[qid] = [im.to_dict() for im in ims]
             elif loi:
@@ -1077,8 +1087,8 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
         return got
 
     def _text_task(ids):
-        prompt, _ = _build_full_prompt(doc, only_ids=set(ids))
-        prompt += HG.dan_ve({so_cua[i]: can[i] for i in ids if can.get(i)})
+        prompt, _ = _build_full_prompt(doc, only_ids=set(ids), bai=bai)
+        prompt += HG.dan_ve({so_cua[i]: (can[i], loai[i]) for i in ids if can.get(i)})
         got = _parse_solutions(route.call(prompt), num_to_id)
         return _tach_hinh({k: v for k, v in got.items() if k in ids})
 
@@ -1087,9 +1097,10 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
         dan = '\n\n(Câu trả lời ngắn: ' + DAN_TRA_LOI_NGAN + ')' if qid in ngan else ''
         if qid in quy_uoc:
             dan += f'\n(Quy ước chung của phần: {quy_uoc[qid]})'
-        them = {'them': dan + (HG.dan_ve({q.number: can[qid]}) if can.get(qid) else '')} if dan or can.get(qid) else {}
+        them = {'them': dan + (HG.dan_ve({q.number: (can[qid], loai[qid])}) if can.get(qid) else '')} if dan or can.get(qid) else {}
+        huong = '\n\n'.join(x for x in (scope_text, DH.khoi(doc, {qid: f'CÂU {q.number}'}, bai)) if x)
         sol = _vision_solve_one(q, vision_model, niner_key, niner_url, gemini_key,
-                                scope_text, ctx, imgs, skip_router=route.router_off(),
+                                huong, ctx, imgs, skip_router=route.router_off(),
                                 claude_key=claude_key, notices=route.notices, **them)
         return _tach_hinh({qid: sol}) if sol else {}
 
@@ -1144,7 +1155,7 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
     if thieu and route.current() is not None:
         yield {'type': 'chunk', 'text': f'⏳ Đang vẽ hình cho {len(thieu)} lời giải…\n'}
         r2 = _HinhRoute.theo(route)
-        kq = HG.hoi_ve([(i, de_cua[i], solutions[i], hinh_loi.get(i, '')) for i in thieu], lambda s, c: r2.call((s, c)))
+        kq = HG.hoi_ve([(i, de_cua[i], solutions[i], hinh_loi.get(i, '')) for i in thieu], lambda s, c: r2.call((s, c)), loai=loai)
         moi = {i: [im.to_dict()] for i, (im, _loi) in kq.items() if im}
         figures.update(moi)
         hinh_loi.update({i: loi for i, (im, loi) in kq.items() if not im})

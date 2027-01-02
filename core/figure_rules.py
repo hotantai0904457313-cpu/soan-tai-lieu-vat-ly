@@ -41,6 +41,7 @@ GẮN HÌNH VÀO CÂU (mốc = dòng "Câu N"/"Bài N" hoặc câu dẫn "Sử d
 from __future__ import annotations
 
 from core.chu_viet import TEXT_ONLY, nfc
+from core.question_kind import SAO
 from core import pdf_page_memo as memo
 import re
 import unicodedata
@@ -59,8 +60,9 @@ except Exception:  # pragma: no cover
 _NHAN_VD = (r'(?:Bài\s*tập\s*|BÀI\s*TẬP\s*)?(?:Ví\s*dụ|VÍ\s*DỤ)(?:\s*(?:minh\s*h(?:oạ|ọa)|MINH\s*H(?:OẠ|ỌA)))?'
             r'|(?:(?:Câu|Bài\s*tập)\s*minh|Minh)\s*h(?:oạ|ọa)|MINH\s*H(?:OẠ|ỌA)|VD'
             r'|Bài\s*(?:tập|toán|mẫu)|BÀI\s*(?:TẬP|TOÁN|MẪU)|Luyện\s*tập|LUYỆN\s*TẬP|Vận\s*dụng|VẬN\s*DỤNG')
-QSTART_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:Câu(?:\s*hỏi)?|CÂU(?:\s*HỎI)?|Bài|BÀI|' + _NHAN_VD + r')\s*\d+(?!\s*[,/-]\s*\d)')
-_VD_RE = re.compile(r'^\s*(?:\*\*)?\s*(?:' + _NHAN_VD + r')\s*\d+')
+_SAO = r'(?:' + SAO + r'\s*)?'          # câu khó: "*Câu 31.", "Câu *31." (dấu sao sau số thì mẫu dưới vẫn khớp)
+QSTART_RE = re.compile(r'^\s*(?:\*\*)?\s*' + _SAO + r'(?:Câu(?:\s*hỏi)?|CÂU(?:\s*HỎI)?|Bài|BÀI|' + _NHAN_VD + r')\s*' + _SAO + r'\d+(?!\s*[,/-]\s*\d)')
+_VD_RE = re.compile(r'^\s*(?:\*\*)?\s*' + _SAO + r'(?:' + _NHAN_VD + r')\s*' + _SAO + r'\d+')
 
 # ── Mốc LÝ THUYẾT: tiêu đề mục kiến thức đứng sau một ví dụ → ví dụ đó đã hết, hình phía sau là
 # của lý thuyết. Nhận theo NGỮ CẢNH (theory_rows): đang ở trong "Câu n" thì phải thật chắc, vì nhận oan
@@ -771,7 +773,7 @@ def hide_decor_images(page) -> int:
     n = 0
     for im in page.get_images(full=True):
         x = im[0]
-        if x not in decor:
+        if x not in decor and not W.anh_chim(page, im):
             continue
         try:
             rects = memo.image_rects(page, x)

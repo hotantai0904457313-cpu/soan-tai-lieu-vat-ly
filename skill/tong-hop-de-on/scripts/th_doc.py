@@ -18,7 +18,7 @@ import sys
 
 import th_chung as C
 
-_CAU = re.compile(r'^\s*(?:\*\*)?\s*C[ÂâAa][Uu]\s*(\d{1,3})\s*(?:\([^)]{1,12}\))?\s*[.:]?\s*(.*)$')
+_CAU = re.compile(r'^\s*(?:[*★＊]+|\(\*\))?\s*C[ÂâAa][Uu]\s*[*★＊]*\s*(\d{1,3})\s*(?:[*★＊]+|\(\*+\))?\s*(?:\([^)]{1,12}\))?\s*(?:[*★＊]+)?\s*[.:]?\s*(?:[*★＊]+(?=\s))?\s*(.*)$')   # "Câu 31*.": câu khó có dấu sao
 LA_MA = ('I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X')
 
 
@@ -34,7 +34,7 @@ def moc_cau(trang: list) -> list:
         dong = C.nfc(chu).split('\n')
         for k, d in enumerate(dong):
             m = _CAU.match(d)
-            if not m or not d.strip().lstrip('*').strip()[:1].isupper():
+            if not m or not d.strip().lstrip('*★＊() ').strip()[:1].isupper():
                 continue
             so, con = int(m.group(1)), m.group(2).strip()
             if re.match(r'^(?:đến|và|,|-|–)\s*(?:câu\s*)?\d', con, re.I):

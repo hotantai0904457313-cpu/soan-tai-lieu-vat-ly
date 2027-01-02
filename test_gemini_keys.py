@@ -473,7 +473,8 @@ try:
     check('AI đọc thiếu nhiều câu so với lớp chữ → đọc lại từng trang (trước đây không ai biết)',
           goi_mot == [4, 1, 1, 1, 1], goi_mot)
     d, bao = nhap_ngan(de(18, 4, 5))
-    check('thiếu một câu → giữ bản đọc, báo Thầy kiểm số câu', goi_mot == [4] and '28 câu' in bao, (goi_mot, bao))
+    check('thiếu một câu → không đọc lại, bù đúng câu thiếu từ lớp chữ và báo Thầy', goi_mot == [4] and 'bỏ sót Câu 6' in bao and [len(s.questions) for s in d.sections] == [18, 4, 6],
+          (goi_mot, bao, [len(s.questions) for s in d.sections]))
     nhap_ngan(I.VisionBlocked('RECITATION'))
     check('Google chặn cả đề → đọc từng trang, từng dải, không rơi thẳng về lớp chữ', goi_mot[:5] == [4, 1, 1, 1, 1]
           and len(goi_mot) > 5, goi_mot)

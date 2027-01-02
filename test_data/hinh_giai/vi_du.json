@@ -416,5 +416,203 @@
     "F": 0
    }
   }
+ },
+ {
+  "ten": "17_song_song_cung_chieu",
+  "de": "Hai lực F1 và F2 song song, cùng chiều, đặt ở hai đầu một thanh nhẹ dài 40 cm. Biết F1 = 15 N, F2 = 5 N. Tìm độ lớn hợp lực và khoảng cách từ giá của hợp lực đến giá của F1.",
+  "giai": "$F = F_1 + F_2 = 20$ N; $\\frac{F_1}{F_2} = \\frac{d_2}{d_1} = 3$, $d_1 + d_2 = 40$ cm, $d_1 = 10$ cm, $d_2 = 30$ cm",
+  "mo_ta": {
+   "loai": "thanh",
+   "dv": "cm",
+   "luc": [
+    {
+     "ten": "F_1",
+     "do_lon": 15,
+     "x": 0,
+     "chieu": "len"
+    },
+    {
+     "ten": "F_2",
+     "do_lon": 5,
+     "x": 40,
+     "chieu": "len"
+    }
+   ],
+   "tong": "F",
+   "kq": {
+    "F": 20,
+    "d_1": 10,
+    "d_2": 30
+   }
+  }
+ },
+ {
+  "ten": "18_thanh_co_truc_quay",
+  "de": "Một thanh chắn dài 6 m, nặng 900 N, trọng tâm G cách đầu trái 1 m. Thanh quay quanh trục nằm ngang O cách đầu trái 1,5 m. Phải tác dụng vào đầu phải một lực thẳng đứng bằng bao nhiêu để thanh nằm ngang?",
+  "giai": "$P.d_P = F.d$, $d_P = 0,5$ m, $d = 4,5$ m, $F = 100$ N",
+  "mo_ta": {
+   "loai": "thanh",
+   "dv": "m",
+   "dau": [
+    0,
+    6
+   ],
+   "luc": [
+    {
+     "ten": "P",
+     "do_lon": 900,
+     "x": 1,
+     "chieu": "xuong"
+    },
+    {
+     "ten": "F",
+     "do_lon": 100,
+     "x": 6,
+     "chieu": "xuong"
+    }
+   ],
+   "truc": {
+    "ten": "O",
+    "x": 1.5
+   },
+   "can_bang": true,
+   "diem": {
+    "G": 1
+   },
+   "kq": {
+    "F": 100,
+    "d_P": 0.5,
+    "d": 4.5
+   }
+  }
+ },
+ {
+  "ten": "19_ngau_luc",
+  "de": "Một ngẫu lực gồm hai lực có độ lớn 12 N, hai giá cách nhau 25 cm. Tính moment của ngẫu lực.",
+  "giai": "$M = F.d = 12.0,25 = 3$ N.m",
+  "mo_ta": {
+   "loai": "thanh",
+   "dv": "cm",
+   "luc": [
+    {
+     "ten": "F_1",
+     "do_lon": 12,
+     "x": 0,
+     "chieu": "len"
+    },
+    {
+     "ten": "F_2",
+     "do_lon": 12,
+     "x": 25,
+     "chieu": "xuong"
+    }
+   ],
+   "ngau_luc": true,
+   "kq": {
+    "M": 3,
+    "d": 25
+   }
+  }
+ },
+ {
+  "ten": "20_song_song_nguoc_chieu",
+  "de": "Hai lực song song ngược chiều F1 = 8 N, F2 = 24 N, hai giá cách nhau 30 cm. Tìm hợp lực.",
+  "giai": "$F = 24 - 8 = 16$ N, $d_1 = 45$ cm, $d_2 = 15$ cm",
+  "mo_ta": {
+   "loai": "thanh",
+   "dv": "cm",
+   "luc": [
+    {
+     "ten": "F_1",
+     "do_lon": 8,
+     "x": 0,
+     "chieu": "len"
+    },
+    {
+     "ten": "F_2",
+     "do_lon": 24,
+     "x": 30,
+     "chieu": "xuong"
+    }
+   ],
+   "tong": "F",
+   "kq": {
+    "F": 16,
+    "d_1": 45,
+    "d_2": 15
+   }
+  }
+ },
+ {
+  "ten": "21_day_xien",
+  "de": "Thanh AB đồng chất dài 1,2 m, nặng 30 N, đầu A gắn vào tường bằng bản lề, đầu B giữ bằng dây hợp với thanh một góc 30°. Thanh nằm ngang cân bằng. Tính lực căng của dây.",
+  "giai": "$P.\\frac{AB}{2} = T.AB.\\sin30^\\circ$, $T = 30$ N",
+  "mo_ta": {
+   "loai": "thanh",
+   "dv": "m",
+   "luc": [
+    {
+     "ten": "P",
+     "do_lon": 30,
+     "x": 0.6,
+     "chieu": "xuong"
+    },
+    {
+     "ten": "T",
+     "do_lon": 30,
+     "x": 1.2,
+     "huong": 150
+    }
+   ],
+   "truc": {
+    "ten": "A",
+    "x": 0
+   },
+   "can_bang": true,
+   "diem": {
+    "B": 1.2
+   },
+   "kq": {
+    "T": 30,
+    "d_P": 0.6,
+    "d_T": 0.6
+   }
+  }
+ },
+ {
+  "ten": "22_thanh_nghieng",
+  "de": "Thanh OA dài 2 m hợp với phương ngang góc 60°, trọng lượng 40 N đặt tại trung điểm G, quay quanh bản lề O, đầu A giữ bằng dây thẳng đứng. Tính lực căng của dây.",
+  "giai": "$T.2\\cos60^\\circ = P.1.\\cos60^\\circ$, $T = 20$ N",
+  "mo_ta": {
+   "loai": "thanh",
+   "dv": "m",
+   "nghieng": 60,
+   "luc": [
+    {
+     "ten": "P",
+     "do_lon": 40,
+     "x": 1,
+     "chieu": "xuong"
+    },
+    {
+     "ten": "T",
+     "do_lon": 20,
+     "x": 2,
+     "chieu": "len"
+    }
+   ],
+   "truc": {
+    "ten": "O",
+    "x": 0
+   },
+   "can_bang": true,
+   "diem": {
+    "A": 2,
+    "G": 1
+   },
+   "kq": {
+    "T": 20
+   }
+  }
  }
 ]

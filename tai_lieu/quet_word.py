@@ -33,8 +33,9 @@ from .kho_word import KHOI_RE, chi_chu, la_khoi
 from .noi_dung import _DANG_RE, _PP_RE, _CHI_BAI_TAP, _CHI_LY_THUYET, _Y_LA_CAU_HOI, _SO_RE
 
 # ── nhãn câu ─────────────────────────────────────────────────────────────────
-_CAU = re.compile(r'^(câu(?:\s*hỏi)?|bài(?:\s*(?:tập|toán))?)\s*(\d{1,3}(?:\.\d{1,3})?)\s*'
-                  r'((?:[(\[][^)\]\n]{1,40}[)\]]\s*)*)([.:)\-–]*)\s*', re.I)
+_SAO = _app.SAO                 # câu khó: "Câu 31*.", "Câu *31.", "Câu 31.* …" — dấu sao không thuộc số câu, không dính vào đề
+_CAU = re.compile(r'^(?:' + _SAO + r'\s*)?(câu(?:\s*hỏi)?|bài(?:\s*(?:tập|toán))?)\s*(?:' + _SAO + r'\s*)?(\d{1,3}(?:\.\d{1,3})?)\s*(?:' + _SAO + r'\s*)?'
+                  r'((?:[(\[][^)\]\n]{1,40}[)\]]\s*)*)(?:' + _SAO + r'\s*)?([.:)\-–]*)\s*(?:' + _SAO + r'(?=\s)\s*)?', re.I)
 _MUC_TRONG = re.compile(r'^\(?\[?\s*(NB|TH|VDC|VD|NB-TH|nhận biết|thông hiểu|vận dụng cao|vận dụng)\s*\]?\)?$', re.I)
 _MA_MUC = {'nhận biết': 'NB', 'thông hiểu': 'TH', 'vận dụng': 'VD', 'vận dụng cao': 'VDC'}
 _MUC_DAU_DE = re.compile(r'^[(\[]\s*(NB|TH|VDC|VD|NB-TH)\s*[)\]]\s*[.:]?\s*', re.I)

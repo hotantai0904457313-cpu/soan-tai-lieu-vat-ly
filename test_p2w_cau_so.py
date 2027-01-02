@@ -219,5 +219,16 @@ d.close()
 cxs = _classify_pages(pdf4, [0, 1, 2])
 check('trang có chỉ số nhỏ / ảnh công thức → Gemini; trang chữ thường → ODL', cxs == {0, 1}, cxs)
 
+# ── 02/01/2027: "Câu 31*." dính vào phương án D của câu trước, hoặc mất dấu sao khi sang Word ──
+p5 = tmp / 'sao.md'
+p5.write_text('\n'.join(['Câu 30. Một thanh cứng AB dài 7 m.', 'A. 1 m.', 'B. 2 m.', 'C. 3 m.', 'D. 4 m. Câu 31*. Một thanh dài 1 m.', 'A. 6 N.', 'B. 5 N.', 'C. 4 N.', 'D. 3 N.', '**Câu 32*.** Một thanh AO.',
+                         '**Câu 33\\*.** Một khối hộp.', 'Theo câu 39* ta có F = 2 N.', '**Câu 36.** Hai *vật* rơi.']), encoding='utf-8')
+P._apply_bold_formatting(p5)
+o5 = p5.read_text(encoding='utf-8')
+check('nhãn câu có dấu sao xuống dòng riêng, in đậm, giữ dấu sao', all(f'\n**Câu {n}\\*.** ' in o5 for n in (31, 32, 33)), o5)
+check('câu thường và chữ nghiêng, lời nhắc "câu 39*" không đổi', '**Câu 36.** Hai *vật* rơi.' in o5 and 'Theo câu 39* ta có' in o5, o5)
+from core.docx_images import _Q_LABEL_RE
+check('Tách hình theo câu: "*Câu 31.", "Câu 31*.", "31*." đều ra câu 31', all((m := _Q_LABEL_RE.match(t)) and '31' in m.groups() for t in ('*Câu 31. Một', 'Câu 31*. Một', '(*) Câu 31: Một', '31*. Một thanh', 'Câu *31. Một')))
+
 print(f'\n{ok}/{ok + fail} ĐẠT')
 sys.exit(1 if fail else 0)

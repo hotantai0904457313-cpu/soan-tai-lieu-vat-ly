@@ -160,7 +160,7 @@
         <button class="btn btn-secondary ai-btn nhom-ai"
                 onclick="reviewDoc()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tim"></use></svg> Nhận xét đề</button>
         <button class="tb-btn ai-btn" id="scope-chip" onclick="openScopeModal()"
-                title="Giới hạn kiến thức AI được dùng khi giải — để lời giải đúng tầm học sinh đã học"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg> Phạm vi: Không ràng buộc</button>
+                title="AI giải theo đúng bài học của từng câu trong sách Kết nối tri thức. Bấm để xem app nhận ra bài nào, hoặc tự chọn phần học sinh đã học"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg> Phạm vi: tự nhận theo sách</button>
         <button class="btn btn-secondary ai-btn" id="clip-nut" onclick="clipMo(1)"
                 title="Tick ô Làm clip ở các câu cần làm, rồi bấm nút này: AI viết kịch bản, Thầy duyệt, máy dựng video"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg> Clip giải bài <b id="clip-so" hidden>0</b></button>
         <div class="ai-spinner" id="ai-spinner"></div>
@@ -907,12 +907,12 @@
 
       <div class="scope-opts">
         <div class="scope-opt" id="scope-opt-khong_rang_buoc" onclick="scopeSetMode('khong_rang_buoc')">
-          <strong>Không ràng buộc</strong>
-          <span>AI dùng mọi cách giải phù hợp (như hiện nay).</span>
+          <strong>Tự nhận theo sách Kết nối tri thức</strong>
+          <span>App xếp từng câu vào bài học, dặn AI dùng công thức và hình vẽ của bài đó, không dùng phần học sinh chưa học.</span>
         </div>
         <div class="scope-opt" id="scope-opt-chuong_trinh" onclick="scopeSetMode('chuong_trinh')">
           <strong>Theo chương trình / GDPT 2018</strong>
-          <span>Chọn lớp và chương học sinh đã học đến.</span>
+          <span>Thầy chọn lớp và chương học sinh đã học đến (khi app nhận chưa đúng, hoặc muốn khoá chặt hơn).</span>
         </div>
         <div class="scope-opt" id="scope-opt-tuy_chinh" onclick="scopeSetMode('tuy_chinh')">
           <strong>Ràng buộc tùy chỉnh</strong>
@@ -955,7 +955,7 @@
       </div>
 
       <div class="khoi an-san" id="scope-preview-wrap">
-        <label class="nhan-nhom">Đoạn ràng buộc sẽ gửi cho AI:</label>
+        <label class="nhan-nhom" id="scope-preview-nhan">Đoạn ràng buộc sẽ gửi cho AI:</label>
         <pre class="khung-chu" id="scope-preview"></pre>
       </div>
 

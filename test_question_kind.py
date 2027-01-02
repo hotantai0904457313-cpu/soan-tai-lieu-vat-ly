@@ -238,5 +238,73 @@ ts = [threading.Thread(target=worker) for _ in range(8)]
 [t.join() for t in ts]
 check('8 luồng cùng đọc 1 ảnh trang không lỗi', not errs, errs[:1])
 
+# ── 02/01/2027: câu khó gắn dấu sao ("Câu 31*.") bị gom vào câu trước; "Bài 4. …" đứng giữa đề bị bỏ sót ──
+SAO_CAU = ['Câu 31*. Một thanh', 'Câu 31(*). Một thanh', 'Câu 31*: Một thanh', '*Câu 31. Một thanh', 'Câu 31**. Một thanh', '**Câu 31*.** Một thanh', '31*. Một thanh AB dài 2 m', 'Câu *31. Một thanh',
+           'Câu 31★. Một thanh', '(*) Câu 31. Một thanh', 'Câu 31 *. Một thanh', 'Câu 31.* Một thanh', 'Câu 31(*) Một thanh', 'Câu 31 (*): Một thanh', 'Câu 31.(*) Một thanh', 'CÂU 31＊. Một thanh']
+sai = [(c, m and (m.group(1), m.group(2))) for c in SAO_CAU for m in [I.match_question(c)] if not m or m.group(1) != '31' or not m.group(2).lstrip('* ').startswith('Một thanh')]
+check(f'{len(SAO_CAU)} cách ghi dấu sao ở nhãn câu đều ra câu 31', not sai, sai)
+sai = [(c, m and m.groups()) for c, n in (('1.26* Một vật dao động điều hoà', '26'), ('1.26 (*). Một vật dao động điều hoà', '26'), ('Câu 31. Một vật', '31'), ('Câu hỏi 5*. Một vật', '5')) for m in [I.match_question(c)] if not m or m.group(1) != n]
+check('số hai tầng có dấu sao; câu thường không đổi', not sai, sai)
+check('dấu nhân, chữ in nghiêng của đề không bị coi là dấu sao', I.match_question('Câu 31. *Một thanh in nghiêng* dài').group(2).startswith('*Một') and '5* 3' in K.bo_sao('Lấy 5* 3 = 15'))
+check('ví dụ có dấu sao', K.detect('Ví dụ 3*. Một thanh')[:2] == (True, 3) and K.detect('VD 3*: Một')[:2] == (True, 3), K.detect('Ví dụ 3*. Một thanh'))
+MD = [('**Câu 31\\*.** Một', '**Câu 31.** Một'), ('**Câu 31**\\*. Một', None), ('**Câu 31.** *Một thanh* dài', '**Câu 31.** *Một thanh* dài'), ('Lấy 31 \\* 2 = 62', 'Lấy 31 \\* 2 = 62')]
+sai = [(a, K.bo_sao_md(a)) for a, b in MD if (K.bo_sao_md(a) != b if b else '\\*' in K.bo_sao_md(a))]
+check('Markdown của Word: bỏ sao ở nhãn câu, giữ chữ nghiêng và phép nhân', not sai, sai)
+LA = ['Bài 4. Một thanh dầm dài L, nặng 50 kg. Nó được giữ nằm ngang', 'Bài 1: Tính moment của lực F.', 'Bài 2. Cho hai lực song song', 'Bài tập 5. Một xe chuyển động thẳng đều với v = 5 m/s', 'Bài 3* (VD). Một vật có m = 2 kg',
+      'Bài 12. Ánh sáng là sóng điện từ có bước sóng bao nhiêu?']
+KHONG = ['Bài 16. Lực tương tác giữa hai điện tích', 'BÀI 21. MOMENT LỰC. CÂN BẰNG CỦA VẬT RẮN', 'Bài 21. Moment lực. Cân bằng của vật rắn (Tiết 2)', 'Bài 5', 'Bài 7. Sóng ngang. Sóng dọc. Sự truyền năng lượng của sóng cơ',
+         'Bài 2. Mô tả dao động điều hoà', 'Bài 18: Điện trường đều (2 tiết)', 'Bài 14. Định luật 1 Newton', 'Bài 9. Chuyển động thẳng biến đổi đều 1']
+check('"Bài n. <đề bài>" là một câu', all(K.la_bai_tap(t) for t in LA), [t for t in LA if not K.la_bai_tap(t)])
+check('"Bài n. <tên bài học của sách>" không phải là câu', not any(K.la_bai_tap(t) for t in KHONG), [t for t in KHONG if K.la_bai_tap(t)])
+
+
+def doc_dong(*dong):
+    d = Document()
+    I._build_sections_from_items(d, [(x, []) for x in dong])
+    return [(q.number, len(q.options), q.text[:30]) for s in d.sections for q in s.questions]
+
+
+PA = ['A. 1 m.', 'B. 2 m.', 'C. 3 m.', 'D. 4 m.']
+kq = doc_dong('Câu 30. Một thanh cứng AB dài 7 m.', *PA, 'Câu 31*. Một thanh dài 1 m.', *PA, 'Câu 32*. Một thanh AO.', *PA)
+check('đọc lớp chữ: 30, 31*, 32* là ba câu, mỗi câu đủ bốn phương án', [x[:2] for x in kq] == [(30, 4), (31, 4), (32, 4)], kq)
+kq = doc_dong('Bài 4. Một thanh dầm dài L, nặng 50 kg có trục quay. Tính lực căng.', 'III. LUYỆN TẬP', 'Câu 1. Moment lực là gì?', *PA)
+check('"Bài 4" đứng trước phần trắc nghiệm là một câu riêng', [x[:2] for x in kq] == [(4, 0), (1, 4)], kq)
+kq = doc_dong('Câu 29. Một người nâng tấm gỗ hợp với mặt đất một góc', '300. Giá trị của F gần giá trị nào nhất sau đây?', *PA, 'Câu 30. Một vật.', *PA)
+check('dòng vắt mở bằng "30⁰." đọc ra "300." không thành Câu 300', [x[:2] for x in kq] == [(29, 4), (30, 4)], kq)
+kq = doc_dong('Câu 6. Sóng truyền từ M đến N.', *PA, '11. Một sóng dọc truyền đi theo trục Ox.', *PA, '12. Trong hiện tượng truyền sóng cơ.', *PA)
+check('câu trước đã đủ phương án thì số trần mở câu mới', [x[:2] for x in kq] == [(6, 4), (11, 4), (12, 4)], kq)
+
+# ── Ca do người soát độc lập tìm ra (02/01/2027) ──
+TEN = ['Từ trường của dòng điện thẳng', 'Từ thông. Cảm ứng điện từ', 'Tính tương đối của chuyển động', 'Hai loại điện tích', 'Ba định luật Newton', 'Đồ thị vận tốc - thời gian', 'Ném ngang', 'Từ trường đều', 'Ôn tập chương 3',
+       'Kiểm tra 15 phút', 'Tính chất sóng của ánh sáng', 'Tìm hiểu chuyển động ném', 'Hai lực song song cùng chiều']
+LT = ('Vận tốc có tính tương đối.', 'Quỹ đạo cũng có tính tương đối.', 'Câu 1. Chọn phát biểu đúng?', *PA)
+sai = [t for t in TEN if K.la_bai_tap('Bài 5. ' + t, sau=LT) or len(doc_dong('Bài 5. ' + t, *LT)) != 1]
+check('tên bài không có trong danh mục của sách: không thành câu giả, không nuốt đoạn lý thuyết', not sai, sai)
+check('tên dạng toán rồi tới phương pháp: không phải là bài tập', not K.la_bai_tap('Bài toán 1: Viết phương trình dao động', sau=['Phương pháp: tìm A.', 'Câu 1. Một vật']) and not K.la_bai_tap('Bài toán 2. Xác định quãng đường', sau=['Câu 5. Một vật']))
+kq = doc_dong('Bài 1. Một vật có khối lượng 2 kg. Tính trọng lượng.', 'Bài 2. Quả bóng được thả rơi tự do từ tầng cao', 'xuống đất mất 3 s. Tính độ cao.', 'Bài 3. Vật chuyển động thẳng đều trên đường ngang',
+              'với vận tốc 5 m/s. Tính quãng đường.', 'Bài 4. Nêu định nghĩa moment lực', 'Bài 5. Viết biểu thức quy tắc moment')
+check('bài tự luận có dòng đầu ngắn, số liệu nằm ở dòng dưới: vẫn là bài riêng', [x[0] for x in kq] == [1, 2, 3, 4, 5], kq)
+kq = doc_dong('Bài 4: Một vật đi trên quỹ đạo giống hình. Độ dịch chuyển và', 'quãng đường vật đi được', '.' * 60, 'Bài 5: Quan hệ giữa độ dịch chuyển và quãng đường', '.' * 60)
+check('bài tập có hàng chấm cho học sinh làm ở dưới', [x[0] for x in kq] == [4, 5], kq)
+NGAN = ['Tính từ thông qua khung dây.', 'Tính năng lượng liên kết của hạt nhân.', 'Tính cảm ứng từ tại tâm vòng dây.', 'Đổi đơn vị: 36 km/h ra m/s', 'Vẽ các lực tác dụng lên vật.', 'Cho hai lực đồng quy. Tìm hợp lực']
+sai = [t for t in NGAN if not K.la_bai_tap('Bài 6. ' + t, sau=['Bài 7. Một vật'])]
+check('bài tập một dòng, không có số liệu', not sai, sai)
+kq = doc_dong('Bài 1.', 'Một vật có khối lượng 2 kg. Tính trọng lượng.', 'Bài 2:', 'Một vật rơi 3 s. Tính độ cao.')
+check('"Bài n." đứng riêng một dòng, đề ở dòng dưới', [(x[0], x[2][:6]) for x in kq] == [(1, 'Một vậ'), (2, 'Một vậ')], kq)
+
+
+def doc_md(md):
+    return [(q.number, q.text) for s in I._parse_markdown_as_document(md, 'x').sections for q in s.questions]
+
+
+kq = doc_md('**PHẦN IV. TỰ LUẬN**\n\n**Bài 1 (1,5 điểm):** Một vật có khối lượng 2 kg. Tính trọng lượng.\n\n**Bài 2.** Một vật rơi 3 s. Tính độ cao.\n\n**Bài 3.**\n\nMột vật nặng 5 kg. Tính P.\n')
+check('tệp Word: "**Bài 1 (1,5 điểm):**", "**Bài 3.**" đứng riêng, không dính dấu **', [x[0] for x in kq] == [1, 2, 3] and not any('*' in x[1] for x in kq) and kq[2][1].startswith('Một vật nặng'), kq)
+m = I.match_question('Câu 5 (TH)*. Một vật rơi')
+check('dấu sao sau nhãn mức độ không dính vào đề', m and m.group(1) == '5' and m.group(2) == '(TH). Một vật rơi', m and m.groups())
+check('tệp Word: "**Câu 5 (TH)\\*.** Một"', K.bo_sao_md('**Câu 5 (TH)\\*.** Một') == '**Câu 5 (TH).** Một', K.bo_sao_md('**Câu 5 (TH)\\*.** Một'))
+from tai_lieu.quet_word import _CAU as CAU_W
+sai = [(t, t[m.end():] if (m := CAU_W.match(t)) else None) for t in ('*Câu 31. Một vật', '(*) Câu 31. Một vật', 'Câu 31*. Một vật', 'Câu 5 (TH)*. Một vật', 'Câu 31. Một vật')]
+check('dựng lại file Word có sẵn: nhận dấu sao đứng trước chữ Câu và sau nhãn mức độ', all(x[1] == 'Một vật' for x in sai), sai)
+
 print(f'\n{ok}/{ok + fail} ĐẠT')
 sys.exit(1 if fail else 0)

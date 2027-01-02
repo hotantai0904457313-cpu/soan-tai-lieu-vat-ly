@@ -48,6 +48,7 @@ Câu phải tổng hợp hoặc phân tích lực, vẽ cường độ điện t
 - Dây treo: `{"loai":"treo","goc":30,"P":0.02,"luc":"F","lech":"phai","kq":{"F":0.0115,"T":0.0231}}`
 - Mặt nghiêng: `{"loai":"nghieng","goc":30,"m":2,"g":10,"mu":0.2,"chieu":"xuong","kq":{"N":17.3,"F_{ms}":3.46}}`. `chieu` là chiều chuyển động (`len` / `xuong`); lực dọc mặt dốc thêm `"F":…,"chieu_F":"len"` (lực căng thêm `"ten_F":"T"`); đứng yên: `"dung_yen":true`; chạy đều: `"deu":true`.
 - Ném: `{"loai":"nem","v0":20,"goc":0,"h":45,"g":10,"t":2,"kq":{"t":3,"L":60}}`
-- Vectơ chung gốc: `{"loai":"vecto","vt":[{"ten":"F_1","do_lon":6,"huong":60},{"ten":"F_2","do_lon":8,"huong":0}],"tong":"F","kq":{"F":12.2}}`; ba lực cân bằng thêm `"can_bang":true`, bỏ `tong`.
+- Lực đặt ở nhiều điểm của một thanh (hai lực song song, moment lực, ngẫu lực, đòn bẩy): `{"loai":"thanh","dv":"cm","luc":[{"ten":"F_1","do_lon":18,"x":0,"chieu":"len"},{"ten":"F_2","do_lon":6,"x":30,"chieu":"len"}],"tong":"F","kq":{"F":24,"d_1":7.5,"d_2":22.5}}`. `x` là vị trí điểm đặt dọc thanh; có trục quay thì thay `tong` bằng `"truc":{"ten":"O","x":20},"can_bang":true`; ngẫu lực: `"ngau_luc":true`; lực xiên thay `chieu` bằng `"huong":120`; tên điểm: `"diem":{"A":0,"B":30}`. **Hai lực khác giá không bao giờ khai bằng `vecto`.**
+- Vectơ chung gốc (các lực cùng đặt vào một điểm): `{"loai":"vecto","vt":[{"ten":"F_1","do_lon":6,"huong":60},{"ten":"F_2","do_lon":8,"huong":0}],"tong":"F","kq":{"F":12.2}}`; ba lực cân bằng thêm `"can_bang":true`, bỏ `tong`.
 
 `kq` là các độ lớn đã tính trong lời giải (đơn vị SI, riêng cạnh theo `dv`). Tên lực, tên điểm viết đúng như trong lời giải và trong đề.

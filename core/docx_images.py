@@ -21,6 +21,8 @@ from typing import List, Optional
 
 from PIL import Image as PILImage, ImageEnhance, ImageFilter, ImageOps
 
+from core.question_kind import SAO
+
 TMP_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)),
                        'data', 'uploads', 'docx_images')
 os.makedirs(TMP_DIR, exist_ok=True)
@@ -35,9 +37,9 @@ _EMU_PER_CM = 360000.0
 
 # Nhãn câu: "Câu 12", "Bài 3.", "12." , "12)" — KHÔNG bắt "1.5 kg" (số thập phân)
 _Q_LABEL_RE = re.compile(
-    r'^\s*(?:'
-    r'(?:c[âa]u|b[àa]i)\s*[.:]?\s*(\d{1,3})'
-    r'|(\d{1,3})\s*[.)](?!\d)'
+    r'^\s*(?:' + SAO + r'\s*)*(?:'
+    r'(?:c[âa]u|b[àa]i)\s*[.:]?\s*(?:' + SAO + r'\s*)*(\d{1,3})'
+    r'|(\d{1,3})\s*(?:' + SAO + r'\s*)*[.)](?!\d)'
     r')',
     re.IGNORECASE)
 

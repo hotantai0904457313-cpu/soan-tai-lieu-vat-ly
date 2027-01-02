@@ -48,6 +48,127 @@ _PART_HEAD_RE = re.compile(r'^\s*[*_#]*\s*(?:ph[ầa]n\b|[IVX]+\s*[.)]|[A-D]\s*[
 
 _CAU_RE = re.compile(r'^\s*[*_]*\s*(?:c[âa]u|b[àa]i)\s*\d', re.IGNORECASE)
 
+# ── Câu khó đánh dấu sao, bài tập "Bài n." (02/01/2027) ───────────────────────
+# Thầy gắn * cho câu khó: "Câu 31*." "Câu 31(*):" "*Câu 31." "Câu *31." "Câu 31.*". Dấu ấy không thuộc số câu.
+# Trước đây nhãn có * không được nhận nên chữ của cả câu dồn vào câu đứng trước.
+SAO = r'(?:\(\s*\\?[*＊∗⁎✱✶★☆]{1,3}\s*\)|(?:\\?[*＊∗⁎✱✶★☆]){1,3})'
+_SAO_RE = re.compile(
+    r'^(?P<dau>\s*)(?:(?P<s1>' + SAO + r')\s*)?(?P<nhan>(?:C[âa]u(?:\s*hỏi)?|Bài(?:\s*(?:tập|toán|mẫu))?|Ví\s*dụ|VD|Minh\s*h(?:oạ|ọa))\s*)'
+    r'(?:(?P<s2>' + SAO + r')\s*)?(?P<so>\d{1,3}(?:\.\d{1,3})?)(?:\s*(?P<s3>' + SAO + r'))?(?:(?P<muc>\s*[(\[][^()\[\]\n*★☆]{1,20}[)\]])\s*(?P<s5>' + SAO + r'))?(?P<cham>\s*[.:)])?(?:\s*(?P<s4>' + SAO + r')(?=\s))?', re.I)
+_SAO_TRAN_RE = re.compile(r'^(\s*\d{1,3})\s*' + SAO + r'\s*([.)])(?=\s*\S)')            # "31*. Một thanh…"
+_SAO_TANG_RE = re.compile(r'^(\s*\d{1,2}\.\d{1,3})\s*' + SAO + r'(?=\s*[.:)]?\s*[A-ZÀ-ỸĐ\[$"“(])')      # "1.26* Một thanh…"
+# Markdown của Pandoc: dấu sao thật được viết "\\*", dấu * trần là in đậm / in nghiêng
+_SAO_THAT = r'(?:\(\s*\\?[*★☆]{1,3}\s*\)|(?:\\\*|[＊∗⁎✱✶★☆]){1,3})'
+_SAO_MD_RE = re.compile(
+    r'(?m)^(?P<dau>[ \t>]*(?:\{\{IMG_\d+\}\}[ \t]*|!\[[^\]\n]*\]\([^)\n]*\)(?:\{[^}\n]*\})?[ \t]*)*\**[ \t]*)(?:(?P<s1>' + _SAO_THAT + r')[ \t]*)?'
+    r'(?P<nhan>(?:(?:C[âa]u(?:[ \t]*hỏi)?|Bài(?:[ \t]*(?:tập|toán|mẫu))?|Ví[ \t]*dụ|VD|Minh[ \t]*h(?:oạ|ọa))[ \t]*)?)(?:(?P<s2>' + _SAO_THAT + r')[ \t]*)?'
+    r'(?P<so>\d{1,3}(?:\.\d{1,3})?)(?P<muc>[ \t]*[(\[][^()\[\]\n*★☆]{1,20}[)\]](?=\**[ \t]*' + _SAO_THAT + r'))?(?P<dong1>\**)[ \t]*(?P<s3>' + _SAO_THAT + r')?(?P<dong2>\**)[ \t]*(?P<cham>\\?[.:)])?(?P<dong3>\**)(?:[ \t]*(?P<s4>' + _SAO_THAT + r')(?=\**[ \t]))?', re.I)
+
+
+def bo_sao(line: str) -> str:
+    """Dòng mở câu có dấu sao → cùng dòng ấy với nhãn thường ("Câu 31*. Một…" → "Câu 31. Một…"). Dòng khác: trả nguyên."""
+    m = _SAO_RE.match(line or '')
+    if m and (m['s1'] or m['s2'] or m['s3'] or m['s4'] or m['s5']):
+        return m['dau'] + m['nhan'] + m['so'] + (m['muc'] or '') + (m['cham'] or ' ') + line[m.end():]
+    return _SAO_TANG_RE.sub(r'\1', _SAO_TRAN_RE.sub(r'\1\2', line)) if line else line
+
+
+def bo_sao_md(md: str) -> str:
+    """Như bo_sao nhưng cho cả văn bản Markdown Pandoc đổi từ file Word ("**Câu 31\\*.** Một…"), chạy trước mọi bước khác."""
+    def _doi(m):
+        if not (m['s1'] or m['s2'] or m['s3'] or m['s4']) or not (m['nhan'] or m['cham']):
+            return m.group(0)
+        return m['dau'] + m['nhan'] + m['so'] + (m['muc'] or '') + m['dong1'] + m['dong2'] + (m['cham'] or ' ') + m['dong3']
+    return _SAO_MD_RE.sub(_doi, md or '')
+
+
+_BAI_DAU = r'^\s*(?:Bài|BÀI)(?:\s*(?:tập|toán|TẬP|TOÁN))?\s*(\d{1,3})\s*(\([^()\n]{1,40}\))?\s*'
+_BAI_RE = re.compile(_BAI_DAU + r'[.:)]\s*(?=\S)(.+)', re.S)
+_BAI_TRO_RE = re.compile(_BAI_DAU + r'[.:)]?\s*$')                                     # "Bài 1." đứng riêng một dòng, đề ở dòng dưới
+# "Tính chất sóng", "Tính tương đối", "Tìm hiểu", "Nêu được": không phải lời yêu cầu; "Tính từ thông", "Tính năng lượng", "Tính cảm ứng từ" thì phải
+_KHONG_TINH = r'(?!\s+(?:được|hiểu|tương\s*đối|chất|(?:hạt|sóng)\s+của|đàn\s*hồi|dẫn\s*(?:điện|nhiệt)|thuận\s*nghịch|bền\s*vững|phóng\s*xạ|toán|tuần\s*hoàn|quán\s*tính)(?!\w))'
+_VIEC = r'(?:Tính|Tìm|Xác\s*định|Chứng\s*minh|Giải\s*thích|So\s*sánh|Vẽ|Viết|Nêu|Hãy|Biểu\s*diễn|Phát\s*biểu|Trình\s*bày|Đổi|Quan\s*sát|Kể|Phân\s*tích|Lập|Chỉ\s*ra|Chọn|Phân\s*biệt|Ước\s*lượng|Thiết\s*kế)'
+_MO_VIEC_RE = re.compile(r'^(?:[a-e]\s*[.)]\s*)?' + _VIEC + _KHONG_TINH + r'(?!\w)')
+_YEU_CAU_RE = re.compile(r'\?|(?<!\w)(?:' + _VIEC + r'|Hỏi)' + _KHONG_TINH + r'(?!\w)|(?<!\w)(?:bao\s*nhiêu|hãy)(?!\w)'
+                         r'|(?:[,;:]|(?<!\w)(?:và|[a-e]\)))\s*(?:tính|tìm|hỏi|xác\s*định|chứng\s*minh|giải\s*thích|vẽ|viết)' + _KHONG_TINH + r'(?!\w)')
+# Mở đầu một đề bài, không bao giờ là tên bài học ("Hai loại điện tích", "Từ trường đều", "Ném ngang", "Đồ thị vận tốc" thì có thể)
+_VAT = (r'(?:vật|xe|ô\s*tô|người|em|bạn|học\s*sinh|quả|viên|hòn|chiếc|thanh|dây|sợi|lò\s*xo|con\s*lắc|tấm|khối|bình|ống|đoạn|bóng|đèn|nguồn|pin|acquy|tụ|điện\s*tích|điện\s*trở|hạt|chất\s*điểm|lực|địa\s*điểm|điểm|máy|tàu|đoàn'
+        r'|thuyền|ca\s*nô|vệ\s*tinh|đĩa|bánh|vòng|khung|cuộn|sóng|lượng|mẫu|cốc|ấm|bếp|miếng|thỏi|cục|mảnh|bản|kiện|thùng|hộp)')
+_MO_DANH_RE = re.compile(r'^(?:Một(?!\s+(?:số|vài|chiều)(?!\w))|(?:Hai|Ba|Bốn)\s+' + _VAT + r'|Cho|Người\s+ta|Từ\s+(?:độ\s*cao|một|đỉnh|mặt\s*đất|miệng|trên|điểm|vị\s*trí|trạng\s*thái|đồ\s*thị|hình|tầng|mái|[A-Z$\d]\S*)'
+                         r'|Trong|Trên|Tại|Khi|Để|Nếu|Đặt|Treo|Thả|Dùng|Lúc|Em|Bạn|Ông|Bà|Cô|Chú|Biết|Hình\s+(?:bên|vẽ|dưới|ảnh|trên|\d\S*)|Đồ\s*thị\s+(?:bên|ở|dưới|trên|hình|sau|trong)'
+                         r'|Ném\s+(?:một|vật|quả|ngang\s+(?:một|vật|quả|từ)|xiên\s+(?:một|vật|quả)|thẳng))(?!\w)')
+_MO_CHAC_RE = re.compile(r'^(?:Một(?!\s+(?:số|vài|chiều)(?!\w))|Cho|Người\s+ta|Đặt|Treo|Thả|Trên|Tại|Nếu|Biết|Em|Bạn|Ông|Bà|Cô|Chú)\s+\S+\s+\S')     # không tên bài nào mở đầu như vậy
+_SO_LIEU_RE = re.compile(r'\d\s*(?:°|%|⁰|º)|\d[\d.,]*\s*(?:\\[,; ]|~|\$)?\s*(?:\\(?:text|mathrm)\s*\{\s*)?(?:cm|dm|mm|km|nm|μm|µm|m|kg|g|mg|tấn|s|ms|h|phút|giây|giờ|ngày|năm|N|kN|J|kJ|MJ|W|kW|MW|V|kV|mV|A|mA|C|μC|µC|nC|pC|Ω|Hz|kHz|MHz|K|Pa|kPa'
+                         r'|atm|bar|mmHg|lít|ml|l|mol|T|mT|Wb|H|F|μF|µF|pF|eV|MeV|u|rad|vòng|lần|dB)(?![^\W_])|[=≈]\s*[-−–]?\s*(?:\d|\$|\\)|\$[^$]*\d[^$]*\$')
+_KHONG_BAI_RE = re.compile(r'^(?:Ôn\s*tập|Kiểm\s*tra|Đề\s*(?:kiểm|thi|số|cương|ôn|minh)|Luyện\s*tập|Bài\s*tập|Thực\s*hành|Tổng\s*kết|Chuyên\s*đề|Chủ\s*đề|Tìm\s*hiểu|L[ýí]\s*thuyết|Tóm\s*tắt|Hệ\s*thống|Phương\s*pháp|Giới\s*thiệu|Mở\s*đầu)(?!\w)', re.I)
+# Dòng mở một khối khác: đề của bài đang xét dừng ở đây
+_NHAN_KE_RE = re.compile(r'^\W*(?:(?:C[âa]u(?:\s*hỏi)?|Bài(?:\s*(?:tập|toán))?|BÀI|VD|Minh\s*h(?:oạ|ọa))\s*\d|Ví\s*dụ|VÍ\s*DỤ|PHẦN|Phần\s+[IVX\d]|Dạng\s*\d|DẠNG|CHỦ\s*ĐỀ|Chủ\s*đề|Phương\s*pháp|L[ýí]\s*thuyết|[IVX]{1,5}\s*[.)]\s|[A-D]\s*[.)]\s)')
+_MUC_SO_RE = re.compile(r'^\W*\d{1,2}\s*[.)]\s+\S')
+
+
+def co_viec(s: str) -> bool:
+    """Chữ có lời yêu cầu của một đề bài (Tính…, Tìm…, ?)."""
+    return bool(_YEU_CAU_RE.search(_nfc(s)))
+
+
+def het_bai(line: str) -> bool:
+    """Dòng này mở mục khác, đề của bài tập đứng trên đã hết: nhãn câu / ví dụ / phần, hoặc mục lý thuyết "2. Quy tắc moment" (mục con
+    "2. Tính lực căng" thì vẫn là của bài)."""
+    t = _nfc(re.sub(r'\*\*', '', line or ''))
+    return bool(_NHAN_KE_RE.match(t) or _MUC_SO_RE.match(t) and not co_viec(t)
+                or re.match(r'^\W*(?:Lời\s*giải|Hướng\s*dẫn|Chú\s*ý|Lưu\s*ý|Ghi\s*nhớ|Nhận\s*xét|Định\s*nghĩa|Kết\s*luận|Công\s*thức)(?!\w)', t))
+
+
+def la_bai_tap(line: str, chac: bool = False, sau=(), truoc: int = None):
+    """Dòng mở một bài tập "Bài 4. Một thanh dầm dài L, nặng 50 kg…" → (số, đề). Không phải: None.
+    Tên bài học cũng viết "Bài 16. Lực tương tác giữa hai điện tích", "Bài 5. Tính tương đối của chuyển động": chỉ nhận khi có dấu hiệu
+    của đề bài (số liệu, lời yêu cầu, câu dài, hết câu) ngay ở dòng ấy hoặc ở các dòng nối tiếp nó. Nhận nhầm tên bài thì cả đoạn lý thuyết
+    bên dưới bị nuốt thành đề, nên không đủ dấu hiệu thì thôi.
+    sau: các dòng đứng dưới. truoc: số của bài tập đang mở ngay trước (Bài 2 rồi tới Bài 3). chac: phải có lời yêu cầu (dò trong lời dẫn)."""
+    dong = bo_sao(_nfc(line))
+    m = _BAI_RE.match(dong) or _BAI_TRO_RE.match(dong)
+    if not m:
+        return None
+    so_bai, de = int(m.group(1)), (m.group(3).strip() if m.re is _BAI_RE else '')
+    than, ke, cho_lam = [], '', False
+    for x in list(sau)[:8]:
+        x = _nfc(re.sub(r'\*\*', '', str(x or ''))).strip()
+        if x and het_bai(x):
+            ke = x
+            break
+        if re.search(r'\w', x):
+            than.append(x)
+        elif re.fullmatch(r'[.…_\s]{8,}', x):             # hàng chấm cho học sinh làm bài: đứng trên nó là đề bài
+            cho_lam = True
+            break
+    if not de and not than:
+        return None
+    tron = de or than.pop(0)
+    while than and re.match(r'(?:[a-zà-ỹđ](?!\s*[.)])|\d[\d.,]*\s*(?:°|%|[a-zµμ]))', than[0]):      # dòng vắt: dòng dưới nối tiếp câu đang viết
+        tron += ' ' + than.pop(0)
+    tron = re.sub(r'\s*\((?:\d+\s*)?(?:tiết|phần|t)\s*[\dIV, –-]*\)\s*$', '', tron, flags=re.I)
+    hoa = [c for c in tron if c.isalpha()]
+    if len(hoa) < 4 or sum(c.isupper() for c in hoa) >= 0.8 * len(hoa) or tron[0].islower() or _KHONG_BAI_RE.match(tron):
+        return None
+    if len(tron) <= 110:
+        from core.bai_sgk import la_ten_bai
+        if la_ten_bai(tron):
+            return None
+    ra = so_bai, ((m.group(2) + ' ') if m.group(2) and de else m.group(2) or '') + de
+    if chac:
+        return ra if co_viec(' '.join([tron, *than])) else None
+    danh, viec = bool(_MO_DANH_RE.match(tron)), bool(_MO_VIEC_RE.match(tron))
+    het = re.search(r'[.;…!]$', tron)
+    if cho_lam or _MO_CHAC_RE.match(tron) or '?' in tron or _SO_LIEU_RE.search(tron) or len(tron) >= 85 or het and (danh or viec or len(tron.split()) >= 10) or tron.endswith(':') and (danh or viec):
+        return ra
+    if truoc is not None and so_bai == truoc + 1 or not viec and co_viec(tron) or than and _MO_VIEC_RE.match(than[0]):
+        return ra
+    duoi = ' '.join(than)
+    if danh and (co_viec(duoi) or _SO_LIEU_RE.search(duoi) or not than):
+        return ra
+    # "Nêu định nghĩa moment lực" mà dòng dưới đã là "Bài 4": một bài ngắn; "Bài toán 1: Viết phương trình dao động" rồi tới phương pháp: tên dạng
+    return ra if viec and (k := _BAI_RE.match(ke)) and int(k.group(1)) == so_bai + 1 else None
+
 
 def _nfc(s: str) -> str:
     return unicodedata.normalize('NFC', s or '')

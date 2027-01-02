@@ -676,6 +676,9 @@ try:
 
     # ───────────────────────── H. FILE WORD CÓ SẴN (GĐ 4) ─────────────────────────
     print('H. Từ file Word có sẵn: giữ nguyên MathType / Equation / hình')
+    from tai_lieu.quet_word import _CAU as CAU_W
+    sai_sao = [t for t in ('Câu 31*. Một thanh', 'Câu 31(*). Một thanh', 'Câu 31*: Một thanh', 'Bài 4*. Một thanh', 'Câu *31. Một thanh', 'Câu 31. Một thanh') if not CAU_W.match(t)]
+    check('câu khó gắn dấu sao (Câu 31*., Câu 31(*).) là một câu riêng', not sai_sao, sai_sao)
     import glob
     import io
     from docx.opc.constants import RELATIONSHIP_TYPE as RT

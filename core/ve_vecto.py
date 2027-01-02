@@ -445,6 +445,104 @@ def _P_trong_kq(m):
     return None if m.get('m') else so((m.get('kq') or {}).get('P'), 'P', False)
 
 
+DV_DAI = {'m': 1, 'dm': .1, 'cm': .01, 'mm': .001}
+
+
+def _so_hieu(ten) -> str:
+    """Chỉ số của một lực để đặt tên cánh tay đòn, moment: F_1 → '1' (d_1, M_1), P → 'P', F đứng một mình → ''."""
+    t = re.sub(r'\\vec|[{}\s\\]', '', str(ten))
+    return t.split('_', 1)[1] if '_' in t else '' if t == 'F' else t
+
+
+def _thanh(m):
+    """Các lực đặt ở những điểm KHÁC NHAU trên một thanh (hợp lực hai lực song song, ngẫu lực, đòn bẩy, quy tắc moment). Mã tự tính vị trí
+    giá của hợp lực (x = ΣFx/ΣF, có dấu: ngược chiều thì nằm ngoài khoảng giữa hai lực), cánh tay đòn, moment."""
+    dv = DV_DAI.get(m.get('dv', 'm'))
+    if dv is None:
+        raise MoTaSai('đơn vị độ dài lạ')
+    al = so(m.get('nghieng', 0), 'góc nghiêng của thanh')
+    if not -90 <= al <= 90:
+        raise MoTaSai('góc nghiêng của thanh phải trong khoảng −90° đến 90°')
+    luc = []
+    for x in m.get('luc') or []:
+        L = so(x.get('do_lon'), x.get('ten', ''))
+        if L <= 0:
+            raise MoTaSai('độ lớn lực phải dương')
+        h = so(x['huong'], 'hướng') if x.get('huong') is not None else 90.0 * -_chieu(x.get('chieu'), 'chieu')
+        luc.append({'ten': str(x['ten']), 'L': L, 'x': so(x.get('x'), f'vị trí của {x["ten"]}'), 'h': (h + 180) % 360 - 180})
+    if not 1 <= len(luc) <= 5 or len({x['ten'] for x in luc}) < len(luc):
+        raise MoTaSai('cần 1–5 lực, tên khác nhau')
+    truc, ngau, ten_tong = m.get('truc'), bool(m.get('ngau_luc')), m.get('tong')
+    if truc and ten_tong:
+        raise MoTaSai('đã có trục quay thì bỏ "tong": khi cân bằng, hợp lực còn có phản lực của trục')
+    if not truc and not ngau and not ten_tong and not m.get('can_bang'):
+        raise MoTaSai('cần "truc" (trục quay), "tong" (hợp lực) hoặc "ngau_luc"')
+    F = {x['ten']: cuc(x['L'], x['h']) for x in luc}
+    lon = max(x['L'] for x in luc)
+    sl = {x['ten']: x['L'] for x in luc}
+    # tên cánh tay đòn: theo chỉ số của lực (F_1 → d_1); hai lực cùng chỉ số (P_1 và F_1) thì theo cả tên lực
+    hieu = [_so_hieu(x['ten']) for x in luc]
+    don = {x['ten']: re.sub(r'[{}\s_]', '', x['ten']) if hieu.count(c) > 1 else c for x, c in zip(luc, hieu)}
+    khac = {}                                   # {tên: các giá trị đều là đúng}: "M" là moment của F hay tổng moment; "d_1" của P_1 hay của F_1
+    # moment quanh điểm có vị trí x0 trên thanh: dương = ngược chiều kim đồng hồ
+    quay = lambda x, x0: (x['x'] - x0) * x['L'] * math.sin(math.radians(x['h'] - al))
+    song = all(abs(math.sin(math.radians(x['h'] - luc[0]['h']))) < .002 for x in luc)
+    T = (sum(v[0] for v in F.values()), sum(v[1] for v in F.values()))
+    ra = {'luc': luc, 'vt': F, 'tong': T, 'ten_tong': ten_tong, 'so': sl, 'al': al, 'dv': m.get('dv', 'm'), 'song': song, 'ngau': ngau, 'moc': None, 'don': don, 'khac': khac}
+    xs = [x['x'] for x in luc]
+    if ngau:
+        if len(luc) != 2 or not song or math.cos(math.radians(luc[0]['h'] - luc[1]['h'])) > 0 or abs(luc[0]['L'] - luc[1]['L']) > .01 * lon:
+            raise MoTaSai('ngẫu lực là hai lực song song, ngược chiều, cùng độ lớn')
+        if abs(xs[0] - xs[1]) < 1e-9:
+            raise MoTaSai('hai lực của ngẫu lực không được cùng giá')
+    if truc:
+        x0 = so(truc.get('x'), 'vị trí trục quay')
+        ra.update(moc=x0, ten_moc=str(truc.get('ten') or 'O'))
+        M = [quay(x, x0) * dv for x in luc]
+        for x, mo, c in zip(luc, M, hieu):
+            d = abs(x['x'] - x0) * abs(math.sin(math.radians(x['h'] - al)))
+            for chu, tri in (('d', d), ('M', abs(mo))):
+                if not ngau:
+                    sl[f'{chu}_{don[x["ten"]]}' if don[x['ten']] else chu] = tri
+                for k in {c, don[x['ten']], re.sub(r'[{}\s]', '', x['ten'])} | ({''} if len(luc) == 1 else set()):
+                    khac.setdefault(f'{chu}_{k}' if k else chu, []).append(tri)
+        khac.setdefault('M', []).append(abs(sum(M)))
+        ra.update(phan_luc=dai(T), con_lai=abs(sum(M)) / max(max(map(abs, M)), 1e-12))
+        if m.get('can_bang') and abs(sum(M)) > .03 * max(map(abs, M)):
+            raise MoTaSai(f'khai cân bằng nhưng tổng moment đối với trục quay còn {vn(abs(sum(M)))} N.m')
+        if len(luc) > 1 and not m.get('can_bang'):
+            sl.setdefault('M', abs(sum(M)))
+    elif ten_tong:
+        if len(luc) < 2 or not song:
+            raise MoTaSai('"tong" ở loại hình thanh chỉ dùng cho các lực song song')
+        u = cuc(1, luc[0]['h'])
+        R = T[0] * u[0] + T[1] * u[1]
+        if abs(R) < 1e-6 * lon:
+            raise MoTaSai('hai lực ngược chiều bằng nhau là ngẫu lực, không có hợp lực')
+        xr = sum(x['x'] * (F[x['ten']][0] * u[0] + F[x['ten']][1] * u[1]) for x in luc) / R
+        ra.update(moc=xr)
+        sl[ten_tong] = abs(R)
+        for x in luc:
+            d = abs(x['x'] - xr) * abs(math.sin(math.radians(x['h'] - al)))
+            sl['d_' + (don[x['ten']] or x['ten'])] = d
+            khac.setdefault('d_' + (_so_hieu(x['ten']) or x['ten']), []).append(d)
+    elif m.get('can_bang') and (dai(T) > .03 * lon or abs(sum(quay(x, xs[0]) for x in luc)) > .03 * lon * (max(xs) - min(xs) or 1)):
+        raise MoTaSai('khai cân bằng nhưng tổng lực hoặc tổng moment khác 0')
+    if len(luc) == 2 and song:
+        gia = abs(xs[0] - xs[1]) * abs(math.sin(math.radians(luc[0]['h'] - al)))
+        sl.setdefault('d', gia)
+        if ngau:                                # ngẫu lực: d là khoảng cách hai giá, không phải cánh tay đòn từ trục tới một lực
+            sl.update(d=gia, M=luc[0]['L'] * gia * dv)
+            khac.update(d=[gia], M=[sl['M']])
+    diem = {str(k): so(v, k) for k, v in (m.get('diem') or {}).items()}
+    dau = [so(v, 'đầu thanh') for v in (m.get('dau') or [])][:2]
+    ra.update(diem=diem, x0=min(xs + list(diem.values()) + dau + ([ra['moc']] if ra['moc'] is not None else [])),
+              x1=max(xs + list(diem.values()) + dau + ([ra['moc']] if ra['moc'] is not None else [])))
+    if ra['x1'] - ra['x0'] < 1e-9:
+        raise MoTaSai('các lực phải đặt ở những điểm khác nhau')
+    return ra
+
+
 def tinh(m):
     """→ {'vt': {tên: (Fx, Fy)}, 'so': {tên: độ lớn, 'goc…': độ}, …} — mọi HƯỚNG do định luật quyết định."""
     loai = m.get('loai')
@@ -587,6 +685,8 @@ def tinh(m):
             ra['so'][m['tong']] = dai(T)
             ra['so']['huong'] = goc_cua(T)
         return ra
+    if loai == 'thanh':
+        return _thanh(m)
     raise MoTaSai(f'loại hình lạ: {loai!r}')
 
 
@@ -658,19 +758,75 @@ def kiem(m, de=None, giai='', sai_so=.03):
         return [f'mô tả sai: {e}']
 
 
+# Đề nói tới lực đặt ở nhiều điểm của một vật rắn: vẽ chung gốc là sai giá
+_MOMENT = re.compile(r'ngẫu lực|mom?en|mômen|cánh tay đòn|trục quay|quanh (?:một )?(?:trục|bản lề|chốt)|điểm tựa|đòn bẩy|bập bênh|khiêng|gánh|tấm ván|giá (?:của )?(?:(?:hai|các) lực|hợp lực|lực)'
+                     r'|lực song song(?!\s*(?:với )?(?:mặt|phương|trục|đường|sàn|dốc))|(?:hai|ba|các|2|3) lực[^.;?]{0,60}song song(?!\s*(?:với )?(?:mặt|phương|trục|đường|sàn|dốc))', re.I)
+_THANH = re.compile(r'(?:thanh|dầm|xà|thước|tấm gỗ)\s+(?:chắn|dầm|cứng|dẹt|mảnh|đồng chất|gỗ|thép|nhẹ|dài|[$]?(?-i:[A-Z]{2})\b)', re.I)
+_VAT_RAN = re.compile(r'đồng chất|trọng tâm|bản lề|tiết diện đều|(?:một|hai) đầu|đầu (?:kia|còn lại|bên|thanh)|tựa (?:vào|trên)|cách (?:đầu|(?-i:[A-Z])\b)', re.I)
+_QUAY_DEU = re.compile(r'vòng\s*/\s*(?:phút|s|giây)|tốc độ góc|tròn đều|quay đều|hướng tâm|chu k[ìỳ]|tần số', re.I)
+_CAN_BANG = re.compile(r'cân bằng|thăng bằng|đứng yên|không (?:bị )?quay|(?:để|cho|giữ)[^.;?]{0,60}nằm (?:ngang|yên)', re.I)
+_CUNG_GIA = re.compile(r'cùng giá|trùng giá|giá[^.;?]{0,40}trùng nhau|cùng nằm trên (?:cùng )?một đường thẳng|đồng quy|chất điểm|cùng (?:một )?điểm đặt|chung (?:một )?(?:điểm đặt|gốc)|(?:hai|2) lực cân bằng|cùng đặt (?:vào|tại) một', re.I)
+
+
+def nhieu_diem_dat(than: str, long: bool = False) -> bool:
+    """Đề nói tới các lực đặt ở những điểm khác nhau của một vật (không cùng giá)? long: chỉ cần nhắc tới một cái thanh là tính
+    (dùng khi đã thấy các vectơ song song nhau)."""
+    than = re.sub(r'\s+', ' ', than or '')
+    if _CUNG_GIA.search(than) or _QUAY_DEU.search(than):
+        return False
+    return bool(_MOMENT.search(than) or _THANH.search(than) and (long or _VAT_RAN.search(than)) and not re.search(r'từ trường|cảm ứng từ|dòng điện', than, re.I))
+
+
+_SO_KEM_DV = re.compile(r'(\d+(?:[.,]\d+)?)(?:\s|\\[,; ]|~|\$)*(?:\\(?:text|mathrm)\s*\{\s*)?([^\W\d_]*)(?=(\s*\}?\s*(?:\^|/|²|³))?)')
+_DV_KHAC = {'N', 'kN', 'kg', 'g', 'mg', 'J', 'kJ', 'W', 'kW', 'C', 'V', 'A', 's', 'Pa', 'Hz', 'T', 'rad', 'tấn', 'giây', 'phút', 'h'}
+
+
+def _do_dai(s) -> tuple:
+    """(các độ dài có ghi đơn vị, tính bằng mét; các con số không kèm đơn vị nào: "lần lượt là 20, 30 cm")"""
+    dai_, tran = set(), set()
+    for x, dv, mu in _SO_KEM_DV.findall(s or ''):
+        v = float(x.replace(',', '.'))
+        k = {**DV_DAI, 'mét': 1, 'met': 1, 'km': 1000}.get(dv)
+        if k and not mu and v:
+            dai_.add(v * k)
+        elif not k and dv not in _DV_KHAC and v:
+            tran.add(v)
+    return dai_, tran
+
+
+def chinh_don_vi(m, de, giai=''):
+    """AI quên hoặc ghi nhầm "dv" của hình lực trên thanh: đơn vị nào làm mọi khoảng cách khớp với đề thì dùng đơn vị ấy."""
+    if m.get('loai') != 'thanh' or not de or not kiem(m, de, giai):
+        return m
+    return next((x for dv in ('cm', 'm', 'dm', 'mm') if dv != m.get('dv') and not kiem(x := {**m, 'dv': dv}, de, giai)), m)
+
+
 def _kiem(m, de, giai, sai_so):
     t = tinh(m)
     loai, loi, khop = m['loai'], [], 0
+    if loai == 'vecto' and len(t['vt']) > 1 and not m.get('truc') and de:
+        vs = list(t['vt'].values())
+        cung_phuong = all(abs(a[0] * vs[0][1] - a[1] * vs[0][0]) < .02 * dai(a) * dai(vs[0]) for a in vs)
+        # một thanh treo hay đặt yên chỉ có trọng lực và một lực đỡ: hai lực cân bằng, cùng giá thật
+        hai_luc = len(vs) == 2 and m.get('can_bang') and dai(t['tong']) < .02 * dai(vs[0]) and not _MOMENT.search(re.sub(r'\s+', ' ', de.split(CHO_CHON)[0]))
+        if cung_phuong and not hai_luc and nhieu_diem_dat(de.split(CHO_CHON)[0], long=True):
+            return ['các lực này song song, đặt ở những điểm khác nhau nên KHÔNG cùng giá: dùng loai "thanh" (khai vị trí "x" của từng lực)']
     if loai == 'vecto' and len(t['vt']) > 1 and not (m.get('tong') or m.get('can_bang') or m.get('truc')):
         return ['hai lực tác dụng lên hai vật khác nhau không được vẽ chung gốc; hai điện tích tương tác thì dùng '
                 'loai "dien" với một cạnh, "tai" là một trong hai điện tích']
     biet = {_ten(k): v for k, v in t['so'].items()}
+    khac = {_ten(k): v for k, v in (t.get('khac') or {}).items()}
     for ten, v in (m.get('kq') or {}).items():
         ten = _ten(ten)
-        if ten not in biet:                         # đại lượng hình không tính (công, thế năng…): bỏ qua
+        if ten not in biet and ten not in khac:     # đại lượng hình không tính (công, thế năng…): bỏ qua; phản lực của trục quay thì đối chiếu được
+            khop += bool(t.get('phan_luc') and m.get('can_bang') and abs(abs(so(v, ten)) - t['phan_luc']) <= sai_so * t['phan_luc'])
             continue
         khop += 1
-        x, ma = so(v, ten), biet[ten]
+        x = so(v, ten)
+        dung_ca = khac.get(ten) or [biet[ten]]
+        if loai == 'thanh' and re.match(r'd(?:_|$)', ten):      # cánh tay đòn: lời giải có thể ghi theo đơn vị khác đề
+            dung_ca = [y * DV_DAI[t['dv']] / k for y in dung_ca for k in DV_DAI.values()]
+        ma = min(dung_ca, key=lambda y: abs(abs(x) - y)) if loai == 'thanh' else dung_ca[0]
         goc = max(abs(ma), max((abs(y) for k, y in biet.items() if not k.startswith(('goc', 'huong'))), default=0) * 1e-3)
         if ten in ('goc', 'huong'):
             sai = abs((x - ma + 180) % 360 - 180) > 2
@@ -691,6 +847,19 @@ def _kiem(m, de, giai, sai_so):
                 that = abs((goc_cua(H[c[0]]) - goc_cua(H[c[1]]) + 180) % 360 - 180)
                 if abs(that - so(so_do.group(1))) > 1:
                     loi.append(f'góc giữa {c[0]} và {c[1]} theo "huong" là {vn(that)}°, nhãn ghi {so_do.group(1)}°')
+    if loai == 'thanh':
+        for x in t['luc']:
+            if re.fullmatch(r'P(?:_\w+)?', _ten(x['ten'])) and abs(x['h'] + 90) > 1:
+                loi.append(f'trọng lực {x["ten"]} phải hướng thẳng đứng xuống dưới ("chieu": "xuong")')
+        than_ = re.sub(r'\s+', ' ', (de or '').split(CHO_CHON)[0])
+        if m.get('truc') and m.get('can_bang') is None and len(t['luc']) > 1 and not t['ngau'] and t['con_lai'] > .03 and 'M' not in {_ten(k) for k in m.get('kq') or {}} and _CAN_BANG.search(than_):
+            loi.append('đề nói vật cân bằng mà tổng moment đối với trục quay khác 0: xem lại "x", "chieu" của các lực rồi khai "can_bang":true')
+        nguoc = re.search(r'(?:ngược|trái) chiều|ngẫu lực', than_, re.I)
+        cung = re.search(r'song song[^.;?]{0,25}cùng chiều|cùng chiều[^.;?]{0,25}song song', than_, re.I)
+        if t['song'] and len(t['luc']) == 2 and not m.get('truc') and bool(nguoc) != bool(cung):
+            trai = math.cos(math.radians(t['luc'][0]['h'] - t['luc'][1]['h'])) < 0
+            if trai != bool(nguoc):
+                loi.append(f'đề nói hai lực {"ngược" if nguoc else "cùng"} chiều, mô tả ghi {"ngược" if trai else "cùng"} chiều')
     if not de or m.get('tuong_trung'):
         return loi
     than = de.split(CHO_CHON)[0]
@@ -700,6 +869,10 @@ def _kiem(m, de, giai, sai_so):
 
     def co(v):
         return _co_trong(v, tap) or _co_trong(v, tap_giai, lech=.02)
+    dai_m, tran = _do_dai(f'{de} {giai}') if loai == 'thanh' else ((), ())
+
+    def co_dai(v):                                  # độ dài phải khớp cả ĐƠN VỊ: "x":0.4 với "dv":"cm" không phải là 40 cm của đề
+        return any(abs(abs(v) * DV_DAI[t['dv']] - y) <= .02 * y for y in dai_m) or any(abs(abs(v) - y) <= .02 * y for y in tran)
     dau, dau_giai, can = dien_tich_trong_de(than), dien_tich_trong_de(giai), []
 
     def soi_dau(ten, v):
@@ -720,6 +893,15 @@ def _kiem(m, de, giai, sai_so):
         soi_dau('q' if 'q' in dau or len(dau) != 1 else next(iter(dau)), so(m['q']))
     elif loai == 'vecto':
         can += [(_ten(x['ten']), so(x['do_lon'])) for x in m['vt']]
+    elif loai == 'thanh':
+        can += [(x['ten'], x['L'], 9.8, 9.81, 10) for x in t['luc']]
+        # khoảng cách: từng cặp giá liền nhau, hoặc từ trục / đầu thanh tới từng lực, phải là số của đề hay của lời giải
+        moc = [t['moc']] if t['moc'] is not None else []
+        vt_ = sorted({x['x'] for x in t['luc']} | set(moc if m.get('truc') else []))
+        for a, b in zip(vt_, vt_[1:]):
+            if not any(co_dai(y - z) for y, z in ((b, a), (a, t['x0']), (b, t['x0']), (a, t['x1']), (b, t['x1'])) if abs(y - z) > 1e-9) and not any(
+                    co_dai(y - z) for y in (a, b) for z in moc if abs(y - z) > 1e-9) and CO_ANH not in de:
+                loi.append(f'khoảng cách {vn(b - a)} {t["dv"]} không thấy trong đề và lời giải: xem lại "x" và "dv"')
     elif loai == 'nghieng':
         len_ = re.search(r'(?:trượt|chuyển động|chạy|leo|lăn|kéo|đẩy|phóng|đi)[^.;?]{0,40}\blên\b', than, re.I)
         xuong = re.search(r'(?:trượt|chuyển động|chạy|lăn|đi|tuột)[^.;?]{0,40}\bxuống\b', than, re.I)
@@ -727,10 +909,10 @@ def _kiem(m, de, giai, sai_so):
             loi.append(f'đề nói vật đi {"lên" if len_ else "xuống"} dốc, mô tả ghi ngược "chieu"')
         if m.get('F') and re.search(r'lực[^.;?]{0,60}(?:nằm ngang|phương ngang)', than, re.I):
             loi.append('lực F nằm ngang: loại hình mặt nghiêng chỉ vẽ lực dọc mặt dốc')
-    if loai not in ('dien', 'vecto'):
+    if loai not in ('dien', 'vecto', 'thanh'):
         can += [(k, so(m[k])) for k in ('goc', 'v0', 'h', 'P', 'm', 'mu', 'F') if m.get(k) not in (None, 0)]
     if CO_ANH not in de:
-        thieu = [k for k, v in can if v and not co(v) and not (k == 'P' and any(co(v / g) for g in (9.8, 9.81, 10)))]
+        thieu = [k for k, v, *g_ in can if v and not co(v) and not ((k == 'P' or g_ and k[:1] in 'PF') and any(co(v / g) for g in (9.8, 9.81, 10)))]
         if thieu:
             loi.append('dữ kiện không thấy trong đề và lời giải: ' + ', '.join(thieu))
     return loi
@@ -765,7 +947,7 @@ def ve(m, duong_ra, dpi=300):
         return r.ve(m, duong_ra, dpi)
     t = tinh(m)
     g = Giay()
-    meo = {'dien': _ve_dien, 'treo': _ve_treo, 'nghieng': _ve_nghieng, 'nem': _ve_nem, 'vecto': _ve_vecto}[m['loai']](g, m, t)
+    meo = {'dien': _ve_dien, 'treo': _ve_treo, 'nghieng': _ve_nghieng, 'nem': _ve_nem, 'vecto': _ve_vecto, 'thanh': _ve_thanh}[m['loai']](g, m, t)
     ra = g.xuat(duong_ra, dpi)
     ra.update(theo_ti_le=not meo, so={k: float(f'{v:.4g}') for k, v in t['so'].items()})
     return ra
@@ -1085,6 +1267,118 @@ def _ve_nem(g, m, t):
         g.duong((qd[i][0], 0), qd[i], PHU, .8, (4, 2.6), z=2)
         g.nhan('H', cong((qd[i][0], 0), (0, qd[i][1] * .3)), (1, 0), DEN, 12.5)
     return False
+
+
+def _ve_thanh(g, m, t):
+    al, luc, moc = t['al'], t['luc'], t['moc']
+    # vị trí trên giấy: dài 6,6 cm (thanh dốc thì ngắn lại cho hình khỏi cao quá); hai mốc liền nhau quá sát thì giãn ra cho đọc được
+    dai_giay = min(6.6, 3.6 / max(abs(math.sin(math.radians(al))), 1e-6))
+    vt_ = sorted({round(x, 9) for x in [t['x0'], t['x1'], *(x['x'] for x in luc), *t['diem'].values(), *([moc] if moc is not None else [])]})
+    k = dai_giay / (vt_[-1] - vt_[0])
+    X, meo = {vt_[0]: 0.0}, False
+    for a, b in zip(vt_, vt_[1:]):
+        d = (b - a) * k
+        meo = meo or d < .95
+        X[b] = X[a] + max(d, .95)
+    cho = lambda x: X[min(X, key=lambda y: abs(y - x))]
+    u, n = cuc(1, al), cuc(1, al + 90)
+    tai = lambda x, lech=0.0: (u[0] * cho(x) + n[0] * lech, u[1] * cho(x) + n[1] * lech)
+    day, le = .09, .28
+    g.da_giac([(u[0] * a + n[0] * b, u[1] * a + n[1] * b) for a, b in ((-le, -day), (X[vt_[-1]] + le, -day), (X[vt_[-1]] + le, day), (-le, day))], '#D5DEEC', NAVY, 1.1, z=2)
+    kv, m2 = _ti_le(list(t['vt'].values()) + ([t['tong']] if t['ten_tong'] else []), 2.4, .5)
+    goc, ngon = {}, {}
+    for x in luc:
+        v = _keo(t['vt'][x['ten']], kv, .5)
+        ben = 1 if v[0] * n[0] + v[1] * n[1] >= 0 else -1          # lực hướng lên đặt ở mặt trên, hướng xuống đặt ở mặt dưới
+        goc[x['ten']] = tai(x['x'], ben * day)
+        ngon[x['ten']] = cong(goc[x['ten']], v)
+        g.vecto(goc[x['ten']], v, NAVY, 1.8, x['ten'])
+        g.tron(goc[x['ten']], .055, NAVY, NAVY, .5)
+    dung = all(abs(abs(x['h']) - 90) < .5 for x in luc)            # mọi lực thẳng đứng: cánh tay đòn là khoảng cách theo phương ngang
+    if t['ten_tong']:
+        v = _keo(t['tong'], kv, .5)
+        ben = 1 if v[1] * n[1] + v[0] * n[0] >= 0 else -1
+        goc[t['ten_tong']] = tai(moc, ben * day)
+        ngon[t['ten_tong']] = cong(goc[t['ten_tong']], v)
+        g.vecto(goc[t['ten_tong']], v, CAM, 2.2, t['ten_tong'])
+        g.tron(goc[t['ten_tong']], .055, CAM, CAM, .5)
+    if m.get('truc'):                                               # trục quay: gối đỡ dưới thanh
+        o = tai(moc, 0)
+        h = tai(moc, -day) if abs(al) < 75 else (o[0], o[1] - day)
+        g.da_giac([h, (h[0] - .26, h[1] - .42), (h[0] + .26, h[1] - .42)], '#FBE6D8', CAM, 1.1, z=3)
+        g.tron(o, .07, 'white', CAM, 1.1)
+    # tên điểm: đặt phía không có mũi tên
+    nhan = {**t['diem'], **({t['ten_moc']: moc} if m.get('truc') else {})}
+    for ten, x in nhan.items():
+        o_do = [y for y in luc if abs(y['x'] - x) < 1e-9]
+        len_ = any(t['vt'][y['ten']][1] > 0 for y in o_do)
+        duoi = any(t['vt'][y['ten']][1] < 0 for y in o_do) or (m.get('truc') and abs(x - moc) < 1e-9)
+        g.nhan('\\text{' + ten + '}', tai(x), (0, -1) if len_ and not duoi else (0, 1) if duoi and not len_ else (.8, .6), DEN, 12.5, cach=day, uu=2)
+    gt = lambda a: vn(a) + '\\text{ ' + t['dv'] + '}'
+    co_so = not m.get('tuong_trung')
+    don = t['don']
+    if dung and abs(al) < 88:                                       # đường ghi kích thước nằm ngang, mỗi khoảng cách một tầng
+        g.che_luoi, TANG, ngang = True, .74, abs(math.cos(math.radians(al)))
+        y_thanh = [tai(x)[1] for x in vt_]
+        cao, thap = max(y_thanh + [p[1] for p in ngon.values()]), min(y_thanh + [p[1] for p in ngon.values()])
+        ben = -1 if cao - max(y_thanh) >= min(y_thanh) - thap else 1
+        y0 = thap - .6 if ben < 0 else cao + .5
+        if m.get('truc') and ben < 0:
+            y0 = min(y0, tai(moc)[1] - .95)
+
+        def kich(a, b, y, s):
+            p, q = sorted((tai(a)[0], tai(b)[0]))
+            g.duong((p + .14, y), (q - .14, y), DEN, .8, tranh=1)
+            g.dau((p, y), (-1, 0), DEN, .19, 3)
+            g.dau((q, y), (1, 0), DEN, .19, 3)
+            g.nhan(s, ((p + q) / 2, y), (0, ben), DEN, 12, uu=0)
+
+        def ten_kt(ten, gia):
+            return f'{ten} = {gt(gia)}' if co_so else ten
+        moc_kt = set()
+        if moc is not None and not t['ngau']:
+            truoc = sorted([x for x in luc if x['x'] < moc - 1e-9], key=lambda x: -x['x'])
+            sau = sorted([x for x in luc if x['x'] > moc + 1e-9], key=lambda x: x['x'])
+            for nhom in (truoc, sau):
+                for i, x in enumerate(nhom):
+                    c = don[x['ten']]
+                    kich(moc, x['x'], y0 + ben * TANG * i, ten_kt(f'd_{{{c}}}' if c else 'd', abs(x['x'] - moc) * ngang))
+                    moc_kt |= {(x['x'], i), (moc, i)}
+            tang = max(len(truoc), len(sau))
+        else:
+            tang = 0
+        if len(luc) == 2 and (t['ngau'] or not m.get('truc')) and (moc is None or t['ngau'] or luc[0]['x'] != luc[1]['x'] and min(x['x'] for x in luc) < moc < max(x['x'] for x in luc)):
+            a, b = luc[0]['x'], luc[1]['x']
+            kich(a, b, y0 + ben * TANG * tang, ten_kt('d', abs(a - b) * ngang))
+            moc_kt |= {(a, tang), (b, tang)}
+        for x in {a for a, _ in moc_kt}:                            # đường gióng từ thanh (hoặc ngọn mũi tên) tới đường kích thước
+            i = max(j for a, j in moc_kt if a == x)
+            o = tai(x)
+            dau_ = [p[1] for ten_, p in ngon.items() if abs(goc[ten_][0] - o[0]) < .12 and (p[1] - o[1]) * ben > 0]
+            tu = (max(dau_) if ben > 0 else min(dau_)) + ben * .05 if dau_ else o[1] + ben * (day + (.5 if m.get('truc') and abs(x - moc) < 1e-9 and ben < 0 else .06))
+            den = y0 + ben * (TANG * i + .1)
+            if (den - tu) * ben > .1:                               # nhãn nằm đè lên đường gióng thì được lót nền trắng
+                g.duong((o[0], tu), (o[0], den), PHU, .7, (3, 2.2), tranh=.02, z=1.2)
+    elif moc is not None and not dung:                              # cánh tay đòn: từ trục hạ vuông góc xuống giá của lực
+        o = tai(moc, 0)
+        for x in luc:
+            h = cuc(1, x['h'])
+            p = tai(x['x'], 0)
+            s = (o[0] - p[0]) * h[0] + (o[1] - p[1]) * h[1]
+            chan = cong(p, h, s)
+            if dai(tru(chan, o)) < .25:
+                continue
+            L = dai(tru(ngon[x['ten']], goc[x['ten']]))
+            g.duong(cong(p, h, min(s, 0) - .3), cong(p, h, max(s, L) + .3), PHU, .8, (4, 2.6), tranh=.5, z=2)
+            g.duong(o, chan, XANH, 1.2, tranh=1, z=3)
+            w = tru(o, chan)
+            w = (w[0] / dai(w) * .17, w[1] / dai(w) * .17)
+            e = (h[0] * .17 * (1 if s < 0 or L > s else -1), h[1] * .17 * (1 if s < 0 or L > s else -1))
+            g.gay([cong(chan, w), cong(cong(chan, w), e), cong(chan, e)], XANH, .9)
+            c = don[x['ten']]
+            r = tru(chan, o)
+            g.nhan(f'd_{{{c}}}' if c else 'd', cong(o, r, .5), (-r[1], r[0]), XANH, 12)
+    return meo or m2
 
 
 def _ve_vecto(g, m, t):

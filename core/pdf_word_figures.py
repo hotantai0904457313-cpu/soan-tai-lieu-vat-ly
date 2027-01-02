@@ -417,6 +417,40 @@ def _decor_xrefs(doc) -> set:
     return out
 
 
+_MO_CACHE: dict = {}
+MO_SANG, MO_TOI_DA = 217, 0.0005     # điểm ảnh sẫm hơn 217/255 mới coi là nhìn thấy; dưới 0,05 % số điểm = ảnh chìm
+
+
+def anh_chim(page, im) -> bool:
+    """Ảnh in CHÌM (logo mờ giữa trang): đặt lên giấy trắng thì gần như không có điểm nào đủ đậm. Đo cả kho 02/01/2027: logo chìm 0,000;
+    hình thật từ 0,042 trở lên. Bộ lọc "ảnh lặp lại" không bắt được nó khi tệp chỉ có 1–2 trang: logo chìm của chính mẫu Lớp lý Thầy Tài
+    bị coi là hình, nuốt chữ nằm trên nó (mất Câu 31, 32) và đẩy hình sang câu khác. Đọc không được → coi như hình thường."""
+    try:
+        doc = page.parent
+        key = (memo.file_id(doc, even_mutated=True) or id(doc), im[0], im[1] if len(im) > 1 else 0)
+        if key in _MO_CACHE:
+            return _MO_CACHE[key]
+        import io
+        from PIL import Image as PILImage
+        a = PILImage.open(io.BytesIO(doc.extract_image(im[0])['image']))
+        g = a.convert('RGB').convert('L')
+        if key[2]:
+            m = PILImage.open(io.BytesIO(doc.extract_image(key[2])['image'])).convert('L')
+            if m.size != g.size:
+                g = g.resize(m.size) if m.size[0] * m.size[1] > g.size[0] * g.size[1] else g
+                m = m if m.size == g.size else m.resize(g.size)
+            g = PILImage.composite(g, PILImage.new('L', g.size, 255), m)
+        elif 'A' in a.getbands():
+            g = PILImage.composite(g, PILImage.new('L', g.size, 255), a.getchannel('A'))
+        toi = sum(g.histogram()[:MO_SANG]) / float(g.size[0] * g.size[1])
+        if len(_MO_CACHE) > 500:
+            _MO_CACHE.clear()
+        _MO_CACHE[key] = toi < MO_TOI_DA
+        return _MO_CACHE[key]
+    except Exception:
+        return False
+
+
 def _raster_rects(page, table_rects, lines) -> list:
     W, H = page.rect.width, page.rect.height
     area = W * H
@@ -452,7 +486,7 @@ def _raster_rects(page, table_rects, lines) -> list:
                 continue                      # logo trong khung tiêu đề, ảnh trong bảng
             if _text_cover(r, lines) >= 0.35:
                 continue                      # ảnh rỗng/trong suốt đè lên đoạn văn
-            if _raster_transparent(page, im[1] if len(im) > 1 else 0):
+            if _raster_transparent(page, im[1] if len(im) > 1 else 0) or anh_chim(page, im):
                 continue
             key = (round(r.x0), round(r.y0), round(r.x1), round(r.y1))
             if key in seen:
@@ -504,6 +538,51 @@ def _scan_raster_rects(page) -> list:
     return rects
 
 
+NHAN_XA = 12.0         # pt: nhãn rời ("O", "F", "α") cách hình không quá ngần này thì thuộc hình
+NHAN_THEM = 20.0       # pt: mỗi phía không nới quá ngần này
+_KHONG_NHAN_RE = re.compile(r'^\W*(?:[A-Da-d]\s*[.)]|\d{1,3}\s*[.)]|Câu|Bài)', re.IGNORECASE)
+# Chữ viết trên hình: tên điểm, tên lực, trục "t(s)", số đo "30°" "5 N". Từ tiếng Việt, mẩu có dấu câu ("10 cm.", "đây?", "Giải:", "HẾT", "Ví dụ 5") là chữ của đề.
+_NHAN_HINH_RE = re.compile(r"^(?:[-−–+±]?\s*(?:[A-Za-zΑ-Ωα-ωℓ][′'’]?\d{0,2}[′'’]?|[A-Z]{2,3}|[FPNTQEBvV][a-zđ]{1,3}|[\uf000-\uf8ff]{1,3})(?:\s*\(\s*[^()]{1,6}\s*\))?"
+                           r"|\d?[A-Za-zα-ω]/\d{1,2}|[∆Δ]\s*[A-Za-zα-ωℓ]\d?|[A-Za-zΑ-Ωα-ω]\d?\s*[=<>≤≥]\s*[-−–+]?\s*[\wΑ-Ωα-ω]{1,4}"
+                           r"|[-−–+±]?\s*\d+(?:[.,]\d+)?\s*(?:°|º|%|[A-Za-zμµΩ]{1,3})?|\([^()]{1,3}\)|[^\w\s.,;:?!])$")
+
+
+def om_nhan(page, r, khac=()) -> 'fitz.Rect':
+    """Nới khung của hình vẽ bằng nét để ôm các NHÃN viết bằng chữ nằm sát ngoài nét vẽ (tên điểm "A" "B" "O", "F", "α", "30°"): không có bước
+    này hình bị cắt mất nhãn, còn chữ cái lẻ rơi vào đề. Chữ nằm trong khung bị bỏ khỏi đề nên chỉ nhận mẩu đúng kiểu nhãn hình, đứng riêng,
+    không phải dòng cuối của một đoạn văn. khac: khung các hình khác trên trang, nhãn gần hình nào thuộc hình ấy."""
+    try:
+        dong = [(fitz.Rect(ln['bbox']), nfc(''.join(s.get('text', '') for s in ln.get('spans', []))).strip())
+                for b in page.get_text('dict', flags=TEXT_ONLY).get('blocks', []) for ln in b.get('lines', [])]
+    except Exception:
+        return r
+    dong = [(k, t) for k, t in dong if t and not k.is_empty]
+    nhan, dai = [], []
+    for k, t in dong:
+        t = t.replace('\xa0', ' ').strip()
+        cuoi_doan = len(t) > 1 and any(d.width >= 120 and abs(d.x0 - k.x0) < 3.0 and -2.0 <= (k.y0 - d.y1 if k.y0 > d.y0 else d.y0 - k.y1) < 0.9 * k.height for d, _ in dong)
+        (nhan if _NHAN_HINH_RE.match(t) and not _KHONG_NHAN_RE.match(t) and k.width <= 40 and not cuoi_doan else dai).append(k)
+
+    def cach(a, b):
+        return max(0.0, max(a.x0, b.x0) - min(a.x1, b.x1)), max(0.0, max(a.y0, b.y0) - min(a.y1, b.y1))
+    # mẩu chữ ngắn đi liền một dòng chữ dài ("…thanh" + "AB") là chữ của đề
+    nhan = [k for k in nhan if not any(cach(k, d)[0] < 6.0 and min(k.y1, d.y1) - max(k.y0, d.y0) >= 0.5 * k.height for d in dai)]
+    goc, moi = fitz.Rect(r), fitz.Rect(r)
+    nhan = [k for k in nhan if not any(sum(cach(o, k)) < sum(cach(goc, k)) for o in khac)]
+    for _ in range(2):
+        for k in nhan:
+            gx, gy = cach(moi, k)
+            if gx > NHAN_XA or gy > NHAN_XA or moi.contains(k):
+                continue
+            u = moi | k
+            if max(goc.x0 - u.x0, goc.y0 - u.y0, u.x1 - goc.x1, u.y1 - goc.y1) > NHAN_THEM:
+                continue
+            if any(_inter_area(u, d) > _inter_area(moi, d) + 1.0 for d in dai):
+                continue                      # nới thêm là lấn vào chữ của đề
+            moi = u
+    return moi & page.rect
+
+
 def _vector_rects(page, table_rects, lines) -> list:
     try:
         from core.pdf_figures import extract_vector_figures
@@ -521,7 +600,7 @@ def _vector_rects(page, table_rects, lines) -> list:
             r = fitz.Rect(f['rect']) & page.rect
         except Exception:
             continue
-        if r.is_empty or r.width < MIN_PT or r.height < MIN_PT:
+        if r.is_empty or not f.get('nho') and (r.width < MIN_PT or r.height < MIN_PT):
             continue
         if r.y1 < H * HEADER_FRAC or r.y0 > H * FOOTER_FRAC:
             continue
@@ -530,7 +609,7 @@ def _vector_rects(page, table_rects, lines) -> list:
         if _text_cover(r, lines) >= 0.5:
             continue                          # khung kẻ quanh đoạn văn, không phải hình
         out.append(r)
-    return out
+    return [om_nhan(page, r, [o for o in out if o is not r]) for r in out]
 
 
 def _merge_overlaps(rects: list) -> list:
@@ -816,7 +895,7 @@ def _qnum_pat(num: str):
     """Dòng mở đầu câu số num: "Câu 10." / "**Câu 10:**" / "Bài 10" / "10. …" (trần)."""
     n = re.escape(num)
     return re.compile(r'^\s*(?:\*\*)?\s*(?:(?:Câu(?:\s*hỏi)?|Bài)\s*' + n + r'(?!\d)'
-                      r'|(?:[-•]\s+)?' + n + r'\s*\\?[.)]\s)', re.IGNORECASE)
+                      r'|(?:[-•]\s+)?' + n + r'\s*(?:\(?\\?\*\)?\s*)?\\?[.)]\s)', re.IGNORECASE)
 
 
 def _find_qnum(md_lines: List[str], num: str, cursor: int) -> int:

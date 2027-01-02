@@ -301,6 +301,56 @@ doc, used = run({'m/a': 'hong_chen_rac_1.txt'})
 check(total(doc) == [18, 4, 6] and len(used) == 1 and not getattr(doc, 'import_warning', ''),
       'JSON bị chèn rác → cứu được ngay, không gọi thêm lượt nào', f'{total(doc)} {used}')
 
+# ── 7. Câu có dấu sao, câu AI gom, "Bài n." bị sót (02/01/2027) ──
+print('\n[7] Câu có dấu sao, câu bị gom, "Bài n."')
+
+
+def gon(secs):
+    return [(imp.q_number(x.get('number')), x.get('kind') or '', len(x.get('options') or [])) for s in secs for x in s.get('questions') or []]
+
+
+PA4 = '["A. 1 m.","B. 2 m.","C. 3 m.","D. 4 m."]'
+r = imp._extract_and_parse_json('{"sections":[{"type":"trac_nghiem_lua_chon","label":"I","intro":"","questions":[{"number":30,"text":"Một thanh.","options":' + PA4 + '},{"number":31*,"text":"* Một thanh dài 1 m.","options":' + PA4
+                                + '},{"number":"32(*)","text":"Câu 32(*). Một thanh AO.","options":' + PA4 + '}]}]}')['sections']
+check(gon(r) == [(30, '', 4), (31, '', 4), (32, '', 4)] and [x['text'] for x in r[0]['questions'][1:]] == ['Một thanh dài 1 m.', 'Một thanh AO.'],
+      'AI ghi "number": 31* không có nháy, "32(*)", chép cả nhãn vào đề → vẫn đủ ba câu, đề sạch', str(r)[:300])
+r = imp._extract_and_parse_json('{"sections":[{"type":"trac_nghiem_lua_chon","label":"I","intro":"","questions":[{"number":30,"text":"Một thanh cứng AB.","options":["A. 1 m.","B. 2 m.","C. 3 m.","D. 4 m. Câu 31*. Một thanh dài 1 m",'
+                                '"A. 6 N.","B. 5 N.","C. 4 N.","D. 3 N.\\nCâu 32*. Một thanh AO.","A. 20 N.","B. 10 N.","C. 15 N.","D. 25 N."]}]}]}')['sections']
+check(gon(r) == [(30, '', 4), (31, '', 4), (32, '', 4)], 'AI dồn ba câu làm một → tách lại đủ, mỗi câu bốn phương án', str(gon(r)))
+r = imp._extract_and_parse_json('{"sections":[{"type":"trac_nghiem_lua_chon","label":"I","intro":"","questions":[{"number":30,"text":"Dùng dữ liệu cho câu 30 và Câu 31: Một vật rơi. Như Câu 31: Một xe","options":' + PA4 + '}]}]}')['sections']
+check(gon(r) == [(30, '', 4)], 'lời nhắc "cho câu 30 và Câu 31: …" không bị tách thành câu', str(gon(r)))
+BAI4 = 'Một thanh dầm dài L, nặng 50 kg. Nó được giữ nằm ngang nhờ một sợi dây cáp. Tính lực căng của dây.'
+cau_hoi = lambda n: {'number': n, 'text': f'Câu hỏi số {n} về moment lực là gì trong các câu sau đây', 'options': ['A. a', 'B. b'], 'sub_items': [], 'kind': ''}
+reg = [{'type': 'khac', 'label': '', 'intro': '', 'questions': [{'number': 4, 'text': BAI4, 'options': [], 'sub_items': [], 'kind': '', 'bai': True}]},
+       {'type': 'trac_nghiem_lua_chon', 'label': 'PHẦN I', 'intro': '', 'questions': [cau_hoi(n) for n in range(1, 6)]}]
+for ten, dau in (('bị sót hẳn', []), ('nằm trong lời dẫn', 'intro'), ('bị ghi là ví dụ', [{'type': 'tu_luan', 'label': 'VÍ DỤ', 'intro': '', 'questions': [{'number': 4, 'kind': 'vi_du', 'text': BAI4}]}])):
+    a = [{'type': 'trac_nghiem_lua_chon', 'label': 'PHẦN I', 'intro': 'Bài 4. ' + BAI4 if dau == 'intro' else '', 'questions': [cau_hoi(n) for n in (1, 2, 3, 5)]}]
+    a = (dau if isinstance(dau, list) else []) + a
+    imp._fill_missing_bai(a, reg)
+    imp._fill_missing_cau(a, reg, {1, 2, 3, 4, 5})
+    tat = [x for s in a for x in s['questions']]
+    check(sum(x['text'].startswith('Một thanh dầm') for x in tat) == 1 and sum(x['text'].startswith('Câu hỏi số 4') for x in tat) == 1 and not any('Một thanh dầm' in (s.get('intro') or '') for s in a),
+          f'"Bài 4" {ten}: thành đúng một câu, không lẫn với "Câu 4"', str(gon(a)))
+a = [{'type': 'trac_nghiem_lua_chon', 'label': 'PHẦN I', 'intro': '', 'questions': [cau_hoi(n) for n in (1, 2, 3)]}]
+imp._bu_cau_ca_de(a, reg, [5])
+check([x[0] for x in gon(a) if x[0]][:5] == [1, 2, 3, 4, 5] or sorted(x[0] for x in gon(a)) == [1, 2, 3, 4, 5], 'đọc cả đề một lượt mà thiếu câu → bù đúng câu thiếu từ lớp chữ', str(gon(a)))
+
+a = [{'type': 'tu_luan', 'label': '', 'intro': '', 'questions': [{'number': 1, 'text': r'Đổi đơn vị: $36\,\mathrm{km/h}$ ra $\mathrm{m/s}$; $54\,\mathrm{km/h}$ ra $\mathrm{m/s}$.', 'options': [], 'sub_items': []},
+                                                               {'number': 2, 'text': r'Cho $F_1 = 3\,\mathrm{N}$, $F_2 = 4\,\mathrm{N}$. Tính $F$.', 'options': [], 'sub_items': []}]}]
+reg = [{'type': 'khac', 'label': '', 'intro': '', 'questions': [{'number': 1, 'text': 'Đổi đơn vị: 36 km/h ra m/s; 54 km/h ra m/s.', 'options': [], 'sub_items': [], 'bai': True},
+                                                               {'number': 2, 'text': 'Cho F1 = 3 N, F2 = 4 N. Tính F.', 'options': [], 'sub_items': [], 'bai': True}]}]
+check(imp._fill_missing_bai(a, reg) == [] and len(a[0]['questions']) == 2, 'bài ngắn, toàn công thức mà AI đã đọc đúng: không bị chèn thêm bản thứ hai', str(gon(a)))
+a = [{'type': 'ly_thuyet', 'label': 'I. Moment', 'intro': '1. Định nghĩa moment lực.\nBài 1. Một thanh dài 2 m. Tính moment.\n2. Quy tắc moment: tổng moment bằng không.\n3. Ngẫu lực là hệ hai lực song song ngược chiều.', 'questions': []}]
+imp._bai_trong_loi_dan(a)
+check([x['text'] for s in a for x in s['questions']] == ['Một thanh dài 2 m. Tính moment.'] and 'Quy tắc moment' in a[0]['intro'] and 'Ngẫu lực' in a[0]['intro'], 'bài mẫu nằm giữa lý thuyết: các mục lý thuyết đứng sau nó không bị kéo vào đề', str(a)[:500])
+a = [{'type': 'tu_luan', 'label': '', 'intro': 'Bài 4. Một thanh AB dài 2 m, nặng 50 N.\n1. Tính moment của trọng lực.\n2. Tính lực căng dây.', 'questions': []}]
+imp._bai_trong_loi_dan(a)
+check('Tính lực căng' in a[0]['questions'][0]['text'] and not a[0]['intro'], 'mục con "1. Tính…", "2. Tính…" vẫn thuộc bài', str(a)[:400])
+LT5 = 'Vận tốc có tính tương đối. Người đứng yên trên tàu vẫn chuyển động so với sân ga.'
+a = [{'type': 'ly_thuyet', 'label': 'Bài 5. Tính tương đối của chuyển động', 'intro': LT5, 'questions': []}, {'type': 'trac_nghiem_lua_chon', 'label': '', 'intro': '', 'questions': [cau_hoi(1)]}]
+reg = [{'type': 'khac', 'label': '', 'intro': '', 'questions': [{'number': 5, 'text': 'Tính tương đối của chuyển động ' + LT5, 'options': [], 'sub_items': [], 'kind': '', 'bai': True}, cau_hoi(1)]}]
+check(imp._fill_missing_bai(a, reg) == [] and len(a) == 2, 'tên bài học và đoạn lý thuyết AI đã đọc đúng: không chèn lại thành câu', str(a)[:400])
+
 # ── Tổng kết ────────────────────────────────────────────────────────
 print(f'\n{"=" * 60}\n{npass} PASS, {len(fails)} FAIL')
 for f in fails:

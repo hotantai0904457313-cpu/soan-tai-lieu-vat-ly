@@ -466,7 +466,7 @@ function renderEditorPanel(doc, opts = {}) {
   }
   updateDocInfoBadge();
   updateTopbarDoc();
-  loadCurriculum().then(updateScopeChip);   // chip phạm vi theo tài liệu đang mở
+  Promise.all([loadCurriculum(), nhanBai()]).then(updateScopeChip);   // chip phạm vi theo tài liệu đang mở
 
   // Bật nút "Thông tin" khi có tài liệu
   const btnInfo = $('btn-doc-info');
@@ -1282,7 +1282,7 @@ async function veHinhChoCau(q, btn) {
   btn.disabled = true; btn.innerHTML = ic('dong-ho') + ' Đang vẽ…';
   try {
     const r = await fetch('/api/ai/figures', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ document: { sections: [{ id: 'tmp', type: 'khac', questions: [gui] }] }, only_ids: [q.id] }) });
+      body: JSON.stringify({ document: { ...await nguCanhGiai(q), sections: [{ id: 'tmp', type: 'khac', questions: [gui] }] }, only_ids: [q.id] }) });
     const d = await r.json().catch(() => ({ error: 'Máy chủ trả lời không hợp lệ' }));
     if (d.error) throw new Error(d.error);
     (d.notices || []).forEach(t => showToast(t, 'warning', 12000));
@@ -1628,11 +1628,31 @@ function currentScope() {
   return (state.currentDoc && state.currentDoc.ai_scope) || { mode: 'khong_rang_buoc' };
 }
 
+// App tự nhận từng câu thuộc bài nào của sách Kết nối tri thức (core/dinh_huong.py, không gọi AI): AI giải theo công thức của bài đó,
+// chỉ vẽ loại hình hợp với bài. {nhan, bai: [{ma, ten, cau}], cua: {id câu: mã bài}, chua_ro}
+async function nhanBai() {
+  const doc = state.currentDoc;
+  state.baiNhan = null;
+  if (!doc) return null;
+  try {
+    const r = await fetch('/api/curriculum/nhan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ document: doc }) });
+    const d = await r.json();
+    if (!d.error && state.currentDoc === doc) state.baiNhan = d;
+  } catch (e) { /* mất kết nối: máy chủ tự nhận lại lúc giải */ }
+  return state.baiNhan;
+}
+
+// Gửi riêng một câu thì câu đó mất ngữ cảnh của cả đề: gửi kèm tên tài liệu, lớp và bài app đã nhận
+async function nguCanhGiai(q) {
+  const d = state.currentDoc || {}, b = await nhanBai(), ma = b && b.cua && b.cua[q.id];
+  return { title: d.title || '', grade: d.grade || null, chapter: d.chapter || '', ai_scope: { ...(d.ai_scope || {}), ...(ma ? { bai: { [q.id]: ma } } : {}), ...(b && b.xa && b.xa.length ? { xa: b.xa } : {}) } };   // xa: cả đề học tới chương nào
+}
+
 function updateScopeChip() {
   const chip = $('scope-chip');
   if (!chip) return;
   const s = currentScope();
-  let label = 'Không ràng buộc';
+  let label = 'tự nhận theo sách' + (state.baiNhan && state.baiNhan.nhan ? ' (' + state.baiNhan.nhan + ')' : '');
   if (s.mode === 'tuy_chinh') {
     label = 'Tùy chỉnh';
   } else if (s.mode === 'chuong_trinh' && s.grade) {
@@ -1734,8 +1754,15 @@ let scopePreviewTimer = null;
 function scopePreview() {
   const wrap = $('scope-preview-wrap');
   const scope = scopeCollect();
-  if (scope.mode === 'khong_rang_buoc') { wrap.style.display = 'none'; return; }
   clearTimeout(scopePreviewTimer);
+  const nhan = $('scope-preview-nhan');
+  if (nhan) nhan.textContent = scope.mode === 'khong_rang_buoc' ? 'App nhận ra các câu thuộc:' : 'Đoạn ràng buộc sẽ gửi cho AI:';
+  if (scope.mode === 'khong_rang_buoc') {
+    const b = state.baiNhan;
+    $('scope-preview').textContent = !b ? '' : [...b.bai.map(x => `${x.ten}: ${x.cau.length} câu`), ...(b.chua_ro ? [`Chưa rõ bài: ${b.chua_ro} câu (AI giải theo đề)`] : [])].join('\n');
+    wrap.style.display = b && (b.bai.length || b.chua_ro) ? 'block' : 'none';
+    return;
+  }
   scopePreviewTimer = setTimeout(async () => {
     try {
       const r = await fetch('/api/curriculum/preview', {
@@ -1979,9 +2006,7 @@ async function solveOne(q, card, btn) {
   const sec = (state.currentDoc?.sections || []).find(s => (s.questions || []).includes(q));
   const ngan = sec?.type === 'tra_loi_ngan';
   const miniDoc = {
-    title: state.currentDoc?.title || '',
-    // Giữ phạm vi kiến thức — thiếu dòng này thì giải từng câu mất ràng buộc
-    ai_scope: state.currentDoc?.ai_scope || {},
+    ...await nguCanhGiai(q),      // phạm vi kiến thức + bài học của câu: thiếu thì giải từng câu mất định hướng
     sections: [{ id: 'tmp', type: ngan ? 'tra_loi_ngan' : 'khac', label: ngan ? sec.label || '' : '', intro: ngan ? sec.intro || '' : '',
                   questions: [sendQ], is_theory: false }]
   };

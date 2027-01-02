@@ -555,8 +555,118 @@ def cau_khong_bi_nham_ly_thuyet():
     check(len(r) == 1 and r[0].y0 <= 111 and r[0].y1 >= 229, f'trục tung nằm đúng lề trái vẫn thuộc đồ thị — {r}')
 
 
+def hinh_vai_net():
+    """02/01/2027: đề moment lực mất hẳn hình thanh ba lực (cao 21 pt) và hình tường – thanh – dây (chỉ ba nét dài); hình quả lắc bị cắt cụt chữ O."""
+    print('0c) Hình đơn giản vẽ bằng vài nét')
+    d = fitz.open()
+    p = d.new_page(width=595, height=842)
+    _chu(p, 50, 60, 'Câu 1. Một thanh chắn đường dài 7,8 m, trọng lượng 2100 N, quay quanh trục O như hình.')
+    p.draw_line((440, 90), (556, 90), color=(0, 0, 1), width=1.5)
+    for x, y in ((442, 100), (472, 105), (556, 97)):                                   # ba mũi tên lực
+        p.draw_line((x, 90), (x, y), color=(0, 0, 1), width=1.5)
+        p.draw_polyline([(x - 4, y - 2), (x, y + 6), (x + 4, y - 2), (x - 4, y - 2)], color=(0, 0, 1), fill=(0, 0, 1))
+    _chu(p, 50, 200, 'Câu 2. Thanh AB gắn vào tường tại A, đầu B nối với tường bằng dây BC. Tính lực căng của dây.')
+    p.draw_line((506, 242), (506, 267), width=1.5)
+    p.draw_line((506, 267), (554, 267), width=1.5)
+    p.draw_line((506, 242), (554, 267), width=1.2)
+    for k in range(17):                                                                # gạch chéo của tường
+        p.draw_line((504, 244 + 1.45 * k), (505.7, 242.3 + 1.45 * k), width=.5)
+    for t, x, y in (('C', 503, 239), ('A', 500, 277), ('B', 556, 270)):
+        _chu(p, x, y, t, 9)
+    _chu(p, 50, 340, 'Câu 3. Chu kì dao động của vật bằng bao nhiêu giây?')
+    p.draw_rect(fitz.Rect(56, 360, 196, 378), width=.5)                                 # ô điền đáp án, góc có chấm vuông như viền bảng của Word
+    for x in (91, 126, 161):
+        p.draw_line((x, 360), (x, 378), width=.5)
+    for x in (56, 91, 126, 161, 196):
+        for y in (360, 378):
+            p.draw_rect(fitz.Rect(x - .25, y - .25, x + .25, y + .25), fill=(0, 0, 0), width=0)
+    _chu(p, 50, 430, 'Khoảng vân được tính bằng công thức sau')
+    p.draw_rect(fitz.Rect(275, 440, 351, 478), color=(.6, .3, .1), fill=(.98, .83, .7), width=2)
+    _chu(p, 290, 462, 'i = λD/a')
+    _chu(p, 50, 520, 'Câu 4. Con lắc gồm quả cầu treo ở đầu dây như hình. Tính góc lệch.')
+    p.draw_line((480, 560), (480, 640), width=1, dashes='[3] 0')
+    p.draw_line((480, 560), (530, 628), width=1.2)
+    p.draw_circle((534, 634), 7, width=1, fill=(.8, .8, .9))
+    p.draw_line((465, 560), (495, 560), width=1.5)
+    _chu(p, 468, 556, 'O', 10)
+    path = os.path.join(tempfile.mkdtemp(), 'vainet.pdf')
+    d.save(path)
+    d.close()
+    with fitz.open(path) as d:
+        r = [fitz.Rect(x) for x in FR.figure_rects(d[0], extra_tables=[])]
+    co = lambda *v: next((x for x in r if fitz.Rect(v).intersects(x)), None)
+    a, b, c = co(440, 88, 556, 110), co(504, 240, 556, 270), co(465, 560, 540, 640)
+    check(a and a.width < 140 and a.height < 40, f'thanh và ba lực cao hơn 20 pt một chút: nhận là hình — {a}')
+    check(b and b.x0 <= 501 and b.y0 <= 234 and b.x1 >= 560, f'tường gạch chéo, thanh, dây: nhận là hình, ôm đủ nhãn A, B, C — {b}')
+    check(c and c.y0 <= 550, f'nhãn O ở mép trên không bị cắt cụt — {c}')
+    check(not co(56, 360, 196, 378), 'ô điền đáp án không phải là hình')
+    check(not co(275, 440, 351, 478), 'khung đóng quanh công thức không phải là hình')
+    check(len(r) == 3, f'không có hình thừa — {r}')
+    # Ca do người soát tìm ra: nới khung ôm nhãn mà nuốt chữ của đề, dấu căn nhiều nét, bốn hình phương án sát nhau
+    from core import importer as IM
+
+    def do_thi(p, x, y, w=90, h=70):
+        p.draw_line((x, y + h), (x + w, y + h))
+        p.draw_line((x, y + h), (x, y))
+        p.draw_line((x, y), (x + 3, y + 7))
+        p.draw_bezier((x, y + h), (x + 20, y), (x + 50, y + h), (x + w - 10, y + 5))
+
+    def trang(ve):
+        d = fitz.open()
+        p = d.new_page(width=595, height=842)
+        _chu(p, 60, 80, 'Câu 1. Một thanh đồng chất có khối lượng m được giữ cân bằng như hình vẽ bên dưới. Tính', 12)
+        _chu(p, 60, 95, 'lực căng của dây treo biết góc hợp bởi dây với thanh là 30 độ và gia tốc trọng trường là', 12)
+        ve(p)
+        path = os.path.join(tempfile.mkdtemp(), 'ca.pdf')
+        d.save(path)
+        d.close()
+        with fitz.open(path) as d:
+            return [fitz.Rect(x) for x in FR.figure_rects(d[0], extra_tables=[])], [x[0].replace('\xa0', ' ') for x in IM._pdf_page_items(d, 0, save_images=False)]
+    mat = []
+    for t, y in (('10 cm.', 116), ('đây?', 116), ('bằng', 116), ('Giải:', 202), ('HẾT', 202), ('Ví dụ 5', 202), ('Ví dụ 5:', 202), ('10 m', 116)):
+        r, chu = trang(lambda p: (_chu(p, 60, y, t, 12), do_thi(p, 62, 122 if y < 150 else 115)))
+        if len(r) != 1 or t not in ' '.join(chu):
+            mat.append((t, r, chu[-2:]))
+    check(not mat, f'mẩu chữ của đề đứng sát hình không bị coi là nhãn hình — {mat}')
+
+    def can(p):
+        _chu(p, 60, 142, 'Thời gian rơi của vật là t =', 12)
+        for s in ((205, 140, 208, 138), (208, 138, 212, 155), (212, 155, 217, 122), (217, 122, 265, 122), (220, 138, 263, 138)):
+            p.draw_line(s[:2], s[2:])
+        _chu(p, 235, 134, '2h', 12)
+        _chu(p, 238, 152, 'g', 12)
+    r, chu = trang(can)
+    check(not r and '2h' in ' '.join(chu), f'dấu căn vẽ bằng nhiều nét không phải là hình — {r} {chu[-2:]}')
+
+    def bon(p):
+        for i in range(4):
+            x = 72 + i * 112
+            do_thi(p, x, 140, 92, 60)
+            for t, a, b in (('t', x + 93, 204), ('x', x - 9, 145), ('O', x - 9, 210), ('ABCD'[i] + '.', x + 41, 232)):
+                _chu(p, a, b, t, 10)
+    r, _ = trang(bon)
+    r.sort(key=lambda x: x.x0)
+    check(len(r) == 4 and all(a.x1 <= b.x0 + 4 for a, b in zip(r, r[1:])), f'bốn hình phương án sát nhau: nhãn hình nào về hình ấy — {r}')
+    im = PILImage.new('RGB', (160, 160), 'white')                                        # logo in chìm: chỉ xám rất nhạt
+    ImageDraw.Draw(im).ellipse((10, 10, 150, 150), outline=(236, 236, 240), width=14)
+    buf = io.BytesIO()
+    im.save(buf, 'PNG')
+    d = fitz.open()
+    p = d.new_page(width=595, height=842)
+    _chu(p, 50, 60, 'Câu 1. Một vật dao động điều hoà. Đồ thị li độ theo thời gian như hình bên. Tính chu kì.')
+    p.insert_image(fitz.Rect(200, 300, 400, 500), stream=buf.getvalue())
+    p.insert_image(fitz.Rect(380, 80, 560, 200), stream=graph_png())
+    path = os.path.join(tempfile.mkdtemp(), 'chim.pdf')
+    d.save(path)
+    d.close()
+    with fitz.open(path) as d:
+        r = [fitz.Rect(x) for x in FR.figure_rects(d[0], extra_tables=[])]
+    check(len(r) == 1 and r[0].y1 < 220, f'logo in chìm chỉ có ở một trang cũng không thành hình của câu — {r}')
+
+
 def main():
     ly_thuyet_xen_vi_du()
+    hinh_vai_net()
     cau_khong_bi_nham_ly_thuyet()
     tmp = tempfile.mkdtemp()
     pdf = os.path.join(tmp, 'de_gia.pdf')

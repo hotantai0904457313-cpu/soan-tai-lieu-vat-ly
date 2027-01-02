@@ -768,25 +768,27 @@ def api_ai_figures():
     ts, loi = _levels_args(request.get_json(force=True, silent=True))
     if loi:
         return loi
-    from core import hinh_giai as HG
+    from core import dinh_huong as DH, hinh_giai as HG
     from core.ai_solver import _SolveRoute, _HinhRoute
     from core.shared_stem import context_for
     (doc, *keys), kw = ts
-    can = []
+    can, loai, bai = [], {}, DH.nhan_bai(doc)
     for s in doc.sections:
         for q in s.questions:
             de = HG.de_day_du(q, context_for(s, q)[0] or q.shared_context)
-            chon = q.id in kw['only_ids'] if kw['only_ids'] else HG.can_hinh(de) == 2 and not q.solution_images
+            # Thầy bấm vẽ đúng câu này mà chữ của đề không khớp loại nào: cho mọi loại, mã vẫn đối chiếu với đề rồi mới vẽ
+            loai[q.id] = DH.loai_hinh(de, bai.get(q.id, '')) or list(HG.DONG_LOAI)
+            chon = q.id in kw['only_ids'] if kw['only_ids'] else DH.muc_hinh(de, bai.get(q.id, ''))[0] == 2 and not q.solution_images
             if chon and (q.ai_solution or '').strip():
                 can.append((q.id, de, q.ai_solution, ''))
     if not can:
         return jsonify({'error': 'Không có câu nào cần vẽ: câu phải có lời giải trước.'}), 400
     route = _HinhRoute.theo(_SolveRoute(kw['model'], *keys, kw['niner_url']))
-    kq = HG.hoi_ve(can, lambda s, c: route.call((s, c)), cuoi=False)
+    kq = HG.hoi_ve(can, lambda s, c: route.call((s, c)), cuoi=False, loai=loai)
     sai = [(i, de, giai, kq[i][1]) for i, de, giai, _ in can if not kq[i][0] and 'không cần' not in kq[i][1]
            and 'không trả lời' not in kq[i][1]]
     if sai:                                      # khai sai dữ kiện: hỏi lại một lượt kèm chỗ sai
-        kq.update(HG.hoi_ve(sai, lambda s, c: route.call((s, c))))
+        kq.update(HG.hoi_ve(sai, lambda s, c: route.call((s, c)), loai=loai))
     return jsonify({'figures': {i: [im.to_dict()] for i, (im, _l) in kq.items() if im},
                     'hinh_loi': {i: l for i, (im, l) in kq.items() if not im}, 'notices': route.notices})
 
@@ -1056,6 +1058,16 @@ def api_curriculum_preview():
     from core.chuong_trinh import build_scope_prompt, describe_scope
     scope = data.get('scope') or {}
     return jsonify({'text': build_scope_prompt(scope), 'label': describe_scope(scope)})
+
+
+@app.route('/api/curriculum/nhan', methods=['POST'])
+def api_curriculum_nhan():
+    """Câu nào thuộc bài nào của sách Kết nối tri thức (mã tự nhận, không gọi AI): AI sẽ giải theo đúng các bài này."""
+    data = request.get_json(force=True, silent=True) or {}
+    if not isinstance(data.get('document'), dict):
+        return jsonify({'error': 'Thiếu dữ liệu'}), 400
+    from core.dinh_huong import tom_tat
+    return jsonify(tom_tat(Document.from_dict(data['document'])))
 
 
 @app.route('/api/ai/history', methods=['GET'])

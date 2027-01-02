@@ -880,7 +880,9 @@ _FAKE_Q_RE = re.compile(r'^[ \t]*\*{0,2}[ \t]*C[âa]u[ \t]+(\d{1,3})[ \t]*[:.]?[
                         re.IGNORECASE)
 
 
-_CAU_PARA_RE = re.compile(r'(?m)^([^\n]*\S[^\n]*)\n(?=[ \t]*\*\*C[âa]u[ \t]+\d+[.:])')
+_CAU_PARA_RE = re.compile(r'(?m)^([^\n]*\S[^\n]*)\n(?=[ \t]*\*\*C[âa]u[ \t]+\d+(?:\\[*★☆])?[.:])')
+# Câu khó "Câu 31*." / "Câu 31(*):" / "**Câu 31\\*.**": giữ dấu sao trên file Word, nhãn in đậm và mở đoạn mới như mọi câu
+_CAU_SAO_RE = re.compile(r'(?:\*\*)?(?<![\w\\])(C[âa]u[ \t]+\d{1,3})[ \t]*(?:\*\*)?[ \t]*(?:\\?([*★☆])|\([ \t]*\\?([*★☆])[ \t]*\))[ \t]*(?:\*\*)?[ \t]*([.:])(?:[ \t]*\*\*(?!\*))?')
 
 
 def _join_dangling_stems(content: str) -> str:
@@ -1037,10 +1039,11 @@ def _apply_bold_formatting(md_path: Path) -> Path:
     """
     import re
     content = md_path.read_text(encoding="utf-8", errors="replace")
+    content = _CAU_SAO_RE.sub(lambda m: f'**{m[1]}\\{m[2] or m[3]}{m[4]}**', content)
 
     # --- Buoc 0: Câu/Bài/PHẦN — xoa bullet/dau gach phia truoc + xuong 1 dong ---
     # Header de thi: "Câu 1." "Bài 2." "PHẦN I." (â/a, à/a; PHẦN/PHAN), co the co ** boc
-    _HEADER = r'(?:C[aâ]u|B[àa]i)\s+\d+\s*[.:]|PH[ẦA]N\b'
+    _HEADER = r'(?:C[aâ]u|B[àa]i)\s+\d+(?:\\[*★☆])?\s*[.:]|PH[ẦA]N\b'
     # 1) Xoa bullet/dau gach/vach dung ngay truoc header (KHONG dung '*' de khong an ** bold)
     content = re.sub(
         r'[│|\-–—•·▪▸▹►➤◦‣⁃]+[ \t]*(?=\*{0,2}(?:' + _HEADER + r'))',

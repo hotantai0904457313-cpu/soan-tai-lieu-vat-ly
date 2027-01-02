@@ -47,6 +47,7 @@ TESTS = [
     ('test_tai_lieu_app.py', 'tài liệu bài tập trong app: số dòng từng câu, giữ số câu gốc, xem trước, xuất bộ ba, tách bản'),
     ('test_doc_san.py', 'PDF do bộ tài liệu bài tập tạo ra nhập vào app: đề lấy từ bản đọc sẵn, 0 lượt AI, hình đúng câu, chọn trang; MathType / Equation → LaTeX'),
     ('test_hinh_giai.py', 'hình vectơ của lời giải: AI chỉ khai dữ kiện, máy tính và vẽ; khai sai thì không vẽ; hình không lọt sang Bản HS'),
+    ('test_dinh_huong.py', 'giải bài theo đúng bài học của sách Kết nối tri thức: nhận bài từng câu, công thức và phần chưa học gửi kèm, chỉ vẽ loại hình hợp với bài, hai lực song song không vẽ cùng giá (AI giả)'),
     ('test_tong_hop_de.py', 'skill tổng hợp đề ôn: không rơi câu, lọc trùng không gộp nhầm, ma trận báo ô thiếu, mức chỉ in khi duyệt, đáp số tính lại'),
     ('test_rut_khuon.py', 'tạo câu tương tự (GĐ 1): AI viết khuôn (AI giả) sai thì hỏi lại đúng một lần, giải lại không lộ đáp án, chỉ nhận câu khớp, câu lạ thì giữ câu gốc'),
     ('test_de_tuong_tu.py', 'tạo đề tương tự (GĐ 2): câu Đúng–Sai, câu ghép một bộ số, số là sự thật thì khoá, cả đề hiện dần và Dừng được, Đề 2 không mang hình cũ, ra Word và Azota sạch'),

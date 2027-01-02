@@ -30,8 +30,8 @@ _L10 = """
 18|Lực ma sát|Lực ma sát|ma sát; ma sát trượt; ma sát nghỉ; hệ số ma sát
 19|Lực cản và lực nâng|Lực cản, lực nâng|lực cản; lực nâng; chất lưu; tốc độ giới hạn
 20|Một số ví dụ về cách giải các bài toán thuộc phần động lực học|Động lực học|động lực học; phương pháp động lực học
-21|Moment lực. Cân bằng của vật rắn|Moment lực|moment; mômen; momen; ngẫu lực; đòn bẩy; cánh tay đòn; trục quay
-22|Thực hành: Tổng hợp lực|Tổng hợp lực|thí nghiệm tổng hợp lực
+21|Moment lực. Cân bằng của vật rắn|Moment lực|moment; mômen; momen; ngẫu lực; đòn bẩy; cánh tay đòn; trục quay; quay quanh; điểm tựa; bập bênh; bản lề; thanh chắn; cờ lê; cân bằng của vật rắn
+22|Thực hành: Tổng hợp lực|Tổng hợp lực|thí nghiệm tổng hợp lực; hai lực song song; lực song song cùng chiều; song song cùng chiều; song song, cùng chiều; gánh; khiêng
 23|Năng lượng. Công cơ học|Công cơ học|công cơ học; công của lực; thực hiện công; sinh công; chuyển hoá năng lượng
 24|Công suất|Công suất|công suất
 25|Động năng, thế năng|Động năng, thế năng|động năng; thế năng; mốc thế năng
@@ -114,6 +114,13 @@ def _doc(s):
 BAI = {10: _doc(_L10), 11: _doc(_L11), 12: _doc(_L12)}
 
 
+def la_ten_bai(s: str) -> bool:
+    """Chữ này là TÊN một bài học của sách (không tính số bài), không phải đề bài: "Định luật 1 Newton", "Moment lực. Cân bằng của vật rắn"."""
+    chi = lambda x: re.sub(r'[^0-9a-zà-ỹđ]+', '', _gon(x))
+    s = chi(s)
+    return len(s) >= 6 and any(s == t or (len(s) >= 12 and (t.startswith(s) or s.startswith(t) and len(s) <= len(t) + 12)) for t in _TEN)
+
+
 def ma_bai(lop: int, so: int) -> str:
     return f'L{int(lop)}-B{int(so):02d}'
 
@@ -151,6 +158,7 @@ def _gon(s: str) -> str:
     return re.sub(r'\s+', ' ', s)
 
 
+_TEN = [re.sub(r'[^0-9a-zà-ỹđ]+', '', _gon(b['ten'])) for ds in BAI.values() for b in ds]
 _KHOA = {lop: [(b['so'], [_gon(k) for k in b['khoa']] + [_gon(b['ten'])]) for b in ds] for lop, ds in BAI.items()}
 
 

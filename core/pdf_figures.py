@@ -164,6 +164,59 @@ def _is_faint(d) -> bool:
         return False
 
 
+# ── Hình đơn giản vẽ bằng VÀI NÉT (thanh và các lực, tường và dây treo) ──────
+# 02/01/2027: đề moment lực mất hình Câu 23 (thanh 114 pt, ba lực, cao 21 pt) và Câu 4 (tường gạch chéo, thanh, dây: 50 × 25 pt, chỉ 3 nét
+# dài) vì bộ lọc đòi hình cao và rộng ≥ 40 pt, ≥ 4 nét. Hình loại này được nhận khi có nét CHÉO / cong / mũi tên đi với một nét dài,
+# và không phải chữ, công thức, khung, gạch phân số.
+_NHO_DAI, _NHO_HEP = 40.0, 12.0      # pt: cạnh dài, cạnh ngắn nhỏ nhất của hình đơn giản
+
+
+def _net(d, box: Box) -> dict:
+    """Đặc điểm một nét vẽ: cheo (độ dài đoạn chéo lớn nhất), cong, mui (đầu mũi tên tô đặc), chu (giống con chữ vẽ bằng nét), dai."""
+    w, h = box[2] - box[0], box[3] - box[1]
+    cheo = cong = doan = 0.0
+    try:
+        for it in d.get('items') or []:
+            if it[0] == 'l':
+                dx, dy = abs(it[1].x - it[2].x), abs(it[1].y - it[2].y)
+                doan += 1
+                if dx > 2.0 and dy > 2.0:
+                    cheo = max(cheo, (dx * dx + dy * dy) ** 0.5)
+            elif it[0] == 'c':
+                cong += 1
+            elif it[0] == 'qu':
+                doan += 4
+    except Exception:
+        pass
+    to = bool(d.get('fill')) and max(w, h) <= 16.0
+    return {'box': box, 'dai': max(w, h), 'cheo': cheo, 'cong': cong, 'mui': to and not cong and cheo > 0 and 2 <= doan <= 9,
+            'chu': to and (cong >= 2 or doan > 9) and max(w, h) < _TINY_PT + 2}
+
+
+def _hinh_vai_net(box: Box, net: list, vun: list, chu: list) -> bool:
+    """Cụm nét nhỏ này có phải một hình đơn giản không. vun: gạch CHÉO < 3 pt (mặt tường, mặt đất); chu: khung từng từ trên trang.
+    Chỉ toàn nét ngang, nét dọc là khung, ô điền đáp án, mẩu bảng (viền bảng của Word còn kèm các chấm vuông ở góc): không phải hình."""
+    w, h = box[2] - box[0], box[3] - box[1]
+    if max(w, h) < _NHO_DAI or min(w, h) < _NHO_HEP:
+        return False
+    n_vun = sum(1 for v in vun if v[0] >= box[0] - 3 and v[2] <= box[2] + 3 and v[1] >= box[1] - 3 and v[3] <= box[3] + 3)
+    if sum(1 for x in net if x['chu']) > 1 or not any(x['dai'] >= 20.0 for x in net):
+        return False
+    cheo = max((x['cheo'] for x in net if not x['chu']), default=0.0)
+    if len(net) + n_vun < 4 and not (len(net) >= 3 and cheo >= 20.0):
+        return False
+    if not (cheo >= 8.0 or any(x['mui'] for x in net) or any(x['cong'] and not x['chu'] and x['dai'] >= 8.0 for x in net) or n_vun >= 6):
+        return False
+    if h <= 48 and not n_vun and not any(x['mui'] or x['cong'] and not x['chu'] for x in net):
+        for g in net:                      # dấu căn vẽ bằng nhiều nét: gạch trên nối vào đầu trên của nét chéo, chữ nằm dưới gạch ấy
+            a = g['box']
+            if a[3] - a[1] < 3.0 and a[2] - a[0] >= 10.0 and any(x['cheo'] >= 8.0 and abs(x['box'][2] - a[0]) < 3.0 and abs(x['box'][1] - a[1]) < 3.0 for x in net) \
+                    and any(a[0] <= (c[0] + c[2]) / 2 <= a[2] and a[1] - 1 <= (c[1] + c[3]) / 2 <= box[3] + 2 for c in chu):
+                return False
+    phu = sum(_inter_area(box, c) for c in chu)
+    return phu <= 0.18 * _area(box)        # chữ nằm kín bên trong: công thức có căn, khung chữ
+
+
 # ── Hàm chính ────────────────────────────────────────────────────────────
 
 _RULE_W_FRAC = 0.45       # đường ngang dài ≥ 45 % trang và có ≥ 1 đường nữa thẳng hàng với nó
@@ -238,6 +291,8 @@ def extract_vector_figures(page, table_rects=(), text_lines=None, zoom=3.0,
             drawings = []
 
         prims: List[Tuple[Box, int, int]] = []   # (bbox, số primitive, là nét bé?)
+        net: List[dict] = []                     # đặc điểm từng nét, cùng thứ tự với prims
+        vun: List[Box] = []                      # gạch chéo cụt < 3 pt
         for d in drawings:
             try:
                 box = _as_box(d.get('rect') if isinstance(d, dict) else getattr(d, 'rect', None))
@@ -249,6 +304,8 @@ def extract_vector_figures(page, table_rects=(), text_lines=None, zoom=3.0,
             w, h = box[2] - box[0], box[3] - box[1]
             # bỏ chấm/điểm nhỏ (cả 2 chiều đều bé) — GIỮ đường mảnh (trục toạ độ)
             if w < 3.0 and h < 3.0:
+                if w > 0.8 and h > 0.8 and isinstance(d, dict) and len(d.get('items') or []) == 1 and d['items'][0][0] == 'l':
+                    vun.append(box)            # gạch chéo cụt
                 continue
             # bỏ nét mờ/vô hình (watermark) — nếu không nó nối các hình lại làm một
             if drop_faint and isinstance(d, dict) and _is_faint(d):
@@ -264,17 +321,19 @@ def extract_vector_figures(page, table_rects=(), text_lines=None, zoom=3.0,
                 n = 0
             tiny = 1 if max(w, h) < _TINY_PT else 0
             prims.append((box, max(1, n), tiny))
+            net.append(_net(d, box) if isinstance(d, dict) else {'box': box, 'dai': max(w, h), 'cheo': 0.0, 'cong': 0, 'mui': False, 'chu': False})
 
         bo = _layout_lines(prims, page_rect[2] - page_rect[0],
                            [t for t in (_as_box(t) for t in (text_lines or ())) if t])
         if bo:
+            net = [x for k, x in enumerate(net) if k not in bo]
             prims = [p for k, p in enumerate(prims) if k not in bo]
         if not prims:
             return out
 
         # ── 2. Gộp cụm tham lam (fixpoint, tối đa 20 lượt) ───────────
-        #    cluster = [bbox, n_primitive, n_rect, n_rect_bé]
-        clusters: List[List[Any]] = [[b, n, 1, t] for (b, n, t) in prims]
+        #    cluster = [bbox, n_primitive, n_rect, n_rect_bé, các nét]
+        clusters: List[List[Any]] = [[b, n, 1, t, [x]] for (b, n, t), x in zip(prims, net)]
         for _ in range(20):
             merged_any = False
             i = 0
@@ -288,6 +347,7 @@ def extract_vector_figures(page, table_rects=(), text_lines=None, zoom=3.0,
                         clusters[i][1] += clusters[j][1]
                         clusters[i][2] += clusters[j][2]
                         clusters[i][3] += clusters[j][3]
+                        clusters[i][4] += clusters[j][4]
                         clusters.pop(j)
                         merged_any = True
                     else:
@@ -301,12 +361,19 @@ def extract_vector_figures(page, table_rects=(), text_lines=None, zoom=3.0,
         tlines = [t for t in (_as_box(t) for t in (text_lines or ())) if t]
 
         keep: List[Tuple[Box, int]] = []
-        for box, n, n_rect, n_tiny in clusters:
+        nho: set = set()                       # hình đơn giản (_hinh_vai_net)
+        tu: Optional[list] = None              # khung từng từ, chỉ lấy khi cần
+        for box, n, n_rect, n_tiny, cac in clusters:
             w, h = box[2] - box[0], box[3] - box[1]
-            if n < min_paths:
-                continue
-            if w < min_size or h < min_size:
-                continue                       # gạch chân / đường kẻ lẻ
+            if n < min_paths or w < min_size or h < min_size:
+                # gạch chân / đường kẻ lẻ — trừ hình đơn giản vẽ bằng vài nét
+                if max(w, h) < _NHO_DAI or min(w, h) < _NHO_HEP:
+                    continue
+                if tu is None:
+                    tu = [x[:4] for x in page.get_text('words')]
+                if not _hinh_vai_net(box, cac, vun, tu):
+                    continue
+                nho.add(box)
             a = _area(box)
             if a > max_area_frac * page_area:
                 continue                       # khung viền trang
@@ -353,7 +420,7 @@ def extract_vector_figures(page, table_rects=(), text_lines=None, zoom=3.0,
                 if not png:
                     continue
                 out.append({'rect': fitz.Rect(box[0], box[1], box[2], box[3]),
-                            'png': png, 'n_paths': int(n),
+                            'png': png, 'n_paths': int(n), 'nho': box in nho,
                             'row': ri, 'col': ci})
         return out
     except Exception:

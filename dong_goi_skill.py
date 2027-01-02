@@ -27,7 +27,7 @@ CONG_CU = 'tai-lieu-bai-tap-cong-cu'
 # Phần của app mà gói tai_lieu và skill đề tương tự chạm tới (đo bằng danh sách mô-đun nạp khi chạy). Thiếu một file là
 # phần G của test_tai_lieu.py hoặc test_skill_tuong_tu.py đỏ ngay.
 CORE = ['config.py', 'core/__init__.py'] + [f'core/{m}.py' for m in (
-    'ai_solver', 'azota_export', 'bang_dung_sai', 'chu_viet', 'chuong_trinh', 'dap_so', 'document_model', 'docx_walk', 'exporter', 'giai_san', 'hinh_giai', 'importer',
+    'ai_solver', 'azota_export', 'bai_sgk', 'bang_dung_sai', 'chu_viet', 'chuong_trinh', 'dap_so', 'dinh_huong', 'document_model', 'docx_walk', 'exporter', 'giai_san', 'hinh_giai', 'importer',
     'latex_normalize', 'model_chain', 'muc_do', 'page_gate', 'question_kind', 'shared_stem', 've_bo_tri', 've_do_thi', 've_vecto',
     'bieu_thuc', 'boi_canh', 'db', 'de_tuong_tu', 'dinh_tinh', 'hinh_khuon', 'ma_de', 'nhom_tuong_tu', 'rut_khuon', 'soat_loi_giai', 'tuong_tu')] + ['core/kho_dai_luong.json']
 
