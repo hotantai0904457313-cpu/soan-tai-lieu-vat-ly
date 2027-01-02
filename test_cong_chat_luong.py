@@ -250,6 +250,7 @@ for vao, muon in ((r'$$\Phi = NBSC\text{os}(\omega t) \quad (3.5.1)$$', r'NBS\co
           and not dp([r1]), r1)
 check('đơn vị sau con số không bị đụng', r'\mathrm{V}' in prepare_word_math(r'$U = 220\text{ V}$')
       and r'\cos' not in prepare_word_math(r'$m = 5\text{tan}$'))
+check('\\bot (vuông góc) là lệnh quen, không báo oan', not dp([r'$\vec{a} \bot \vec{b}$']), dp([r'$\vec{a} \bot \vec{b}$']))
 check('cổng bắt: tên hàm viết sai còn sót',
       any('tên hàm' in w for _, w, _ in dp([r'$\Phi = NBSC\mathrm{os}(\omega t)$'])))
 

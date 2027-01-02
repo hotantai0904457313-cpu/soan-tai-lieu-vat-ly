@@ -58,7 +58,7 @@
     <button class="rail-btn" id="rail-nhap" onclick="triggerImportAny()"
             title="Nhập đề từ file Word, PDF hoặc ảnh — tự nhận loại file"><i class="ic-o mau-luc"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-nhap"></use></svg></i><span>Nhập đề</span></button>
     <button class="rail-btn" id="rail-cong-cu" onclick="toggleRailMenu(event)" aria-haspopup="true" aria-expanded="false"
-            title="PDF sang Word, PDF sang Markdown, tách hình, đổi form, tạo đề tương tự, tách bản"><i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cong-cu"></use></svg></i><span>Công cụ</span></button>
+            title="PDF sang Word, PDF sang Markdown, tách hình, đổi form, tạo đề tương tự, kho clip, tách bản"><i class="ic-o mau-cam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cong-cu"></use></svg></i><span>Công cụ</span></button>
     <div class="rail-spacer"></div>
     <button class="rail-btn" id="rail-cai-dat" onclick="openSettings()"
             title="Khóa AI, model, thông tin trường, thư mục lưu"><i class="ic-o mau-tim"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg></i><span>Cài đặt</span></button>
@@ -84,6 +84,12 @@
     </button>
     <button role="menuitem" onclick="closeRailMenu();mdMo()">
       <i class="ic-o mau-lam"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ma-de"></use></svg></i><span><b>Nhiều mã đề</b><small>Đảo câu, đảo phương án thành 2–8 mã, kèm bảng đáp án Excel</small></span>
+    </button>
+    <button role="menuitem" onclick="closeRailMenu();clipMo(2)">
+      <i class="ic-o mau-hong"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg></i><span><b>Kho clip giải bài</b><small>Mọi clip đã làm: xem, sửa lời đọc, duyệt kịch bản, dựng video</small></span>
+    </button>
+    <button role="menuitem" onclick="closeRailMenu();clipMo(5)">
+      <i class="ic-o mau-tim"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-qr"></use></svg></i><span><b>Mã QR cho phiếu bài tập</b><small>Đưa đáp án, lời giải, clip lên web lớp → mã QR dán vào bản in</small></span>
     </button>
     <button role="menuitem" onclick="closeRailMenu();openTach()">
       <i class="ic-o mau-vang"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tach"></use></svg></i><span><b>Tách bản HS / GV</b><small>Bản gốc đã chạy VPT → Bản HS + Bản GV</small></span>
@@ -155,6 +161,8 @@
                 onclick="reviewDoc()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tim"></use></svg> Nhận xét đề</button>
         <button class="tb-btn ai-btn" id="scope-chip" onclick="openScopeModal()"
                 title="Giới hạn kiến thức AI được dùng khi giải — để lời giải đúng tầm học sinh đã học"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-cai-dat"></use></svg> Phạm vi: Không ràng buộc</button>
+        <button class="btn btn-secondary ai-btn" id="clip-nut" onclick="clipMo(1)"
+                title="Tick ô Làm clip ở các câu cần làm, rồi bấm nút này: AI viết kịch bản, Thầy duyệt, máy dựng video"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg> Clip giải bài <b id="clip-so" hidden>0</b></button>
         <div class="ai-spinner" id="ai-spinner"></div>
         <div id="ai-status-text" style="font-size:12px;color:var(--text-muted);"></div>
         <div id="ai-review-box"></div>
@@ -561,6 +569,99 @@
   </div>
 </div>
 
+<!-- ══ MODAL CLIP GIẢI BÀI (static/clip.js) ══════════════════════ -->
+<div class="modal-overlay" id="clip-modal">
+  <div class="modal-box" role="dialog" aria-labelledby="clip-tieu-de">
+    <div class="modal-header">
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-chay"></use></svg> <span id="clip-tieu-de">Clip giải bài</span>
+      <div class="clip-buoc" role="group" aria-label="Các bước">
+        <button id="clip-b1" onclick="clBuoc(1)" aria-pressed="true">1. Viết kịch bản</button>
+        <button id="clip-b2" onclick="clBuoc(2)" aria-pressed="false">2. Thầy duyệt</button>
+        <button id="clip-b3" onclick="clBuoc(3)" aria-pressed="false">3. Dựng video</button>
+        <button id="clip-b4" onclick="clBuoc(4)" aria-pressed="false">4. Đăng YouTube</button>
+        <button id="clip-b5" onclick="clBuoc(5)" aria-pressed="false">5. Mã QR</button>
+      </div>
+      <button onclick="clipDong()" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
+    </div>
+    <div class="clip-than">
+      <div id="clip-viet"></div>
+      <div id="clip-duyet" hidden>
+        <div id="clip-ds"></div>
+        <div id="clip-ct"></div>
+      </div>
+      <div id="clip-dung" hidden>
+        <div class="clip-hang-nut"><div class="seg" role="group" aria-label="Danh sách clip nào"><button class="seg-btn" id="clip-lo-de" onclick="clipLoc(false)">Tài liệu này</button><button class="seg-btn" id="clip-lo-kho" onclick="clipLoc(true)">Cả kho</button></div>
+        <div class="seg" role="group" aria-label="Khung hình của video"><button class="seg-btn on" id="clip-khung-ngang" onclick="clipKhung(false)">Khung ngang 16:9</button><button class="seg-btn" id="clip-khung-doc" onclick="clipKhung(true)">Khung dọc 9:16</button></div></div>
+        <p class="ghi-chu" id="clip-khung-ghi" hidden>Dành cho TikTok, Shorts, Reels. Chữ và hình nằm gọn trong vùng an toàn, không bị nút tim, lưu, chia sẻ và phần mô tả che.</p>
+        <div class="clip-cuon"><table class="clip-bang lo"><thead><tr><th><input type="checkbox" id="clip-lo-het" aria-label="Chọn hết, bỏ hết" title="Chọn hết, bỏ hết" onchange="clipChonHet(this.checked)" hidden></th><th>Mã clip</th><th>Câu</th><th>Tình trạng</th><th aria-label="Việc"></th></tr></thead><tbody id="clip-lo"></tbody></table></div>
+        <div class="ghi-chu vang clip-dem" id="clip-dem" role="alert" hidden><span id="clip-dem-chu"></span><button class="btn btn-primary" onclick="clipTatMay(false)">Không tắt máy</button></div>
+        <div class="clip-hop"><label><input type="checkbox" id="clip-tat-may" aria-describedby="clip-tat-chu" onchange="clipTatMay(this.checked)"> Tắt máy khi dựng xong</label><span id="clip-tat-chu"></span></div>
+        <div class="ghi-chu vang clip-dem" id="clip-nhac-luu" hidden><span>Tài liệu đang mở <b>chưa lưu</b>. Thầy lưu trước khi rời máy; quên thì trước lúc tắt app cất thành một bản riêng trong Thư viện.</span><button class="btn btn-secondary" onclick="clipLuuTruoc()">Lưu tài liệu</button></div>
+        <div class="ghi-chu" id="clip-nguon"></div>
+      </div>
+      <div id="clip-yt" hidden>
+        <div id="clip-yt-noi"></div>
+        <div class="clip-cuon"><table class="clip-bang lo"><thead><tr><th><input type="checkbox" id="clip-yt-het" aria-label="Chọn hết, bỏ hết" title="Chọn hết, bỏ hết" onchange="clipYtHet(this.checked)" hidden></th><th>Mã clip</th><th>Tiêu đề trên YouTube</th><th>YouTube</th><th aria-label="Tệp trên máy"></th></tr></thead><tbody id="clip-yt-ds"></tbody></table></div>
+        <div class="ghi-chu">Chỉ dọn tệp khi YouTube trả lời đủ: xử lí xong, có bản nét, đúng dung lượng, đúng độ dài, đang để không công khai, link mở được khi không đăng nhập, và đã đăng ít nhất 24 giờ. Thiếu một điều thì app giữ tệp. Kịch bản, đề và link không bao giờ bị dọn: cần thì dựng lại được, không tốn tiền AI.</div>
+      </div>
+      <div id="clip-qr" hidden>
+        <div id="qr-trai">
+          <div id="qr-noi"></div>
+          <div id="qr-phieu" hidden>
+            <div class="qr-ten">
+              <label>Tên phiếu, học sinh đọc ở đầu trang <input id="qr-o-ten" maxlength="120" autocomplete="off"></label>
+              <label>Bài trong sách <select id="qr-o-bai"></select></label>
+            </div>
+            <div id="qr-ban"></div>
+            <div class="clip-cuon"><table class="clip-bang"><thead><tr><th>Phần trong phiếu</th><th>Số câu</th><th>Đáp án</th><th>Lời giải</th><th>Clip trên YouTube</th></tr></thead><tbody id="qr-phan"></tbody></table></div>
+            <div class="qr-trang"><span id="qr-trang-chu"></span><button class="btn btn-secondary" id="qr-chon-tep" onclick="$('qr-tep').click()">Chọn bản in</button><input hidden type="file" id="qr-tep" accept=".pdf,.docx" aria-label="Bản in của phiếu"></div>
+          </div>
+          <div id="qr-ds-khung" hidden>
+            <h4>Các phiếu đã đưa lên</h4>
+            <div class="clip-cuon"><table class="clip-bang"><thead><tr><th>Mã</th><th>Tên phiếu</th><th>Số câu</th><th>Học sinh</th><th aria-label="Việc"></th></tr></thead><tbody id="qr-ds"></tbody></table></div>
+          </div>
+        </div>
+        <div id="qr-phai"></div>
+      </div>
+    </div>
+    <div class="trang-thai" id="clip-bao" role="status" aria-live="polite"></div>
+    <div class="modal-footer" id="clip-chan-1">
+      <span class="clip-trai" id="clip-gia"></span>
+      <button class="btn btn-secondary" onclick="clipDong()">Đóng</button>
+      <button class="btn btn-secondary" id="clip-nut-dung" onclick="clipDungViet()" hidden>Dừng</button>
+      <button class="btn btn-primary nhom-ai" id="clip-nut-viet" onclick="clipViet()" disabled>Viết kịch bản</button>
+    </div>
+    <div class="modal-footer" id="clip-chan-2" hidden>
+      <span class="clip-trai" id="clip-goi-y"></span>
+      <button class="btn btn-secondary nhom-ai" id="clip-viet-lai" onclick="clipVietLai()" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-ai"></use></svg> Nhờ AI viết lại</button>
+      <button class="btn btn-secondary" id="clip-ban-truoc" onclick="clipBanTruoc()" hidden>Lấy lại bản trước</button>
+      <button class="btn btn-secondary" id="clip-tho-huy" onclick="clipTho(false)" hidden>Thôi, không sửa</button>
+      <button class="btn btn-primary" id="clip-tho-luu" onclick="clipLuuTho()" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-luu"></use></svg> Lưu kịch bản</button>
+      <button class="btn btn-secondary" id="clip-tho" onclick="clipTho(true)" hidden>Sửa cả kịch bản</button>
+      <button class="btn btn-secondary" id="clip-bo" onclick="clipDuyet(true)" hidden>Bỏ câu này</button>
+      <button class="btn btn-primary" id="clip-duyet-nut" onclick="clipDuyet()" hidden>Duyệt câu này</button>
+    </div>
+    <div class="modal-footer" id="clip-chan-3" hidden>
+      <span class="clip-trai" id="clip-lo-chu"></span>
+      <button class="btn btn-secondary" id="clip-lo-mo" onclick="clipMoThuMuc()">Mở thư mục video</button>
+      <button class="btn btn-secondary" id="clip-lo-thoi" onclick="clipThoiLo()" hidden>Dừng sau câu này</button>
+      <button class="btn btn-primary" id="clip-lo-dung" onclick="clipDungLo()" disabled>Dựng video</button>
+    </div>
+    <div class="modal-footer" id="clip-chan-4" hidden>
+      <span class="clip-trai" id="clip-yt-chu"></span>
+      <button class="btn btn-secondary" id="clip-yt-kiem" onclick="clipYtKiem()" hidden>Kiểm lại link</button>
+      <button class="btn btn-secondary" id="clip-yt-don" onclick="clipYtDon()" hidden>Dọn tệp</button>
+      <button class="btn btn-secondary" id="clip-yt-thoi" onclick="clipYtThoi()" hidden>Dừng</button>
+      <button class="btn btn-primary" id="clip-yt-dang" onclick="clipYtDang()" hidden disabled>Đăng video</button>
+    </div>
+    <div class="modal-footer" id="clip-chan-5" hidden>
+      <span class="clip-trai" id="qr-chu"></span>
+      <button class="btn btn-secondary" id="qr-giu" onclick="qrDua(true)" hidden></button>
+      <button class="btn btn-primary" id="qr-dua" onclick="qrDua(false)" hidden disabled>Đưa lên và lấy mã QR</button>
+    </div>
+  </div>
+</div>
+
 <!-- ══ MODAL TÁCH BẢN HS / GV TỪ BẢN GỐC ĐÃ CHẠY VPT ════════════ -->
 <div class="modal-overlay" id="tach-modal">
   <div class="modal-box">
@@ -645,7 +746,7 @@
 <div class="modal-overlay" id="import-page-modal">
   <div class="modal-box">
     <div class="modal-header">
-      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg> Nhập PDF — chọn trang
+      <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg> Nhập đề: chọn trang
       <button onclick="closeModal('import-page-modal')" title="Đóng" aria-label="Đóng"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-dong"></use></svg></button>
     </div>
     <div class="modal-body nhip">
@@ -653,22 +754,16 @@
         File: <b id="import-page-fname">—</b>
       </div>
       <div class="hang">
-        <label class="o-tick">
-          <input type="checkbox" id="import-page-enable" onchange="importTogglePageRange(this.checked)">
-          <span>Chỉ nhập một số trang</span>
-        </label>
+        <label for="import-pages"><b>Trang cần nhập</b></label>
+        <input class="o-trang" type="text" id="import-pages" placeholder="cả tệp" autocomplete="off" aria-describedby="import-page-chu"
+               oninput="importXetTrang()" onkeydown="if (event.key === 'Enter') confirmImportPdf(); else if (event.key === 'Escape') closeModal('import-page-modal')">
+        <span class="goi-y" id="import-page-tong"></span>
       </div>
-      <div class="hang an-san" id="import-page-input">
-        <input class="o-trang" type="text" id="import-pages" placeholder="vd: 1-3 hoặc 1,2,5 hoặc 2">
-        <span class="goi-y">(tính từ trang 1)</span>
-      </div>
-      <div class="goi-y">
-        Bỏ trống / không tick → nhập toàn bộ đề. Chọn trang giúp đọc nhanh hơn khi chỉ cần một phần.
-      </div>
+      <div class="goi-y" id="import-page-chu" role="status"></div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('import-page-modal')">Hủy</button>
-      <button class="btn btn-primary" onclick="confirmImportPdf()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg> Nhập đề</button>
+      <button class="btn btn-primary" id="import-page-nut" onclick="confirmImportPdf()"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-tep"></use></svg> Nhập đề</button>
     </div>
   </div>
 </div>
@@ -1243,5 +1338,7 @@
 <script src="/static/math_input.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/ma_de.js"></script>
+<script src="/static/clip.js"></script>
+<script src="/static/ma_qr.js"></script>
 </body>
 </html>

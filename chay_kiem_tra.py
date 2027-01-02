@@ -34,6 +34,7 @@ TESTS = [
     ('test_scan_large.py', 'sách scan lớn: cảnh báo, bộ nhớ đệm trang'),
     ('test_digital_regression.py', 'PDF chữ → Word không hồi quy'),
     ('test_don_rac.py', 'dọn file rác: không xoá ảnh tài liệu đang dùng, kho đề test'),
+    ('test_dap_so.py', 'đáp số câu trả lời ngắn về số nguyên / thập phân: 20π, 1/3, a.10^n đổi ra số, làm tròn theo đề, không bao giờ cắt lấy phần đầu'),
     ('test_azota_export.py', 'xuất đề đã giải ra form Azota: đáp án *, Lời giải:, Đáp án:, đọc lại được'),
     ('test_muc_do.py', 'mức độ nhận thức: kiểm tra đầu ra AI, từng ý Đ/S, Thầy duyệt, "Câu n (NB)."'),
     ('test_p2w_cau_so.py', 'PDF→Word: "8." → Câu 8, tiêu đề A./B. ≠ phương án, nhãn trục OCR, phông lỗi, mốc hình số trần'),
@@ -54,13 +55,19 @@ TESTS = [
     ('test_skill_tuong_tu.py', 'skill de-tuong-tu chạy trọn đường từ bản đóng gói: phiếu hỏi, câu trả lời, Đề 2, Đề 3, nhiều mã đề'),
     ('test_ma_de.py', 'nhiều mã đề: đảo câu, đảo phương án không lệch đáp án và lời giải, câu ghép đi liền, đáp án rải đều, mỗi mã một bộ số đã giải lại khớp, bảng đáp án Excel'),
     ('test_tuong_tu.py', 'tạo câu tương tự, đổi số (GĐ 0): 10 khuôn dựng lại đúng câu gốc, 200 bộ số mỗi khuôn giải lại khớp, số trong khoảng thực tế, đề mới không đi với hình cũ'),
+    ('test_clip_bai.py', 'clip giải bài: mã theo bài trong sách, câu trùng dùng lại clip cũ, viết kịch bản (AI giả), sửa lời, duyệt đúng bản đang xem, dựng cả lô (giọng, bộ dựng giả, không tắt máy thật); công cụ VideoStudio không có trên máy thì bỏ qua phần đó'),
+    ('test_clip_yt.py', 'clip giải bài, bước 4: đăng YouTube không công khai, đăng tiếp phần dở, kiểm, chỉ dọn tệp khi đủ điều kiện (máy chủ YouTube giả, kho tạm); không có VideoStudio thì bỏ qua'),
+    ('test_phieu_web.py', 'phiếu đưa lên trang học sinh /de/<mã>: số câu theo bản in, đáp án không đoán, câu ghép, hình, đúng dạng Firestore'),
+    ('test_chon_trang.py', 'nhập đề: chọn trang PDF và Word, gõ sai thì báo chứ không đọc cả tệp, hộp nhập đề và máy chủ xét như nhau'),
+    ('test_giai_san.py', 'nhập đề: giữ lời giải, đáp án có sẵn trong tệp, không lẫn vào đề, không nuốt đề của câu sau; đề không có lời giải y như cũ'),
+    ('test_web_lop.py', 'bước 5 mã QR: mỗi bản in một mã, số trang giấy, ảnh QR đúng cỡ, phiên đăng nhập, đưa phiếu và link clip lên web lớp (web giả trong bộ nhớ)'),
 ]
 # Test dùng tempfile.mkdtemp mà không dọn → trước 16/10/2026 để lại hàng chục thư mục tmp*
 # trong %TEMP%. Xoá thư mục tạm MỚI xuất hiện trong lúc chạy từng bộ. KHÔNG đổi biến TMP của
 # test: máy chủ ODL (cổng 5002) do test bật còn sống sau đó và Flask dùng lại, nó phải giữ
 # TMP thật. Bỏ qua tiền tố vatly_ (thư mục tạm của Flask khi xuất file, có thể đang chạy song song).
 TEMP = tempfile.gettempdir()
-_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+|test_file_xuat_\w+|test_gemini_keys_\w+|test_tuong_tu_\w+|test_rut_khuon_\w+|test_hinh_tt_\w+|test_ma_de_\w+|test_bien_the_\w+|test_skill_tt_\w+)$')
+_TMP_RE = re.compile(r'^(tmp[a-z0-9_]{8}|stem_\w+|vj_\w+|ktm_\w+|test_don_rac_\w+|test_muc_do_\w+|test_file_xuat_\w+|test_gemini_keys_\w+|test_tuong_tu_\w+|test_rut_khuon_\w+|test_hinh_tt_\w+|test_ma_de_\w+|test_bien_the_\w+|test_skill_tt_\w+|test_clip_bai_\w+|test_clip_yt_\w+|kiem_web_lop_\w+)$')
 
 
 def _tmp_dirs():

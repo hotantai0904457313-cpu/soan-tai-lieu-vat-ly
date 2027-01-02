@@ -18,6 +18,37 @@ def latex_to_plain(text: str) -> str:
     return f(text)
 
 
+def viet_hoa(text: str) -> str:
+    from core.latex_normalize import viet_hoa as f
+    return f(text)
+
+
+def ten_khong_latex(text: str) -> str:
+    from core.latex_normalize import ten_khong_latex as f
+    return f(text)
+
+
+def khoi_phuong_an(opt: str) -> list:
+    """Phương án → [('text', chữ) | ('table', các hàng)]: phương án là một bảng số liệu thì tách bảng ra."""
+    from core.exporter import _khoi_phuong_an
+    return _khoi_phuong_an(opt, True)
+
+
+def chia_dam(s: str) -> str:
+    from core.exporter import chia_dam as f
+    return f(s)
+
+
+def du_dam(s: str) -> str:
+    from core.exporter import du_dam as f
+    return f(s)
+
+
+def anh_bang(rows, tmp_dir: str, rong: float = 16) -> list:
+    from core.exporter import _anh_bang
+    return _anh_bang(rows, tmp_dir, rong)
+
+
 def clean_ctrl(text: str) -> str:
     from core.azota_export import _clean_ctrl
     return _clean_ctrl(text)
@@ -28,9 +59,14 @@ def add_md_runs(para, text, size, set_font_fn):
     return _add_md_runs(para, text, size, set_font_fn)
 
 
-def split_md_tables(text: str):
-    from core.exporter import _split_md_tables
-    return _split_md_tables(text)
+def tach_bang_dai(text: str, chuan):
+    from core.exporter import _tach_bang_dai
+    return _tach_bang_dai(text, chuan)
+
+
+def bang_word(sau, rows, ghi, chuan, co: float, rong: float, **kw):
+    from core.exporter import _bang_word
+    return _bang_word(sau, rows, ghi, chuan, co, rong, **kw)
 
 
 def render_table_png(rows, tmp_dir: str):

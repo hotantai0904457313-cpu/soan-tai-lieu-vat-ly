@@ -55,6 +55,8 @@ def _xet(p, la_cuoi: bool) -> list:
     than = [r for r, t in chu if dau < r.y0 < chan - 2 and re.search(r'[^\W\d_]{2}', t)]
     if la_cuoi and len(than) < 3:
         ly.append('trang cuối gần như chỉ có dòng kẻ')
+    elif la_cuoi and y - dau < .25 * (chan - dau):
+        ly.append(f'trang cuối chỉ dùng {(y - dau) / (chan - dau):.0%}: thử dồn cho bớt một trang')
     if any(r.height >= 30 and (r.x0 < 26 or r.x1 > W - 26 or 0 <= chan - r.y1 < 4) for r in hinh):
         ly.append('hình sát mép')
     s = collections.Counter()                               # trang trí còn sót của mẫu cũ

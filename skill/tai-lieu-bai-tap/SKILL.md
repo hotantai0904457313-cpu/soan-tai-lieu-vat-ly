@@ -138,18 +138,39 @@ Script chép lần lượt từng khối của file gốc (đề mục, lý thuy
 "$PY" "$CC/tl_doi_form.py" "<tài liệu>.docx" -o "<thư mục giao>" --trang 1-28 --khoi 11
 ```
 
+Thầy nói gì thì thêm tham số đó, không viết script riêng:
+
+| Thầy nói | Thêm |
+|---|---|
+| "đánh lại số mỗi dạng" | `--danh-so-lai` (Câu, Bài chạy lại từ 1 sau mỗi đề mục, Ví dụ chạy suốt; báo cáo in bảng số cũ → mới) |
+| "câu tính toán mỗi phương án một dòng" | `--phuong-an-doc "Dạng 2;III Câu 18-30"` |
+| "câu 3–6 trả lời ngắn thêm 3 dòng kẻ" | `--dong "III trả lời ngắn Câu 3-6=3"` (đổi số dòng, hoặc thêm cho câu chưa có dòng nào) |
+| "hình câu … to / nhỏ quá" | `--hinh "IV đúng sai Câu 1=0.7"` |
+| hình câu trên dễ bị hiểu là của câu dưới | `--cach-hinh` |
+| đổi tên, thêm đề mục ("cấu trúc lý thuyết – ví dụ – bài tập – luyện tập") | `--chinh "<file>.py"` có hàm `sua(b, M)`; mẫu ở `vatly-app/data/doi_form_rieng/` trên máy Thầy |
+
+Chỉ câu bằng số **in ra** (sau khi đánh số lại). Trước chữ "Câu" ghi được: số La Mã của mục, `Dạng 2`, `PHẦN II`, vài chữ trong tên đề mục, hoặc ghép lại. Trùng nhiều câu thì script báo, không đoán. Thầy sửa thêm lần nữa thì chạy lại **đủ các tham số cũ** cộng tham số mới: tham số của từng file đã giao nằm ở `vatly-app/data/doi_form_rieng/lenh_da_chay.json`, thiếu cái nào script nhắc.
+
 Khoảng một phút cho 30 trang, chạy lại cùng file cùng dải trang khoảng 20 giây. Cần Microsoft Word trên máy; không có Word thì script chỉ ra file Word và ghi rõ phần chưa soát.
 
 **Làm cho nhanh, ít token:** chạy đúng một lệnh trên, đọc báo cáo, nhìn **hai ảnh** script ghép sẵn rồi giao. Không đọc file Word của Thầy, không kết xuất từng trang, không giao cho tác tử con. App có sẵn nút **Công cụ → Đổi form** làm y hệt mà không cần Claude: file thường thì chỉ Thầy bấm nút đó.
 
 **Bốn điều giữ cứng**
 
-1. **Số dòng kẻ của từng câu đúng bằng bản gốc.** Thầy đã ước lượng theo độ dài bài giải. Muốn gọn trang thì thu hình, bớt khoảng trống, giãn dòng đơn; không bớt dòng kẻ. Script đếm trên bản in của file gốc, vì một đoạn Word nhiều tab hiện thành nhiều dòng. Chỗ gốc chừa trắng từ 2 dòng trở lên để làm bài được đổi thành bấy nhiêu dòng kẻ, có liệt kê. `--dong` chỉ dùng khi Thầy bảo đổi.
+1. **Số dòng kẻ của từng câu đúng bằng bản gốc.** Thầy đã ước lượng theo độ dài bài giải. Muốn gọn trang thì thu hình, bớt khoảng trống, giãn dòng đơn; không bớt dòng kẻ. Script đếm trên bản in của file gốc, vì một đoạn Word nhiều tab hiện thành nhiều dòng. Chỗ gốc chừa trắng từ 2 dòng trở lên để làm bài được đổi thành bấy nhiêu dòng kẻ, có liệt kê. `--dong` chỉ dùng khi Thầy bảo.
+   Báo cáo có dòng `CHƯA CÓ DÒNG KẺ`: các câu trả lời ngắn, tự luận mà file gốc không chừa dòng nào. Nêu các câu đó khi giao và hỏi Thầy có thêm không.
+   Phần trắc nghiệm **tính toán** (thường là Dạng 2, Dạng 3) để mỗi phương án một dòng làm chỗ cho học sinh tính: `--phuong-an-doc "Dạng 2;Dạng 3"`. Thầy chưa nói mà tài liệu có phần như vậy thì cứ thêm, rồi báo Thầy.
 2. **Không đổi một chữ.** Lỗi gõ, nhãn phương án sai (vd hai chữ "B.") của file gốc: giữ nguyên, gom lại báo Thầy quyết. Script chỉ bỏ nền và biểu tượng trang trí của mẫu cũ, chữ rác không nhìn thấy, khối rỗng, và in danh sách đã bỏ. Nhãn được đưa về một kiểu (`Câu 1.`, `a)`); bảng Đúng–Sai thành ý a)–d) có ô ☐ Đ ☐ S.
 3. **Hình phải soát trên trang in.** Word không tự kéo hình nổi sang trang nên hình rớt xuống chân trang, đè chữ, cắt ngắn dòng kẻ đều không lộ ra khi đọc ngược file Word. Script soát trên PDF và báo đúng trang, đúng hình. Thu một hình: `--hinh "Minh họa 18=0.8"`.
 4. **Nhìn ảnh trước khi giao**: báo cáo in đường dẫn `Ảnh mọi trang` (một ảnh) và `Ảnh các trang nên xem`, kèm lí do máy chọn (trống cuối trang, cột bảng hẹp, hình sát mép, màu sót của mẫu cũ). Máy chỉ đo nên có thể sót: thấy trang nào lạ trên ảnh tổng thì mới phóng to trang đó, đặt cạnh trang gốc nếu có bảng lý thuyết hoặc dòng điền khuyết.
 
-`BỘ SOÁT: SẠCH` mới giao. Dòng `!` là chỗ phải nhìn lại (tiêu đề lẻ cuối trang, dòng kẻ bị hình cắt ngắn, nhãn phương án sai của file gốc). Còn chỗ chưa đạt mà tham số không sửa được thì sửa quy tắc trong `vatly-app/tai_lieu/doi_form.py`, không sửa tay file Word.
+**Đối chiếu dải trang:** báo cáo in `Đã lấy từ … đến …`. Hai dòng đó phải đúng chỗ Thầy muốn (thường là tên bài và câu cuối của bài). File dài có khi Word đếm lại ra số trang khác màn hình của Thầy; script lấy theo số Thầy thấy và ghi rõ độ lệch. `SAI DẢI TRANG` là lỗi, không giao.
+
+**Bớt trang** (Thầy thích gọn; script nhắc khi trang cuối dùng chưa tới một phần tư). Tìm hai chỗ trước: hình chiếm riêng một hàng (đưa cạnh chữ, thu nhỏ bằng `--hinh`), và chân trang hở vì các đoạn bị buộc đi liền. Đề trắc nghiệm được nằm cuối trang trước, phương án ở trang sau. Không bao giờ bớt dòng kẻ. Thêm hay bớt ở một trang là dồn mọi trang sau: nhìn lại từ trang đó tới hết.
+
+`BỘ SOÁT: SẠCH` mới giao, và báo cáo không được có dòng `CHƯA xuất PDF` (có thì chạy lại). Dòng `!` là chỗ phải nhìn lại (tiêu đề lẻ cuối trang, dòng kẻ bị hình cắt ngắn, nhãn phương án sai của file gốc). Còn chỗ chưa đạt mà tham số không sửa được thì sửa quy tắc trong `vatly-app/tai_lieu/doi_form.py`, không sửa tay file Word. Sửa bộ máy xong phải chạy `python so_form_da_duyet.py` (trong `vatly-app/`): nó dựng lại các tài liệu Thầy đã nhận và chỉ ra trang nào khác. Thầy đang chờ thì giao file trước, sửa và kiểm bộ máy sau.
+
+**Giao lại:** lưu đúng thư mục cũ. Bản cũ máy đã giao mà Thầy chưa sửa thì script thay luôn, máy Thầy chỉ còn một bản. Thầy đã sửa tay thì script giữ lại và lưu bản mới thành "(1)": hỏi Thầy trước khi xoá. Tài liệu Thầy nhận rồi thì thêm vào `data/form_da_duyet/danh_sach.json` và chạy `so_form_da_duyet.py --ghi "<tên>"`.
 
 Khi giao, báo Thầy: số trang trước → sau, tổng số dòng kẻ, những gì đã bỏ, và danh sách lỗi có sẵn trong file gốc (chưa sửa).
 

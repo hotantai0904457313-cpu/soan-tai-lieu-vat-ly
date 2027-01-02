@@ -6,7 +6,7 @@ import os, sys, json, re, shutil, uuid, socket, time
 if sys.stdout: sys.stdout.reconfigure(encoding='utf-8')
 if sys.stderr: sys.stderr.reconfigure(encoding='utf-8')
 from urllib.parse import quote
-from flask import Flask, request, jsonify, render_template, send_file, Response, stream_with_context
+from flask import Flask, request, jsonify, render_template, send_file, send_from_directory, Response, stream_with_context
 from flask_cors import CORS
 
 # Đảm bảo import đúng path
@@ -16,9 +16,11 @@ from config import UPLOAD_DIR, EXPORT_DIR, ALLOWED_EXTENSIONS, IMAGE_EXTENSIONS
 from core.db import init_db, save_document, get_document, list_documents, delete_document
 from core.db import get_settings, update_settings, save_ai_history, get_ai_history, delete_ai_history
 from core.document_model import Document
-from core import claude_read, gemini_keys, model_chain, tien_do
+from core.latex_normalize import ten_khong_latex
+from core import claude_read, clip_api, gemini_keys, model_chain, tien_do
 
 app = Flask(__name__)
+app.register_blueprint(clip_api.bp)
 CORS(app, expose_headers=['X-Saved-Dirs', 'X-Saved-Name', 'X-Azota-Notes', 'X-Azota-Pics'])
 app.config['MAX_CONTENT_LENGTH'] = config.MAX_CONTENT_LENGTH
 
@@ -110,9 +112,10 @@ def check_internet():
     # Thử 2 đích khác nhau: một lần chớp nháy mạng (hoặc 8.8.8.8 bị chặn tạm)
     # từng làm nút Giải toàn đề báo "không có internet" suốt 30s dù mạng vẫn tốt
     ok = False
-    for host in ('8.8.8.8', '1.1.1.1'):
+    # Cổng 443 trước: có nhà mạng chặn cổng 53, mạng vẫn tốt mà app báo ngoại tuyến (30/12/2026)
+    for dich in (('1.1.1.1', 443), ('8.8.8.8', 443), ('8.8.8.8', 53)):
         try:
-            with socket.create_connection((host, 53), timeout=3):
+            with socket.create_connection(dich, timeout=3):
                 ok = True
                 break
         except Exception:
@@ -173,7 +176,7 @@ def _copy_new(filepath: str, folder: str) -> str:
 
 def _ten_ngan(ten, dai=50, thay='TaiLieu') -> str:
     """Tên tài liệu → tên file, bỏ kí tự lạ, cắt còn 50 chữ mà vẫn giữ đuôi "Đề 2": cắt mất đuôi thì đề mới trùng tên với đề gốc."""
-    s = ''.join(c for c in (ten or '') if c.isalnum() or c in ' _-').strip()
+    s = ''.join(c for c in ten_khong_latex(ten) if c.isalnum() or c in ' _-').strip()
     m = re.search(r'\s*Đề\s*\d+$', s) if len(s) > dai else None
     duoi = m.group(0) if m else ''
     return (s[:dai - len(duoi)].strip() + duoi).strip() or thay
@@ -229,6 +232,48 @@ def _nhap_doc_san(duong_pdf, page_range=''):
         return None, [], ''
 
 
+def _dai_trang_cua(duong_pdf, page_range):
+    import fitz
+    from core.importer import dai_trang
+    try:
+        with fitz.open(duong_pdf) as d:
+            tong = len(d)
+    except Exception as e:
+        raise ValueError('Không mở được tệp này, có thể tệp hỏng hoặc có mật khẩu') from e
+    return dai_trang(page_range, tong)
+
+
+def _word_thanh_pdf(duong, ext, ma_td):
+    """Chỉ nhập vài trang của file Word: trang là của bản in, nên phải nhờ Word xuất PDF rồi mới cắt được."""
+    if ext != 'docx':
+        raise ValueError('Tệp .doc đời cũ chưa chọn trang được. Thầy lưu thành .docx hoặc PDF rồi nhập lại')
+    from tai_lieu.xuat_pdf import xuat_pdf
+    tien_do.dat(ma_td, 'Đang đổi tệp Word sang PDF để lấy đúng trang...')
+    ra = os.path.join(UPLOAD_DIR, f'{uuid.uuid4().hex}.pdf')
+    try:
+        kq = xuat_pdf(duong, ra)
+    except Exception as e:                                  # tệp hỏng, không phải Word thật
+        kq = {'ok': False, 'loi': f'Không mở được tệp ({e.__class__.__name__}).'}
+    if not kq['ok']:
+        raise ValueError('Chưa đổi được tệp Word sang PDF để chọn trang. ' + kq['loi'] + ' Thầy lưu tệp thành PDF rồi nhập lại')
+    os.remove(duong)
+    return ra
+
+
+@app.route('/api/import/so-trang', methods=['POST'])
+def api_import_so_trang():
+    """PDF vừa chọn có mấy trang (hộp chọn trang hỏi trước khi nhập)."""
+    import fitz
+    f = request.files.get('file')
+    if not f:
+        return jsonify({'error': 'Không có file'}), 400
+    try:
+        with fitz.open(stream=f.read(), filetype='pdf') as d:
+            return jsonify({'so_trang': len(d)})
+    except Exception:
+        return jsonify({'error': 'Không mở được tệp PDF này, có thể tệp hỏng'}), 400
+
+
 @app.route('/api/import', methods=['POST'])
 def api_import():
     if 'file' not in request.files:
@@ -242,9 +287,19 @@ def api_import():
     tmp_path = os.path.join(UPLOAD_DIR, tmp_name)
     f.save(tmp_path)
 
-    # Chọn trang (chỉ áp dụng cho PDF) — cắt PDF con để đọc + hiển thị đúng các trang đã chọn
+    # Chọn trang — cắt PDF con để đọc + hiển thị đúng các trang đã chọn. Word: đổi sang PDF trước rồi đi đường PDF
     page_range = (request.form.get('page_range') or '').strip()
     ma_td = (request.form.get('ma_tien_do') or '')[:40]
+    if page_range and ext in ('pdf', 'docx', 'doc'):
+        try:
+            if ext != 'pdf':
+                tmp_path, ext = _word_thanh_pdf(tmp_path, ext, ma_td), 'pdf'
+            page_range = _dai_trang_cua(tmp_path, page_range)
+        except ValueError as e:
+            tien_do.xong(ma_td)
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+            return jsonify({'error': str(e)}), 400
     # PDF do bộ tài liệu bài tập tạo ra mang sẵn nội dung từng câu → khỏi cho AI đọc lại. Phải xem TRƯỚC khi cắt trang
     # (PDF con mất phần đính kèm).
     san, san_nhac, san_khong = _nhap_doc_san(tmp_path, page_range) if ext == 'pdf' else (None, [], '')
@@ -371,6 +426,10 @@ def api_import():
                             'import_method': import_method,
                             'import_warning': ('Thầy xem lại: ' + ' · '.join(san_nhac)) if san_nhac else ''})
 
+        # Lời giải, đáp án in sẵn trong tệp: ra khỏi đề, về đúng câu (tệp không có lời giải thì hai bước này không làm gì)
+        from core import giai_san
+        giai_san.sau_doc(doc)
+
         # Ví dụ / bài mẫu ≠ câu hỏi (in "Ví dụ n." thay "Câu n.", không khử trùng lẫn nhau)
         from core.question_kind import regroup as _regroup_examples
         _regroup_examples(doc)
@@ -389,9 +448,10 @@ def api_import():
         # Phần lẫn trắc nghiệm / Đúng–Sai / trả lời ngắn → tách ở chỗ đổi dạng (thứ tự câu giữ nguyên)
         from core.importer import split_mixed_sections
         split_mixed_sections(doc)
+        giai = giai_san.chot(doc)
 
         # AI Vision bị chặn/lỗi 1 phần → đã đọc bù bằng lớp chữ, nhắc thầy kiểm tra
-        warning = ' '.join(x for x in (san_khong, getattr(doc, 'import_warning', '') or '') if x)
+        warning = ' '.join(x for x in (san_khong, getattr(doc, 'import_warning', '') or '', giai.get('bao') or '') if x)
         if claude_read.count('nhap') > n_claude:
             n = claude_read.count('nhap') - n_claude
             warning = (f'{claude_read.ly_do(t_nhap)} nên đề này có nhờ khóa Claude của Thầy đọc '
@@ -399,6 +459,7 @@ def api_import():
         return jsonify({'success': True, 'document': doc.to_dict(),
                         'original_file': display_file, 'original_ext': display_ext,
                         'import_method': import_method,
+                        'so_loi_giai': giai.get('giai', 0), 'so_dap_an': giai.get('dap', 0),
                         'import_warning': warning})
     except Exception as e:
         if os.path.exists(orig_path):
@@ -497,9 +558,6 @@ def _docx_to_pdf_for_display(docx_path: str, output_dir: str) -> str | None:
 @app.route('/api/original/<filename>')
 def api_serve_original(filename):
     orig_dir = os.path.join(UPLOAD_DIR, 'originals')
-    filepath = os.path.join(orig_dir, filename)
-    if not os.path.exists(filepath):
-        return jsonify({'error': 'File không tồn tại'}), 404
     ext = filename.rsplit('.', 1)[-1].lower()
     if ext == 'pdf':
         mime = 'application/pdf'
@@ -517,7 +575,7 @@ def api_serve_original(filename):
         mime = f'image/{ext}'
     else:
         mime = 'application/octet-stream'
-    return send_file(filepath, mimetype=mime)
+    return send_from_directory(orig_dir, filename, mimetype=mime)
 
 
 # ── Kiểm tra Pandoc ───────────────────────────────────────────────
@@ -1542,7 +1600,7 @@ def _form_chay(vid: str, src: str, ten: str, kw: dict):
             bo.setdefault(ly_do, []).append(chu[:120])
         v['duong'] = {f['loai']: f.pop('duong') for f in files}
         v['kq'] = {k: bc[k] for k in ('khoi', 'so_trang_goc', 'so_trang', 'so_dong_ke', 'loi', 'ghi_chu', 'can_xem')}
-        v['kq'].update(files=files, saved_to=saved, anh=[os.path.basename(a) for a in anh],
+        v['kq'].update(pham_vi=bc.get('pham_vi') or [], files=files, saved_to=saved, anh=[os.path.basename(a) for a in anh],
                        da_bo=[{'ly_do': k, 'n': len(x), 'chu': [c for c in x if c]} for k, x in bo.items()],
                        doc_san={k: (bc['doc_san'] or {}).get(k) for k in ('ok', 'loi', 'so_cau', 'so_cong_thuc', 'so_hinh', 'ghi_chu')})
     except (ValueError, OSError) as e:
@@ -1972,11 +2030,7 @@ def api_pdf_to_word_result(job_id, index):
 
 @app.route('/api/images/<filename>')
 def api_get_image(filename):
-    img_dir = os.path.join(UPLOAD_DIR, 'images')
-    img_path = os.path.join(img_dir, filename)
-    if os.path.exists(img_path):
-        return send_file(img_path)
-    return jsonify({'error': 'Không tìm thấy ảnh'}), 404
+    return send_from_directory(os.path.join(UPLOAD_DIR, 'images'), filename)      # không tự ghép đường dẫn: tên có dấu \\ lùi được thư mục, lộ tệp cài đặt
 
 
 @app.route('/api/images', methods=['POST'])

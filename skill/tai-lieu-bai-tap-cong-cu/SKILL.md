@@ -11,7 +11,7 @@ Quy trình soạn và định dạng JSON nằm ở skill `tai-lieu-bai-tap`. �
 |---|---|
 | `scripts/tl_dung.py` | `tai-lieu.json` → Bản gốc + Bản HS + Bản GV, tự soát. `--kiem`: chỉ kiểm JSON |
 | `scripts/tl_tu_word.py` | File Word có sẵn (MathType / Equation) → Bản gốc + Bản HS + Bản GV + PDF Bản HS, giữ nguyên công thức và hình, tự soát với file nguồn. `--xem`: chỉ đọc, in bảng câu |
-| `scripts/tl_doi_form.py` | Chuyên đề Word có sẵn (lý thuyết + ví dụ + bài tập) → PDF + Word theo mẫu, giữ nguyên nội dung, thứ tự và số dòng kẻ từng câu. `--trang 1-28` chọn trang · `--hinh`, `--dong` chỉnh một câu. Tự soát nội dung và soát hình trên trang in. Cần Microsoft Word |
+| `scripts/tl_doi_form.py` | Chuyên đề Word có sẵn (lý thuyết + ví dụ + bài tập) → PDF + Word theo mẫu, giữ nguyên nội dung, thứ tự và số dòng kẻ từng câu. `--trang 1-28` chọn trang · `--hinh`, `--dong` chỉnh đúng câu (`"III trả lời ngắn Câu 3-6=3"`) · `--danh-so-lai`, `--cach-hinh`, `--phuong-an-doc` khi Thầy bảo. Giao lại thì thay bản cũ nếu Thầy chưa sửa. Tự soát nội dung và soát hình trên trang in. Cần Microsoft Word |
 | `scripts/tl_doc_san.py` | Đính nội dung từng câu vào PDF để nhập vào app không phải cho AI đọc lại (`tl_doi_form.py`, `tl_tu_word.py` tự làm; lệnh này cho cặp Word + PDF có sẵn). `--xem "<file>.pdf"` cho biết PDF đã liên kết chưa |
 | `scripts/tl_tach_ban.py` | Bản gốc (trước hoặc sau VPT) → Bản HS + Bản GV. `--kiem` soi file · `--ds` liệt kê câu · `--dong 12=8,essay=6` đổi số dòng kẻ |
 | `scripts/tl_soat.py` | Soát lại bộ ba đã có. File đã qua VPT, hoặc dựng từ Word có sẵn, thì thêm `--sau-vpt` |

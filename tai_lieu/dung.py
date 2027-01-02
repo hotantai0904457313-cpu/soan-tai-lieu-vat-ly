@@ -108,7 +108,7 @@ class _But:
             if italic:
                 a['nghieng'] = True
             return chu(r, co=co, **a)
-        for part in _MATH.split(text):
+        for part in _MATH.split(_app.chia_dam(text)):
             if not part:
                 continue
             if part.startswith('$') and part.endswith('$') and len(part) > 2:
@@ -116,12 +116,19 @@ class _But:
             else:
                 _app.add_md_runs(p, part, co, sf)
 
+    def du_dam(self, t) -> str:
+        """Dấu chữ đậm bị lẻ sau khi bỏ nhãn phương án. Cây bút ButWord chép nguyên văn file Word nên thay bằng hàm không làm gì."""
+        return _app.du_dam(t or '')
+
     def van_ban(self, text, kieu, lead=None, kieu_bang=None, dau_khung=False):
         """Chữ nhiều dòng → các đoạn kiểu `kieu`. Dòng đầu ghi tiếp vào `lead` nếu có. Bảng Markdown →
-        ảnh (đoạn kiểu `kieu_bang`, mặc định TL-Hinh). Trả danh sách đoạn đã viết."""
-        text = self.chuan(text)
+        ảnh (đoạn kiểu `kieu_bang`, mặc định TL-Hinh); có câu dài trong ô → bảng Word. Trả danh sách đoạn đã viết."""
         ra = []
-        for loai, nd in _app.split_md_tables(text):
+        for loai, nd in _app.tach_bang_dai(text, self.chuan):
+            if loai == 'bang':
+                ra.append(self._bang_dai(nd, kieu_bang or kieu))
+                lead = None
+                continue
             if loai == 'table':
                 p = self.doan(kieu_bang or mau.K_HINH, dau_khung and not ra and lead is None)
                 if kieu_bang:
@@ -133,6 +140,7 @@ class _But:
                 else:
                     self.chu_thuong(p, ' | '.join(' ; '.join(r) for r in nd))
                 ra.append(p)
+                lead = None                  # chữ đứng sau bảng phải ở dưới bảng
                 continue
             for ln in (x.strip() for x in nd.split('\n')):
                 if not ln:
@@ -146,6 +154,17 @@ class _But:
                     self.chu_thuong(p, ln)
                     ra.append(p)
         return ra
+
+    def _bang_dai(self, rows, kieu):
+        """Bảng có câu dài trong ô → bảng Word. Mọi đoạn trong ô và đoạn mỏng đứng sau bảng (trả về) cùng kiểu `kieu`, nên bảng của lời giải
+        bị bỏ trọn khi tách Bản HS; thanh dọc, thụt lề của kiểu thì tắt trong ô."""
+        sau = self.doan(kieu)
+        sau.paragraph_format.space_before = sau.paragraph_format.space_after = Pt(0)
+        sau.paragraph_format.line_spacing = Pt(6)
+        khuon = (f'<w:p><w:pPr><w:pStyle w:val="{self.d.styles[kieu].style_id}"/><w:pBdr><w:left w:val="nil"/></w:pBdr>'
+                 '<w:spacing w:before="0" w:after="0"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:p>')
+        _app.bang_word(sau, rows, self.chu_thuong, self.chuan, mau.CO_THAN, Mm(mau.RONG_CHU_MM - 8).pt, ke=mau.MUTED, nen=mau.TINT, khuon=khuon)
+        return sau
 
     def hinh(self, imgs, kieu=mau.K_HINH, max_w=8.0, max_h=5.5):
         """Các hình của một câu trên MỘT đoạn căn giữa. Trả đoạn (None nếu không chèn được hình nào)."""
@@ -219,8 +238,10 @@ class _But:
 
     def ly_thuyet(self, text):
         """Mỗi dòng một đoạn; "1. Tên mục:" in đậm xanh, các công thức đứng ngay sau tên mục có nền nhạt."""
-        text = self.chuan(text)
-        for loai, nd in _app.split_md_tables(text):
+        for loai, nd in _app.tach_bang_dai(text, self.chuan):
+            if loai == 'bang':
+                self._bang_dai(nd, mau.K_VAN_BAN)
+                continue
             if loai == 'table':
                 self.van_ban('\n'.join('| ' + ' | '.join(r) + ' |' for r in nd), mau.K_VAN_BAN)
                 continue
@@ -250,13 +271,17 @@ class _But:
     # ── một câu ──────────────────────────────────────────────────────────────
     def phuong_an(self, c, nhan_list):
         """Phương án xếp 4 / 2 / 1 mỗi dòng bằng tab, theo bề rộng thật của phương án dài nhất."""
-        texts = [self.chuan(t).replace('\n', ' ') for t, _ in c.muc]
+        muc = [self.du_dam(t) for t, _ in c.muc]
+        khoi = [_app.khoi_phuong_an(_app.clean_ctrl(t)) if '|' in t else [('text', t)] for t in muc]
+        bang = [[x for loai, x in ds if loai == 'table'] for ds in khoi]             # phương án là một bảng số liệu: ảnh bảng cạnh nhãn
+        texts = [self.chuan(' '.join(x.strip() for loai, x in ds if loai == 'text' and x.strip()) if co else t).replace('\n', ' ')
+                 for ds, co, t in zip(khoi, bang, muc)]
         thut = mau.THUT_PA_PT / 72 * 25.4 + (thut_thanh() / 72 * 25.4 if self.vd else 0)
         rong = mau.RONG_CHU_MM - thut
         can = [6 + self.rong(t) + sum(_hinh_rong_cm(im, 6, 4.5) * 10 + 2 for im in imgs)
                for t, (_, imgs) in zip(texts, c.muc)]
         mx = max(can) if can else 0
-        n = 4 if mx <= rong / 4 - 2 else 2 if mx <= rong / 2 - 2 else 1
+        n = 1 if any(bang) else 4 if mx <= rong / 4 - 2 else 2 if mx <= rong / 2 - 2 else 1
         cw = rong / n
         self.khung_hinh = (cw / 10 - 1.2, 4.5)
         ra = []
@@ -272,6 +297,12 @@ class _But:
                 self.chu_thuong(p, texts[k])
                 for im in c.muc[k][1]:
                     self.hinh_trong_dong(p, im, cw / 10 - 1.2)
+                for hang in bang[k]:
+                    anh = _app.anh_bang(hang, self.tmp, 13)
+                    for png, rong_anh in anh:
+                        p.add_run(' ').add_picture(png, width=Cm(rong_anh))
+                    if not anh:
+                        self.chu_thuong(p, ' ; '.join(' , '.join(r) for r in hang))
             ra.append(p)
         return ra
 
@@ -283,7 +314,13 @@ class _But:
             chu(p.add_run('abcd'[k] + ')'), dam=True)
             self.nhan_muc_do(p, c.muc_do.get('abcd'[k]))
             p.add_run(' ')
-            self.chu_thuong(p, self.chuan(t).replace('\n', ' '))
+            t = self.du_dam(t)
+            khoi = _app.khoi_phuong_an(_app.clean_ctrl(t)) if '|' in t else [('text', t)]
+            bang = [x for loai, x in khoi if loai == 'table']                     # ý có bảng số liệu: ảnh bảng ngay sau chữ
+            self.chu_thuong(p, self.chuan(' '.join(x.strip() for loai, x in khoi if loai == 'text' and x.strip()) if bang else t).replace('\n', ' '))
+            for hang in bang:
+                for png, rong_anh in _app.anh_bang(hang, self.tmp, 11):
+                    p.add_run(' ').add_picture(png, width=Cm(rong_anh))
             for im in imgs:
                 self.hinh_trong_dong(p, im, 6)
             p.add_run('\t')                              # ô Đ / S: từng mảnh một, đứng sau dấu tab
@@ -491,7 +528,7 @@ def dung_tai_lieu(doc, duong_ra: str, *, tieu_de: str = None, khoi=None, so_dong
         from .tach import giu_lien, ten_kieu
         giu_lien(d.element.body, ten_kieu(d))
         cp = d.core_properties
-        cp.title, cp.author = td, mau.TEN_LOP
+        cp.title, cp.author = td[:255], mau.TEN_LOP                       # Word chỉ nhận 255 ký tự
         cp.keywords = f'{mau.PHIEN_BAN} hs={n_hs} gv={n_gv} cau={len(caus)}' + (f' {tu_khoa}' if tu_khoa else '')
         os.makedirs(os.path.dirname(os.path.abspath(duong_ra)), exist_ok=True)
         d.save(duong_ra)
@@ -514,7 +551,7 @@ def dung_tai_lieu(doc, duong_ra: str, *, tieu_de: str = None, khoi=None, so_dong
 
 
 def ten_file(tieu_de: str) -> str:
-    s = re.sub(r'[\\/:*?"<>|\r\n\t]+', ' ', tieu_de or '').strip()
+    s = re.sub(r'[\\/:*?"<>|\r\n\t]+', ' ', _app.ten_khong_latex(tieu_de or '')).strip()
     return re.sub(r'\s+', ' ', s)[:90] or 'Tai lieu'
 
 

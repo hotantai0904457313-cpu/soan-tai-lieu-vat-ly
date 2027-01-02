@@ -270,7 +270,7 @@ ni subset supset subseteq supseteq cup cap emptyset varnothing forall exists nex
 rightarrow leftarrow leftrightarrow Rightarrow Leftarrow Leftrightarrow longrightarrow
 longleftarrow Longrightarrow Longleftrightarrow implies iff uparrow downarrow updownarrow
 rightleftharpoons xrightarrow xleftarrow mapsto infty int oint iint sum prod partial nabla hbar
-ell Re Im angle measuredangle triangle perp parallel mid nmid degree prime left right big Big
+ell Re Im angle measuredangle triangle perp bot parallel mid nmid degree prime left right big Big
 bigg Bigg bigl bigr Bigl Bigr langle rangle lfloor rfloor lceil rceil lvert rvert lVert rVert
 vert Vert quad qquad underbrace overbrace underset overset stackrel binom begin end hline not
 displaystyle textstyle limits nolimits operatorname wedge vee neg oplus otimes odot therefore

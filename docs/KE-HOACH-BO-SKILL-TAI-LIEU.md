@@ -496,3 +496,52 @@ Yêu cầu của Thầy: PDF vừa đổi form, khi gửi vào app cho AI giải
 **Chưa kiểm:** nút Đổi form khi Thầy đang mở Word sửa file khác; file hai cột, trang ngang; app do Windows tự bật lúc đăng nhập gọi Word (mới thử trên bản chạy tay).
 
 **Chỗ phí token lớn nhất còn lại là hai file `CLAUDE.md`** (khoảng 220.000 token nạp vào đầu mỗi phiên, mỗi tác tử con lại nạp thêm một lần). Đề nghị: chuyển mục 16 (nhật ký) sang file riêng, tách mục 15 thành file quy tắc theo đường dẫn, không nạp CLAUDE.md của dự án quản lý lớp học khi làm app này. Ước còn 120.000–130.000 token. Đây là file hướng dẫn của Thầy nên phải Thầy đồng ý mới làm.
+
+### 15.9 Hai lỗi lộ ra ở file dài (27/12/2026) — CHƯA DUYỆT
+
+Thầy đưa `CHƯƠNG 3_VL12_HS…` (182 trang), lấy trang 165–171 (Bài 5). Bản tự động đầu tiên lấy lệch và rơi một hình.
+
+- **Lệch dải trang.** Vừa mở file, Word dùng số trang đã lưu trong file (182 trang, số Thầy thấy); có lệnh đếm trang thì nó chia lại, còn 180. Mã cũ đánh dấu trang đầu theo cách đếm thứ nhất, trang cuối và bản in theo cách thứ hai. Có lúc Word còn mở ở chế độ đọc, đếm "trang" theo màn hình (287; báo cáo ghi oan "20 trang" cho PDF 8 trang). Nay quy tắc F8 ở đầu `doi_form.py`: ép chế độ trang in, lấy trang đầu trước mọi lệnh đếm, đo độ lệch, cắt và in trong cùng một cách đếm; không đoán được độ lệch thì giữ số trang và nhắc Thầy. Báo cáo (script và app) ghi dòng đầu, dòng cuối đã lấy.
+- **Chốt `soat_form.soat_dai`:** phần cắt ra và bản in gốc phải cùng một dải trang. Tìm chữ trong cả tài liệu thì lọt (lý thuyết Bài 5 chép lại hai lần), nên so 10 đoạn đầu với hai trang đầu, 10 đoạn cuối với hai trang cuối.
+- **Rơi hình** neo ở dòng đề mục (tên bài, mục La Mã, DẠNG, đề mục in hoa hoặc có nền): dời xuống đoạn chữ kế tiếp (`_Dung._day_hinh`).
+- Bộ soát báo oan "MẤT … THỪA" khi tên bài và hình cạnh nó dời đi hai chỗ khác nhau: nay trừ hết các mẩu.
+
+**Đã kiểm:** Bài 16, Chương I lớp 11, Chương 2 lớp 12 trang 40–50 cho file Word giống từng byte so với trước khi sửa; Chương 3 lớp 12 trang 165–171 ra đúng Bài 5, bộ soát sạch, đủ 18 hình.
+
+**Đã sửa 28/12/2026 (mục 15.10); ghi chép lúc đó:** hình neo ở đoạn trước rồi kéo xuống ngang câu sau (Thầy hay đặt vậy) vẫn gắn vào câu trước mà bộ soát báo SẠCH; hình nổi đè nhẹ lên chú thích của hình trên. Bản Bài 5 giao Thầy được neo lại bằng tay: 5 hình. Hướng sửa: lấy vị trí hình trên bản in gốc (`goc.pdf`) để chọn đoạn neo.
+
+### 15.10 Chủ đề 19 lớp 10: chủ của hình, bảng đúng/sai một ô, phương án một dòng (28/12/2026) — Thầy DUYỆT bản 9 trang
+
+Thầy đưa `VL 10 mẫu 2025 chuyên đề 3 _chv_da sua.docx`, trang 173–183: 11 → 9 trang, 67 dòng kẻ, 52 câu, bộ soát sạch. Lệnh đã chạy: `--trang 173-183 --khoi 10 --phuong-an-doc "Dạng 2;Dạng 3" --hinh "Câu 2=1"`.
+
+- **F9, hình và bảng nổi thuộc câu nào là theo bản in gốc** (`_BanIn`, `_chu_hinh`): tìm hình trên `goc.pdf` theo khổ hình. Dựng lại tám tài liệu cũ thì năm hình đổi câu, đối chiếu bản in gốc đúng cả năm.
+- **F10, `--phuong-an-doc`:** Thầy chốt phần trắc nghiệm tính toán để mỗi phương án một dòng, nửa dòng phải là chỗ học sinh làm bài. Mặc định vẫn dồn 2–4 phương án một dòng.
+- Bảng đúng/sai kiểu một ô vuông trống (dòng kẻ gõ ngay trong ô) → các ý của mẫu; bảng không viền chỉ để xếp chỗ → đoạn chữ + hình nổi; đề mục có số trong khung chữ; ký tự ẩn lẫn trong "Ví dụ 2"; danh sách hai cấp; màu của kiểu Normal không lan sang mẫu.
+- Bộ soát báo LỖI khi bản mới ít dòng kẻ hơn bản in gốc (trước đó 18/67 dòng vẫn báo sạch).
+
+**Chưa làm:** (29/12/2026: đã có ca kiểm tra cho F10; `--hinh` chỉ được đúng câu, vd `"III trả lời ngắn Câu 2=1"`) ca kiểm tra riêng cho F9; nhìn lại hai tài liệu dao động có đề mục số và thứ tự hình đổi; nút Đổi form trong app chưa có ô "mỗi phương án một dòng"; `--hinh "Câu 2=…"` trúng mọi Câu 2 khi tài liệu không chia "PHẦN".
+
+### 15.11 Moment lực lớp 10: đánh số lại, thêm dòng kẻ, dồn trang (29/12/2026) — đã giao bản 12 trang
+
+Thầy đưa `VL 10 mẫu 2025 chuyên đề 3 _HT-MOMENT.docx`, trang 173–188, cấu trúc lý thuyết – ví dụ – bài tập – luyện tập, đánh số lại theo từng dạng. Kết quả: 16 → 12 trang, 91 dòng kẻ (79 của bản gốc + 12 Thầy bảo thêm), 79 câu, bộ soát sạch. Lệnh đủ tham số nằm ở đầu file `data/doi_form_rieng/moment-lop10.py` (chỉ có trên máy Thầy).
+
+**Thầy chốt trong lúc làm (áp dụng cho mọi tài liệu sau):**
+
+- Hình to không chiếm riêng một hàng khi đứng cạnh chữ được. Câu đúng/sai: hình nổi cạnh các ý, cỡ chọn sao cho cả khối thấp nhất.
+- Câu trắc nghiệm: đề được đứng cuối trang trước, phương án ở trang sau. Bốn phương án của câu tính toán vẫn cùng một trang vì cạnh đó là chỗ làm bài.
+- Trả lời ngắn cần có dòng kẻ. Câu nào file gốc không có thì báo Thầy, đừng để Thầy tự thấy rồi nhắc. Riêng bản Moment, Thầy chốt 30/12/2026: để nguyên năm câu chưa có dòng kẻ (III Câu 1, IV Câu 1–4), đừng hỏi lại.
+- Giao bản mới thì xoá bản cũ, máy Thầy chỉ còn một bản.
+
+**Quy tắc, lệnh mới trong bộ máy:** F11 (bảng xếp chỗ, sơ đồ SmartArt), F12 (`--danh-so-lai`), `--cach-hinh`, `--chinh "<file>.py"` (hàm `sua(b, M)` đổi tên / thêm đề mục cho riêng một tài liệu). `--dong` giờ thêm được dòng cho câu chưa có dòng nào. Chỉ câu bằng lời: `"III trả lời ngắn Câu 3-6"`, `"IV đúng sai Câu 1"`; trùng nhiều câu thì báo, không đoán. Báo cáo tự liệt kê câu chưa có dòng kẻ và nhắc khi trang cuối gần trống. File cùng tên mà máy đã giao và Thầy chưa sửa thì được thay luôn (`_giao`, so mã băm); Thầy đã sửa tay thì giữ.
+
+**Kinh nghiệm:**
+
+1. **Sửa bộ máy cho tài liệu mới dễ làm hỏng tài liệu đã duyệt.** Một điều kiện thêm cho Moment làm trang 1 của Chủ đề 19 hở trắng, trong khi mọi bộ kiểm tra đều đạt. Sửa `doi_form.py` xong phải chạy `python so_form_da_duyet.py` (khoảng một phút, ba tài liệu); khác bản đã giao thì tìm lí do trên bản in gốc, rồi sửa hoặc hỏi Thầy.
+2. **Hai nơi cùng quyết định "đoạn này là đề mục gì" thì sớm muộn cũng lệch nhau** (đánh số lại không nhận đề mục gõ chữ đậm). Nay cả hai dùng chung `_loai`.
+3. **Muốn bớt trang thì tìm hai chỗ trước:** hình đứng riêng một hàng, và chân trang hở do buộc các đoạn đi liền nhau. Bản Moment bớt được một trang chỉ nhờ hai chỗ này, không đụng dòng kẻ.
+4. **Thêm dòng kẻ là dồn mọi trang phía sau:** xem lại từ trang có thay đổi tới trang cuối, không chỉ trang Thầy nói.
+5. **Word thỉnh thoảng hỏng ngang không kèm lí do;** chạy lại là được. `xuat_pdf` nay tự thử lại một lần. Báo cáo có dòng `CHƯA xuất PDF` thì chữ `SẠCH` chưa có nghĩa là xong.
+6. **Nghi ngờ về trình bày (đậm, nghiêng, hình thuộc câu nào) thì hỏi bản in gốc, đừng suy từ khai báo trong file Word.** Khung câu hỏi khai kiểu đậm nhưng chỉ chữ không tự khai mới ăn theo; xét gộp cả khung từng làm mất chữ đậm của "a)" ở Bài 16 và "(SGK Chân trời sáng tạo):" ở Moment.
+7. **Bộ kiểm tra không được ghi ra thư mục thật của Thầy.** Phần Đ của `test_tai_lieu_app.py` từng chép PDF giả vào Tải về ở mỗi lần chạy; đã bịt.
+
+**Chưa làm:** nút Đổi form trong app chưa có các ô `--danh-so-lai`, `--cach-hinh`, `--dong`, `--phuong-an-doc`; chưa in giấy bản 12 trang.

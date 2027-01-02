@@ -3024,6 +3024,12 @@ def _classify_pages(pdf_path: Path, page_indices: list,
     MATH_THRESHOLD = _MATH_THRESHOLD
     FRAC_THRESHOLD = _FRAC_THRESHOLD
     complex_set = set(scan_set or ())
+    # Trang chỉ có một hình, không chữ nội dung: ODL không lấy được gì → Gemini (trang mà máy tự cắt được
+    # hình thì _figure_only_pages đã tách ra trước, không tới đây)
+    try:
+        complex_set |= set(detect_text_layer(str(pdf_path), page_indices=page_indices).get("figure_pages") or ())
+    except Exception:
+        pass
     try:
         doc = fitz.open(str(pdf_path))
     except Exception:
@@ -3160,6 +3166,21 @@ def _skip_blank_pages(doc, page_indices: list, emit=None) -> list:
     return [i for i in page_indices if i not in blank]
 
 
+def _figure_only_pages(doc, detect: dict, page_indices: list, fig_dir: Path) -> set:
+    """Trang chỉ có một hình nhỏ (không chữ nội dung): bước gắn hình tự cắt được nên không gửi AI. Trước đây AI
+    trả về không có chữ → bị coi là trang hỏng, chèn ảnh nguyên trang và báo Thầy chuyển lại.
+    Chỉ nhận trang mà bộ trích hình thật sự cắt ra hình — không thì để AI đọc như thường."""
+    ra = set()
+    for i in set(detect.get("figure_pages") or ()) & set(page_indices):
+        try:
+            from core.pdf_word_figures import collect_page_figures
+            if collect_page_figures(doc[i], fig_dir, i + 1)[0]:
+                ra.add(i)
+        except Exception:
+            continue
+    return ra
+
+
 def _page_failure_marker(idx: int, reason: str, fig_dir: Path,
                          pdf_path: Path, partial: str = "") -> str:
     """
@@ -3230,16 +3251,18 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
     # Trang scan BẮT BUỘC đi Gemini: ODL không có gì để lấy ở trang không có chữ.
     detect = detect_text_layer(str(pdf_path), page_indices=page_indices)
     scan_set = set(detect.get("scan_pages") or ())
+    chi_hinh = _figure_only_pages(doc, detect, page_indices, fig_dir)
+    co_chu = [i for i in page_indices if i not in chi_hinh]
 
     # Vision chạy được qua cả 9Router (_vision_call route theo prefix model) —
     # chỉ gate theo gemini_api_key sẽ tắt nhầm Vision khi thầy dùng 9Router-only.
-    complex_set = (_classify_pages(pdf_path, page_indices, scan_set=scan_set)
+    complex_set = (_classify_pages(pdf_path, co_chu, scan_set=scan_set)
                    if (gemini_api_key or niner_key) else set())
     if complex_set:
         # Mỗi dải ODL tốn ~28 s dù chỉ 1 trang (khởi động Java) và chạy nối đuôi; AI đọc song
         # song 8 trang → dải chữ ngắn xen giữa giao luôn cho AI (đo 17/12/2026)
         run = []
-        for i in [*page_indices, None]:
+        for i in [*co_chu, None]:
             if i is not None and i not in complex_set:
                 run.append(i)
                 continue
@@ -3247,7 +3270,7 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
                 complex_set |= set(run)
             run = []
     n_cx = len(complex_set)
-    n_sm = len(page_indices) - n_cx
+    n_sm = len(co_chu) - n_cx
     n_scan = len(scan_set)
     _emit("detect", f"Phân loại: {n_sm} trang chữ (ODL) · {n_cx} trang phức tạp (Gemini song song)"
                     + (f" — trong đó {n_scan} trang là bản scan" if n_scan else ""))
@@ -3282,7 +3305,7 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
     # Gom segment liên tiếp cùng loại (giữ thứ tự)
     segments = []  # (kind, [idxs])
     for idx in page_indices:
-        kind = "C" if idx in complex_set else "S"
+        kind = "H" if idx in chi_hinh else "C" if idx in complex_set else "S"
         if segments and segments[-1][0] == kind:
             segments[-1][1].append(idx)
         else:
@@ -3366,7 +3389,7 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
             tasks.append(("S", idxs[0], idxs))
         else:
             for i in idxs:
-                tasks.append(("C", i, [i]))
+                tasks.append((kind, i, [i]))
 
     n_workers = VISION_WORKERS_BIG_SCAN if len(scan_set) > 40 else VISION_WORKERS
     try:
@@ -3377,7 +3400,7 @@ def _convert_via_hybrid(pdf_path: Path, work_dir: Path,
                 ThreadPoolExecutor(max_workers=1) as ex_odl:
             futs = [ex_odl.submit(_do_simple, st, ix) if k == "S"
                     else ex.submit(_do_complex, st)
-                    for (k, st, ix) in tasks]
+                    for (k, st, ix) in tasks if k != "H"]
             for f in as_completed(futs):
                 f.result()
     finally:

@@ -153,6 +153,37 @@ try:
 except Exception as e:
     check(False, "dựng được PDF trắng trong bộ nhớ", str(e)[:80])
 
+# ── 6. Một hình lẻ rớt sang trang riêng ≠ trang scan (02/01/2027) ─
+print("\n[6] Trang chỉ có một hình nhỏ của tài liệu chữ")
+
+
+def trang_anh(khung, dau_trang=True, net=0):
+    """Trang A4 có ảnh ở các khung cho trước, có hay không dòng đầu trang + số trang bằng chữ thật."""
+    d = fitz.open()
+    p = d.new_page()
+    px = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 40))
+    px.clear_with(90)
+    for k in khung:
+        p.insert_image(fitz.Rect(*k), pixmap=px, keep_proportion=False)
+    if dau_trang:
+        p.insert_text((90, 50), "GV: Ho Tan Tai", fontsize=11)
+        p.insert_text((290, 800), "20", fontsize=11)
+    for i in range(net):
+        p.draw_line((60, 100 + i * 5), (200, 103 + i * 5))
+    return d, p
+
+
+DAU = {"gv: ho tan tai"}
+for ten, khung, kw, mong in (
+        ("một hình nhỏ, có đầu trang và số trang → trang chữ", [(262, 111, 333, 422)], {}, False),
+        ("ảnh chụp nửa trang, có đầu trang → scan", [(60, 80, 535, 420)], {}, True),
+        ("mảnh ảnh nhỏ, KHÔNG có chữ nào → vẫn là scan", [(262, 111, 333, 422)], {"dau_trang": False}, True),
+        ("mảnh ảnh nhỏ nhưng trang đầy nét vẽ (chữ dạng nét) → scan", [(262, 111, 333, 160)], {"net": 60}, True),
+        ("ảnh phủ kín trang, có dấu chìm bằng chữ → scan", [(0, 0, 595, 842)], {}, True)):
+    d, p = trang_anh(khung, **kw)
+    check(page_is_scan(p, DAU) is mong, ten, f"phủ {page_image_cover(p):.2f}")
+    d.close()
+
 # ── Kết luận ─────────────────────────────────────────────────────
 print(f"\n{'='*58}")
 if fails:

@@ -89,8 +89,8 @@ def patch(router=None, gemini=None, vision=None):
         CALLS.append(('gemini', model, prompt))
         return (gemini or fake_answer)(prompt)
 
-    def v(q, model, nk, nu, gk, scope, ctx, imgs, skip_router=False, claude_key='', notices=None):
-        CALLS.append(('vision', model, q.text, skip_router))
+    def v(q, model, nk, nu, gk, scope, ctx, imgs, skip_router=False, claude_key='', notices=None, them=''):
+        CALLS.append(('vision', model, q.text, skip_router, them))
         return vision(q) if vision else f'Vision giải {q.text}'
 
     A._call_9router, A._call_gemini, A._vision_solve_one = r, g, v
@@ -180,6 +180,18 @@ try:
           and 'Đề P3 câu 2' not in text_prompts)
     check('2 câu có hình giải bằng Vision', sum(1 for c in CALLS if c[0] == 'vision') == 2
           and sols[doc.sections[0].questions[2].id] == 'Vision giải Đề P1 câu 3')
+    them = {c[2]: c[4] for c in CALLS if c[0] == 'vision'}
+    check('câu có hình ở phần trả lời ngắn được dặn đáp số là số thập phân, phần khác thì không',
+          'số thập phân' in them['Đề P3 câu 2'] and not them['Đề P1 câu 3'], them)
+    check('lời dặn số thập phân chỉ nằm ở phần trả lời ngắn', all(('số thập phân' in p) == ('Đề P3' in p) for p in
+          (c[2] for c in CALLS if c[0] == 'router')))
+    for cho in ('label', 'intro'):                      # cách làm tròn ghi ở tên phần hoặc lời dẫn: câu chữ, câu hình đều phải biết
+        patch(router=lambda p: '\n'.join(f'[CÂU {n}] => Đáp số: $\\frac{{1}}{{3}}$ s' for n in range(1, 29)), vision=lambda q: r'=> Đáp số: $\frac{1}{3}$ s')
+        doc = make_doc(img_q={(2, 2)})
+        setattr(doc.sections[2], cho, 'PHẦN III. Trả lời ngắn, kết quả làm tròn đến hàng phần mười.')
+        evs, sols = run(doc)
+        check(f'làm tròn theo {cho} của phần, cả câu có hình', all(sols[q.id].endswith('\\approx 0,3$ s') for q in doc.sections[2].questions)
+              and all('hàng phần mười' in c[4] for c in CALLS if c[0] == 'vision') and '0,3' not in sols[doc.sections[0].questions[0].id], sols[doc.sections[2].questions[1].id])
     patch(vision=lambda q: None)
     doc = make_doc(img_q={(0, 3)})
     evs, sols = run(doc)

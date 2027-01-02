@@ -1,19 +1,26 @@
 """
 test_cong_thuc_gdpt.py — công thức Vật lí THPT (CT GDPT 2018) DỄ HỎNG khi xuất Word.
 
-Hai lớp kiểm tra (CLAUDE.md mục 15.11):
+Bốn lớp kiểm tra (CLAUDE.md mục 15.11):
   1. BẤT BIẾN cho MỌI dòng của test_data/cong_thuc_gdpt2018.txt (lớp 10–12 + chuyên đề):
      chạy 2 lần ra y hệt · dấu $ đủ cặp · không còn LaTeX rơi ngoài $ · cổng chất lượng
      (page_gate.doc_problems) không báo gì. Dạng F (lớp chữ PDF bẹp) chỉ kiểm không lỗi.
   2. KỲ VỌNG TƯỜNG MINH cho 8 loại lỗi L1–L8: biến ≠ đơn vị, kí hiệu độ, hạt nhân,
      công thức gõ Unicode, đơn vị dính chữ / sau π / đơn vị ghép, lệnh AIOMT–VPT không
      hiểu, chữ tiếng Việt giữa công thức, dấu $ đóng bị hiểu là dấu mở (kèm 4.000 câu ghép).
+  3. latex_to_plain (đường PDF, chữ trong ô bảng, bề rộng phương án): ra đúng từng chữ, không lộ mã, không văng lỗi;
+     công thức lồng nhau ghép ngẫu nhiên: chữ in ra tính lại phải đúng giá trị của công thức.
+  4. Trang PDF thật: không ô trống (⇒, ⇔, mũi tên vectơ), không tên lệnh LaTeX, lời dẫn của phần cũng có công thức,
+     bảng lý thuyết có câu dài thì chữ xuống dòng trong ô (ảnh bảng từng để chữ các ô đè lên nhau).
 
     python test_cong_thuc_gdpt.py
 """
+import math
 import os
+import random
 import re
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -269,6 +276,78 @@ CASES = [
 # Đường PDF (không có AIOMT): công thức phải hạ xuống chữ đọc được, không lộ lệnh LaTeX
 PLAIN = [r'$S = 4A = 20\text{ cm}$', r'$t = 27^\circ\text{C}$', r'${}^{235}_{92}\text{U}$',
          r'$v = 20\pi\text{ cm/s}$', r'$\begin{cases} x = v_0t \\ y = \frac{1}{2}gt^2 \end{cases}$']
+# (vào, ra đúng từng chữ) — 31/12/2026
+PLAIN_DUNG = [
+    # Mũi tên: luật bỏ \right từng ăn mất đầu \rightarrow ("a arrow b"), \to không có trong bảng ("A to B")
+    (r'$a \rightarrow b$', 'a → b'), (r'$A \to B$', 'A → B'), (r'$a \longrightarrow b$', 'a → b'),
+    (r'$a \leftarrow b$', 'a ← b'), (r'$a \leftrightarrow b$', 'a ↔ b'), (r'$p \Rightarrow q \Leftrightarrow r$', 'p ⇒ q ⇔ r'),
+    (r'$v \to 0$ khi $t \rightarrow \infty$', 'v → 0 khi t → ∞'), (r'(1)$\to$(2)$\rightarrow$(3)', '(1)→(2)→(3)'),
+    (r'${}^{210}_{84}\text{Po} \to {}^{4}_{2}\text{He} + {}^{206}_{82}\text{Pb}$', '²¹⁰₈₄Po → ⁴₂He + ²⁰⁶₈₂Pb'),
+    # … mà \left, \right, \big… đứng một mình thì vẫn bỏ
+    (r'$\left( x \right)$', '( x )'), (r'$F\left(1 + \frac{a}{b}\right)$', 'F(1 + a/b)'), (r'$\left|x\right| \leq 5$', '|x| ≤ 5'),
+    (r'$2\left[a \rightarrow b\right]$', '2[a → b]'), (r'$\big( x \big)$', '( x )'), (r'$\Bigg( x \Bigg)$', '( x )'),
+    (r'$\bigl( x \bigr)$', '( x )'), (r'$\Biggl[ x \Biggr]$', '[ x ]'),
+    # Tên khác của ≤ ≥ ≠ (AI hay viết, bộ vẽ của PDF không hiểu \le, \ge): từng in "v ge 1500" ra PDF
+    (r'$|F_1 - F_2| \le F \le F_1 + F_2$', '|F₁ - F₂| ≤ F ≤ F₁ + F₂'), (r'$v \ge 1500$', 'v ≥ 1500'), (r'$x \ne 0$', 'x ≠ 0'),
+    (r'$a \leq b \geq c \neq d$', 'a ≤ b ≥ c ≠ d'),
+    # … kể cả khi lệnh sau đứng sát, không có dấu cách
+    (r'$\text{A}\to\text{B}$', 'A→B'), (r'$\vec{E}_1\uparrow\uparrow\vec{E}_2$', 'E⃗₁↑↑E⃗₂'), (r'$\vec{E}_1 \uparrow\downarrow \vec{E}_2$', 'E⃗₁ ↑↓ E⃗₂'),
+    (r'$0\le t\le\dfrac{T}{4}$', '0≤ t≤T/4'), (r'$\varphi\ne\pi$', 'φ≠π'), (r'$a\rightarrow\vec{F}$', 'a→F⃗'),
+    # Chỉ số, số mũ rỗng: từng văng TypeError (đề "Moment lực, cân bằng của vật rắn", câu 5 ý b)
+    (r'b) Lực $\vec{F}_{}$ có xu hướng làm thanh AB quay', 'b) Lực F⃗ có xu hướng làm thanh AB quay'),
+    (r'$v^{}$', 'v'), (r'$v_{ }$', 'v'), (r'$x_{}^{}$', 'x'), (r'$x_{}^{2}$', 'x²'), (r'$x_{0}^{\,}$', 'x₀'), (r'$a_{}+b^{}$', 'a+b'),
+    (r'${}^{14}_{6}\text{C}$', '¹⁴₆C'), (r'$v_{max} = v_0^2$', 'v_max = v₀²'),
+    # Phân số, căn, vectơ có ngoặc nhọn bên trong: từng in "a_khô = fracvt_khô", "sqrt2h/g", "vecF₁₃"
+    (r'a_{khô} = \frac{v}{t_{khô}} = \frac{v}{5}', 'a_khô = v/t_khô = v/5'),
+    (r'v_{AC} = \frac{s_{AB} + s_{BC}}{t_{AB} + t_{BC}} = 28,8\text{km/h}', 'v_AC = (s_AB + s_BC)/(t_AB + t_BC) = 28,8km/h'),
+    (r'\sqrt{P^2 + F_{\text{gió}}^2}', '√(P² + F_gió²)'), (r'\sqrt{\frac{2h}{g}}', '√(2h/g)'), (r'\frac{35}{10^{-3}}', '35/10⁻³'),
+    (r'\vec{F_{13}} + \vec{F_1}', 'F⃗₁₃ + F⃗₁'), (r'\overrightarrow{F_{hl}}', 'F⃗_hl'), (r'\frac{\frac{a}{b_{1}}}{c}', '(a/b₁)/c'),
+    (r'\frac{{{v}_{0}}}{1{,}5}', 'v₀/1,5'), (r'\frac{{}^{14}_{6}C}{2}', '¹⁴₆C/2'), (r'\sqrt[3]{x_{0} + 1}', '∛(x₀ + 1)'),
+    (r'\frac12 mv^2 = \frac1{2}m\sqrt2', '1/2 mv² = 1/2m√2'), (r'\varphi = \frac{\pi}2', 'φ = (π)/2'), (r'\vec F = \vec 0', 'F⃗ = 0⃗'),
+    (r'k \in \{0; 1\}, \frac{a}{b_{1}}', 'k ∈ 0; 1, a/b₁'), (r'\frac{v_0^2}{2g}', 'v₀²/2g'), (r'\frac{a}{\sqrt{b}}', 'a/(√b)'),
+    # Phân số trên số mũ: "2⁻t/T", "A¹/3" đọc ra số khác
+    (r'N = N_0 \cdot 2^{-\frac{t}{T}} = N_0e^{-\lambda t}', 'N = N₀ · 2^(-t/T) = N₀e^(-λt)'), (r'R = R_0A^{\frac{1}{3}}', 'R = R₀A^(1/3)'),
+    (r'x = Ae^{(-\omega t)}', 'x = Ae^(-ωt)'), (r'27^{\circ\text{C}} + 10^{-19} + \text{Fe}^{3+}', '27°C + 10⁻¹⁹ + Fe³⁺'),
+    # Tên lệnh khác từng in ra chữ
+    (r'$p \implies q \iff r$', 'p ⇒ q ⇔ r'), (r'$\vec P$, $\mathcal{P}$, $\ell$, $\lvert q\rvert$', 'P⃗, P, ℓ, |q|'),
+    (r'\overline{v^2} \ne \overline{v}^2', 'v̅²̅ ≠ v̅²'), (r'\overline{\Delta T}', 'Δ̅T̅'), (r'e + \tilde{\nu}', 'e + ν̃'), (r"v' = v^{\prime}", 'v′ = v′'),
+    (r'\begin{cases} \sin\alpha = \frac{r}{2l} \\ T = 2 \end{cases}', 'sinα = r/2l; T = 2'),
+    (r'\begin{aligned} Q &= mc\Delta t \\ &= 5\text{ J} \end{aligned}', 'Q = mcΔt = 5 J'),
+]
+# Tên lệnh không bao giờ được in ra thành chữ
+TEN_LENH = re.compile(r'[\\$]|(?<![A-Za-zÀ-ỹ])(?:(?:up|down|(?:long)?(?:left|right){0,2})arrow|to|le|ge|ne|implies|iff|[dt]?frac|sqrt|vec|over(?:line|rightarrow)|'
+                      r'tilde|widehat|math(?:rm|bf|cal|scr|bb)|begin|end|quad|[lc]?dots|ell|[lr]vert|prime|xrightarrow)(?![A-Za-zÀ-ỹ])')
+
+
+def _ghep(rd, sau):
+    """Công thức ngẫu nhiên → (LaTeX, giá trị, có phải tổng không)."""
+    if sau == 0 or rd.random() < .15:
+        if rd.random() < .3:
+            so = rd.choice(['2', '10', '0,5', '1{,}5'])
+            return so, float(so.replace('{', '').replace('}', '').replace(',', '.')), False
+        ten = rd.choice(list(BIEN))
+        mu = rd.choice(['', '', '^2', '^{3}', '^{-1}'])
+        return ten + mu, BIEN[ten][1] ** float(mu.strip('^{}') or 1), False
+    a, b, loai = _ghep(rd, sau - 1), _ghep(rd, sau - 1), rd.choice('ffsstn')
+    if loai == 'f':
+        return rd.choice([r'\frac', r'\dfrac']) + '{%s}{%s}' % (a[0], b[0]), a[1] / b[1], False
+    if loai == 's':
+        return r'\sqrt{%s}' % a[0], math.sqrt(a[1]), False
+    if loai == 't':
+        return a[0] + ' + ' + b[0], a[1] + b[1], True
+    return r' \cdot '.join(r'\left(%s\right)' % x[0] if x[2] else x[0] for x in (a, b)), a[1] * b[1], False
+
+
+BIEN = {'a': ('a', 2.0), r'\alpha': ('α', 1.7), 't_{1}': ('t₁', 7.0), r't_{\text{khô}}': ('t_khô', 13.0), 's_{AB}': ('s_AB', 17.0),
+        r'F_{\mathrm{ms}}': ('F_ms', 19.0), r'\omega_{0}': ('ω₀', 1.9)}
+
+
+def _tinh(chu):
+    """Chữ in ra → số. Còn sót chữ lạ (tên lệnh, ngoặc nhọn…) thì eval ném lỗi."""
+    for ten, so in sorted(BIEN.values(), key=lambda x: -len(x[0])):
+        chu = chu.replace(ten, '(%s)' % so)
+    chu = re.sub(r'(\d),(\d)', r'\1.\2', chu).replace('·', '*').replace('⁻¹', '**-1').replace('²', '**2').replace('³', '**3')
+    return eval(re.sub(r'√(\([\d.]+\)|[\d.]+)((?:\*\*-?\d)?)', r'sqrt(\1\2)', chu).replace('√', 'sqrt'), {'sqrt': math.sqrt, '__builtins__': {}})
 
 
 def _one(out, src, exp):
@@ -352,6 +431,73 @@ for src in PLAIN:
     if not ok:
         bad += 1
         print(f'  FAIL  {src!r} → {out!r}')
+
+for src, exp in PLAIN_DUNG:
+    try:
+        out = latex_to_plain(src)
+    except Exception as e:                       # noqa: BLE001
+        out = 'NGOẠI LỆ: %r' % e
+    n += 1
+    if out != exp:
+        bad += 1
+        print(f'  FAIL  {src!r} → {out!r}   (cần: {exp!r})')
+for tag, kind, text in items():                  # cả danh mục: không văng lỗi, không lộ mã, mũi tên và dấu so sánh không in ra chữ
+    try:
+        out = latex_to_plain(text)
+    except Exception as e:                       # noqa: BLE001
+        out = '\\ NGOẠI LỆ: %r' % e
+    n += 1
+    if TEN_LENH.search(out):
+        bad += 1
+        print(f'  FAIL  [{tag} {kind}] {text}\n          → {out}')
+rd, sai = random.Random(2026), 0
+for _ in range(3000):                            # phân số, căn lồng nhau: thiếu một cặp ngoặc tròn là ra số khác
+    src, dung, _tong = _ghep(rd, rd.choice([1, 2, 3, 4]))
+    out = latex_to_plain(src)
+    n += 1
+    try:
+        dat = abs(_tinh(out) - dung) <= 1e-9 * abs(dung)
+    except Exception:                            # noqa: BLE001
+        dat = False
+    if not dat:
+        bad, sai = bad + 1, sai + 1
+        if sai <= 5:
+            print(f'  FAIL  {src!r} → {out!r}: tính lại không ra {dung}')
+print(f'  3000 công thức lồng nhau ghép ngẫu nhiên: {sai} cái chữ in ra khác giá trị')
+
+print('── 4. Trang PDF thật ──')
+import fitz                                      # noqa: E402
+from core.document_model import Document, Question, Section   # noqa: E402
+from core.exporter import export_pdf             # noqa: E402
+
+DE = [r'Ta có a = \frac{v}{t_{1}} ⇒ F = ma ⇔ x ∈ (0; 5), a ∥ b, ✓ ✗ ☑, 𝐹 = 𝑚𝑎', r'\vec{F} = \vec{F_{1}} + m\vec{a}, \overline{T}',
+      r'$v \le 5$, $p \implies q$, $r_1 = \sqrt2 r_2$, $\varphi = \frac{\pi}2$, $\begin{cases} x = 1 \\ y = 2 \end{cases}$, $\lvert q\rvert = 2$']
+CAU = 'Pha dao động tại thời điểm t là đại lượng đặc trưng cho trạng thái của vật trong quá trình dao động'
+BANG = f'| Đại lượng | Ý nghĩa | Đơn vị |\n|---|---|---|\n| $(\\omega t + \\varphi)$ | {CAU} | rad |\n| x | {CAU}, ô cao hơn một trang {"dài " * 900}hết ô | cm |'
+SO = '| t (s) | 0 | 1 |\n|---|---|---|\n| v (m/s) | 971 | 972 |'
+d = Document(title='Đề ⇒ thử')
+d.sections = [Section(id='s1', type='ly_thuyet', label='I. Lý thuyết ⇔', intro=r'Lực $F = \frac{k|q_1 q_2|}{r^2}$ ⇒ tỉ lệ nghịch, \frac{a}{b_{1}}', questions=[]),
+              Section(id='s1b', type='ly_thuyet', label='Bảng', intro='Trước bảng.\n' + BANG + '\nSau bảng.\n' + SO, questions=[]),
+              Section(id='s2', type='tu_luan', label='II', questions=[
+                  Question(id=f'q{i}', number=i + 1, text=t, ai_solution=t, show_solution=True) for i, t in enumerate(DE)])]
+with tempfile.TemporaryDirectory() as tam:
+    export_pdf(d, os.path.join(tam, 'de.pdf'), True, {'teacher_name': 'GV', 'school_name': 'Trường'})
+    with fitz.open(os.path.join(tam, 'de.pdf')) as f:
+        chu = ''.join(t.get_text() for t in f)
+        rong = [c[0] for t in f for doan in t.get_texttrace() for c in doan['chars'] if c[1] == 0 or c[0] in (0, 0xFFFD)]
+for ten, dat in (('không có ô trống', not rong), ('tiêu đề, nhãn phần, đề, lời giải đều in được ⇒ ⇔', chu.count('⇒') >= 4 and chu.count('⇔') >= 3),
+                 ('∈ ∥ ✓ ✗ ☑ in được, chữ nghiêng toán học về chữ thường', all(c in chu for c in '∈∥✓✗☑') and 'F = ma' in chu and '𝐹' not in chu),
+                 ('mũi tên vectơ, gạch trung bình', all(re.search(x, chu) for x in ('F\\s*\u20d7', 'a\\s*\u20d7', 'T\\s*\u0305'))),
+                 ('phân số quên dấu $ in ra phân số', 'v/t₁' in chu and 'a/b₁' in chu), ('hệ phương trình', 'x = 1; y = 2' in chu),
+                 ('≤, ⇒, căn 2, trị tuyệt đối trong công thức vẽ thành hình', not re.search('[≤]|v 5|r₂|q', chu.split('II')[-1].replace('Lý', ''))),
+                 ('bảng chữ dài: đủ chữ trong ô, có xuống dòng, không còn dấu |', re.sub(r'\s+', ' ', chu).count(CAU) == 2 and CAU not in chu and 'hết ô' in chu and
+                  '|' not in chu.split('Trước bảng')[1].split('II')[0]),
+                 ('bảng số ngắn vẫn là ảnh', '971' not in chu),
+                 ('không còn mã LaTeX, tên lệnh, dấu $ (kể cả lời dẫn của phần)', not TEN_LENH.search(chu))):
+    n += 1
+    if not dat:
+        bad += 1
+        print(f'  FAIL  {ten}\n{chu!r}' if ten.startswith('không còn') else f'  FAIL  {ten}')
 
 print(f'\n{n - bad} PASS, {bad} FAIL')
 sys.exit(1 if bad else 0)

@@ -302,3 +302,4 @@ bo-sung | U | Nhiệt lượng Q = mcΔt = 2.4200.(100 − 25) = 630000 J = 630 
 bo-sung | U | Áp dụng p₁V₁ = p₂V₂ ⇒ V₂ = p₁V₁/p₂ = 4 lít.
 bo-sung | U | Hạt nhân ₉₂²³⁵U có 92 proton; ⁶⁰Co; ¹⁴C; tia β⁻; hạt α là ⁴₂He.
 bo-sung | U | Lực F⃗ = ma⃗; trọng lực P⃗ = mg⃗; v⃗₀ hợp với phương ngang góc α = 30°.
+bo-sung | T | b) Lực $\vec{F}_{}$ có xu hướng làm thanh AB quay; $v^{}$; $x_{}^{2}$; quá trình $(1) \to (2) \longrightarrow (3)$; $v \ge 1500$; $90^\circ < \alpha \le 180^\circ$

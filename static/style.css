@@ -1595,6 +1595,7 @@ button .ic + .ic { margin-left: -2px; }
 .nhan-o { font-size: 13px; }
 .o-trang, .o-lon { height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--white); color: var(--text); font-family: inherit; font-size: 13px; }
 .o-trang { width: 180px; }
+.hang > label[for="import-pages"] { font-size: 13px; }
 /* lựa chọn phương pháp */
 .o-chon { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--navy); border-radius: var(--radius); background: var(--navy-light); font-size: 13px; font-weight: 600; cursor: pointer; }
 .o-chon-ten { display: flex; align-items: center; gap: 8px; }
@@ -1780,3 +1781,147 @@ body:has(#xuat-modal.show) #toast-container { right: auto; left: 20px; }
 .md-chan { display: grid; flex: none; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--border); font-size: 13px; }
 .md-cach { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; color: var(--text-muted); }
 #md-hat { width: 76px; padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); font: inherit; color: var(--text); }
+
+/* ══ Clip giải bài: ô tick trên thẻ câu, hộp Viết kịch bản và Thầy duyệt (static/clip.js) ══ */
+.clip-tick { display: inline-flex; align-items: center; flex: none; align-self: flex-start; gap: 7px; min-height: 28px; max-width: 270px; padding: 3px 11px;
+  border: 1px solid var(--border-strong); border-radius: 14px; background: var(--white); color: var(--text-muted); font: 600 12px/1.35 var(--font-ui); cursor: pointer; }
+.clip-tick:hover { border-color: var(--navy); }
+/* Thẻ câu hẹp (đang mở File gốc): ô Làm clip xuống dòng dưới, không ép cột đề */
+.question-head { flex-wrap: wrap; }
+.question-head > .q-text { flex: 1 1 300px; }
+.question-head > .clip-tick { order: 1; margin-left: auto; }
+.clip-tick input { flex: none; width: 15px; height: 15px; accent-color: var(--navy); cursor: pointer; }
+.clip-tick.on { border-color: var(--navy); background: var(--navy-light); color: var(--navy); }
+.clip-tick.luc { border-color: var(--green-line); background: var(--green-bg); color: var(--green); }
+.clip-tick.vang { border-color: var(--amber-line); background: var(--amber-bg); color: var(--amber-fg); }
+.clip-tick.tim { border-color: var(--ai-line); background: var(--ai-bg); color: var(--ai-dark); }
+.clip-tick.do { border-color: var(--red-line); background: var(--red-bg); color: var(--red-dark); }
+#clip-so { padding: 0 8px; border-radius: 999px; background: var(--navy); color: var(--white); font-size: 12px; line-height: 18px; }
+#clip-modal .modal-box { width: min(1290px, 96vw); height: min(840px, 94vh); }
+#clip-modal [hidden], #clip-so[hidden] { display: none; }
+.clip-buoc { display: flex; gap: 6px; margin-left: 20px; }
+#clip-modal .clip-buoc button { width: auto; height: auto; margin: 0; padding: 6px 14px; border-radius: 999px; background: var(--bg); color: var(--text-muted); font: 600 13px var(--font-ui); }
+#clip-modal .clip-buoc button:hover { background: var(--navy-light); }
+#clip-modal .clip-buoc button.on { background: var(--navy); color: var(--white); }
+.clip-than { flex: 1; min-height: 0; }
+#clip-viet { display: flex; flex-direction: column; gap: 14px; height: 100%; padding: 14px 20px; overflow-y: auto; }
+.clip-cuon { overflow-x: auto; }
+.clip-bang { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.clip-bang th { padding: 8px 12px; border-bottom: 1px solid var(--border-strong); color: var(--text-muted); font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; }
+.clip-bang td { padding: 10px 12px; border-bottom: 1px solid var(--border); line-height: 1.45; vertical-align: top; }
+.clip-bang td:first-child, .clip-bang td.ma { font-weight: 600; white-space: nowrap; }
+.clip-bang small { display: block; margin-top: 3px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.clip-bang small.can { color: var(--amber-fg); }
+.clip-bang td:last-child { min-width: 250px; }
+.clip-bang select { width: 210px; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--white); color: var(--text); font: inherit; font-size: 13px; }
+.clip-bang select.trong { border-color: var(--amber); background: var(--amber-bg); }
+.clip-chon { display: flex; align-items: flex-start; gap: 7px; margin-top: 6px; font-size: 12.5px; cursor: pointer; }
+.clip-chon input { flex: none; margin-top: 3px; accent-color: var(--navy); }
+.clip-nhan { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; background: var(--surface); color: var(--text-muted); font-size: 12px; font-weight: 600; line-height: 1.4; }
+.clip-nhan.luc { background: var(--green-bg); color: var(--green); }
+.clip-nhan.vang { background: var(--amber-bg); color: var(--amber-fg); }
+.clip-nhan.tim { background: var(--ai-bg); color: var(--ai-dark); }
+.clip-nhan.do { background: var(--red-bg); color: var(--red-dark); }
+.clip-nhan.lam { background: var(--navy-light); color: var(--navy); }
+#clip-duyet { display: grid; grid-template-columns: 270px minmax(0, 1fr); height: 100%; }
+#clip-ds { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 12px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--bg); }
+#clip-ds .seg { flex: none; }
+.clip-hang-nut { display: flex; flex-wrap: wrap; gap: 8px 16px; flex: none; }
+#clip-ds .seg-btn { flex: 1; }
+.clip-the { flex: none; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--white); color: var(--text); font: 400 13px/1.4 var(--font-ui); text-align: left; cursor: pointer; }
+.clip-the:hover { border-color: var(--border-strong); }
+.clip-the.on { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); }
+.clip-the b { display: block; }
+.clip-the small { display: block; margin: 2px 0 6px; color: var(--text-muted); font-size: 12px; }
+#clip-ct { min-height: 0; padding: 14px 20px; overflow-y: auto; }
+.clip-dau { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 14px; }
+.clip-dau .ten { font-size: 15px; }
+.clip-dau .ghi-chu, .clip-goc { flex: 1 1 100%; }
+.clip-dau .ghi-chu ul { margin: 4px 0 0 18px; }
+.clip-goc summary { color: var(--accent); font-size: 13px; cursor: pointer; }
+.clip-goc img { max-width: 340px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.clip-de { margin: 6px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font: 400 13px/1.55 var(--font-ui); white-space: pre-wrap; }
+.clip-luoi { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.clip-canh { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--white); }
+.clip-hinh { display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; background: var(--surface); color: var(--text-muted); font-size: 12.5px; }
+.clip-hinh img { display: block; width: 100%; cursor: zoom-in; }
+.clip-canh h5 { padding: 8px 10px 4px; color: var(--navy); font-size: 12.5px; }
+.clip-loi { margin: 0 10px 6px; padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12.5px; line-height: 1.45; cursor: text; }
+.clip-loi:hover { border-color: var(--border-strong); background: var(--bg); }
+.clip-loi:focus { border-color: var(--accent); outline: 2px solid var(--navy-light); background: var(--white); }
+.clip-loi.luu { opacity: .55; }
+.clip-loi.loi { border-color: var(--red); background: var(--red-bg); }
+.clip-dang { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--ai-bg); color: var(--ai-dark); font-size: 12.5px; font-weight: 600; }
+/* Bước 3: dựng video */
+#clip-dung, #clip-yt { display: flex; flex-direction: column; gap: 12px; height: 100%; padding: 14px 20px; overflow-y: auto; }
+#clip-dung > *, #clip-yt > * { flex: none; }
+#clip-dung > .clip-cuon, #clip-yt > .clip-cuon { flex: 0 1 auto; min-height: 180px; overflow: auto; }      /* danh sách dài thì cuộn riêng, ô Tắt máy luôn thấy */
+.clip-bang.lo th { position: sticky; top: 0; z-index: 1; background: var(--white); }
+.clip-bang.lo td { height: 56px; vertical-align: middle; }
+.clip-bang.lo td:first-child { width: 28px; }
+.clip-bang.lo td:nth-child(3) { min-width: 210px; }
+.clip-bang.lo td:last-child { min-width: 0; text-align: right; white-space: nowrap; }
+.clip-bang.lo .btn { padding: 6px 14px; text-decoration: none; }
+.clip-bang.lo .btn + .btn { margin-left: 6px; }
+.clip-bang.lo input, .clip-hop input { width: 16px; height: 16px; accent-color: var(--navy); cursor: pointer; }
+.clip-bang.lo input:disabled { cursor: default; }
+/* Bước 4: đăng YouTube */
+.clip-bang.lo input.clip-ten { width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--white); color: var(--text); font: 400 13px var(--font-ui); cursor: text; }
+#clip-yt-ds td:nth-child(3) { width: 46%; }
+.clip-huong-dan { font-size: 13px; }
+.clip-huong-dan ol { margin: 6px 0 6px 18px; }
+.clip-huong-dan li { margin-bottom: 4px; }
+.clip-huong-dan a, #clip-yt-chu a { color: inherit; font-weight: 600; text-decoration: underline; }
+.clip-thanh { width: 170px; height: 6px; margin: 0 10px; border: 0; border-radius: 3px; background: var(--surface); vertical-align: middle; appearance: none; overflow: hidden; }
+.clip-thanh::-webkit-progress-bar { background: var(--surface); }
+.clip-thanh::-webkit-progress-value { background: var(--navy); }
+.clip-thanh::-moz-progress-bar { background: var(--navy); }
+.clip-hop { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font-size: 13.5px; line-height: 1.5; }
+.clip-hop label { display: flex; width: fit-content; align-items: center; gap: 10px; font-weight: 700; cursor: pointer; }      /* chỉ ô tick và tên của nó nhận bấm, câu giải thích thì không */
+.clip-hop span { display: block; margin: 2px 0 0 26px; }
+.clip-dem { display: flex; align-items: center; gap: 12px; font-size: 13.5px; }
+.clip-dem span { flex: 1; }
+.clip-dem a.btn { text-decoration: none; }
+#clip-tho-vb { width: 100%; height: calc(100% - 84px); min-height: 320px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius); font: 13px/1.6 Consolas, monospace; color: var(--text); resize: none; }
+#clip-bao { flex: none; padding: 8px 20px; border-top: 1px solid var(--border); font-size: 13px; }
+#clip-bao:empty { display: none; }
+#clip-bao.loi { background: var(--red-bg); color: var(--red-dark); }
+.clip-trai { flex: 1; color: var(--text-muted); font-size: 13.5px; }
+.clip-trai b { color: var(--text); }
+
+/* ══ Bước 5 của Clip giải bài: mã QR cho phiếu (static/ma_qr.js) ══ */
+#clip-qr { display: grid; grid-template-columns: minmax(0, 1fr) 320px; height: 100%; }
+#qr-trai { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 14px 20px; overflow-y: auto; }
+#qr-trai > *, #qr-phieu > * { flex: none; }
+#qr-noi > * + * { margin-top: 12px; }
+#qr-phieu { display: flex; flex-direction: column; gap: 12px; }
+#qr-ban { display: flex; flex-direction: column; gap: 8px; }
+#qr-phan td:first-child { min-width: 200px; white-space: normal; }
+#qr-phan td:last-child { min-width: 130px; }
+#qr-phan .clip-nhan { white-space: nowrap; }
+#qr-ds-khung h4 { margin-bottom: 4px; color: var(--navy); font-size: 14px; }
+.qr-ten { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
+.qr-ten label { display: flex; flex: 1 1 230px; flex-direction: column; gap: 4px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.qr-ten input, .qr-ten select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--white); color: var(--text); font: 400 14px var(--font-ui); }
+.qr-vao .qr-ten { margin: 10px 0; }
+.can { color: var(--amber-fg); font-weight: 600; }
+.qr-ma-nho { font-variant-numeric: tabular-nums; letter-spacing: .06em; }
+.qr-trang { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font-size: 13.5px; line-height: 1.5; }
+.qr-trang > span { flex: 1; }
+.qr-trang .btn { flex: none; cursor: pointer; }
+.qr-trang input[type="number"] { width: 62px; height: 28px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font: inherit; }
+#qr-ds-khung .clip-bang td:last-child { min-width: 0; text-align: right; white-space: nowrap; }
+#qr-ds-khung .clip-bang .btn { padding: 6px 14px; }
+#qr-ds-khung .clip-bang .btn + .btn { margin-left: 6px; }
+#qr-ds-khung .clip-bang td.ma { letter-spacing: .06em; }
+#qr-ds tr.on td { background: var(--navy-light); }
+#qr-phai { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; padding: 20px 24px; overflow-y: auto; border-left: 1px solid var(--border); background: var(--bg); text-align: center; }
+#qr-phai p { color: var(--text-muted); font-size: 13px; line-height: 1.45; }
+#qr-phai small { color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+#qr-phai > .btn { width: 100%; justify-content: center; text-align: center; text-decoration: none; }
+#qr-phai .seg-btn { min-width: 0; padding: 0 9px; white-space: nowrap; }
+.qr-hinh { width: 100%; max-width: 250px; height: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--white); }
+.qr-ma { color: var(--navy); font-size: 24px; font-weight: 700; letter-spacing: .14em; }
+.qr-trong { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto 0; color: var(--text-muted); }
+.qr-trong .ic { width: 56px; height: 56px; stroke-width: 1.2; opacity: .5; }
+@media (max-width: 1100px) { #clip-qr { grid-template-columns: minmax(0, 1fr) 260px; } .clip-buoc { margin-left: 10px; gap: 4px; } #clip-modal .clip-buoc button { padding: 6px 9px; } }

@@ -55,6 +55,9 @@ class ButWord(_But):
                 mm += 1.2 if c in ' .,;:il|' else 2.3
         return mm
 
+    def du_dam(self, t) -> str:
+        return t or ''
+
     # ── chữ trong một dòng ───────────────────────────────────────────────────
     def chu_thuong(self, p, text, co=None, **kw):
         bat, dem = set(), []

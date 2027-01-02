@@ -3,11 +3,13 @@ Xuất tài liệu ra PDF (ReportLab) hoặc Word (python-docx).
 Header: Logo + GV: [tên giáo viên] + [tên trường] (cài trong trang Cài đặt)
 Footer: - X -
 """
-import os, re, tempfile, uuid
+import itertools, os, re, tempfile, unicodedata, uuid
 from typing import Optional
 from core.question_kind import label_of
 from core.shared_stem import join_wrapped_intro
 from core.document_model import Document, Section, Question
+from core.latex_normalize import bo_dieu_khien
+from core.bang_dung_sai import _TICH, co_chu, co_nhan, dong_cua_y, dong_trong_o, la_hinh, o_trong, tron, y_dung_sai
 from config import LOGO_PATH
 
 # Bắt CẢ $$...$$ (display) lẫn $...$ (inline) — display đặt trước để không bị
@@ -19,9 +21,75 @@ MATH_RE = re.compile(r'\$\$(.+?)\$\$|\$([^$]+?)\$', re.DOTALL)
 _latex_cache: dict = {}
 
 
+# Phông mượn cho kí hiệu Times New Roman không có (⇒ ⇔ ∈ ✓, mũi tên vectơ…); không mượn thì PDF in ra ô trống
+_phong_co = None
+
+
+def _phong_ki_hieu() -> tuple:
+    """(mã kí tự Times New Roman có, [(tên phông mượn, mã kí tự phông đó có)]). Đăng ký phông mượn một lần."""
+    global _phong_co
+    if _phong_co is None:
+        import matplotlib
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        muon = []
+        for ten, duong in (('KiHieu1', os.path.join(matplotlib.get_data_path(), 'fonts', 'ttf', 'DejaVuSans.ttf')),
+                           ('KiHieu2', r'C:\Windows\Fonts\seguisym.ttf')):
+            try:
+                pdfmetrics.registerFont(TTFont(ten, duong))
+                muon.append((ten, frozenset(pdfmetrics.getFont(ten).face.charToGlyph)))
+            except Exception:
+                pass
+        _phong_co = (frozenset(pdfmetrics.getFont('TimesVN').face.charToGlyph), muon)
+    return _phong_co
+
+
+def _muon_phong(s: str) -> str:
+    """Bọc <font> cho từng kí hiệu Times New Roman không có."""
+    try:
+        co, muon = _phong_ki_hieu()
+    except Exception:                    # máy không có Times New Roman: giữ như cũ
+        return s
+    if all(ord(c) < 128 or ord(c) in co for c in s):
+        return s
+    ra, truoc = [], ''
+    for c in s:
+        ten = '' if ord(c) < 128 or ord(c) in co else next((t for t, ma in muon if ord(c) in ma), '')
+        chu = f'<font name="{ten}">{c}</font>' if ten else c
+        if ten and c == '\u20d7' and (truoc.isupper() or truoc in 'bdfhklt'):
+            # mũi tên vectơ của phông mượn đặt vừa chữ thường; trên chữ hoa, chữ cao phải nâng lên, không thì dính vào nét chữ
+            chu = f'<super rise="18%" size="100%">{chu}</super>'
+        ra.append(chu)
+        truoc = c
+    return ''.join(ra)
+
+
+# Chữ nghiêng toán học (𝐹, 𝑣) và chữ khổ rộng (．): không phông nào ở trên có, đưa về chữ thường
+_CHU_LA_RE = re.compile('[\U0001d400-\U0001d7ff\uff01-\uff5e]')
+
+
 def _xml(s: str) -> str:
-    """Escape XML special chars cho ReportLab Paragraph."""
-    return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    """Escape XML special chars cho ReportLab Paragraph + mượn phông cho kí hiệu phông chính không có."""
+    s = _CHU_LA_RE.sub(lambda m: unicodedata.normalize('NFKC', m.group(0)), s)
+    return _muon_phong(s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))
+
+
+# Lệnh LaTeX bộ vẽ của matplotlib không hiểu → lệnh tương đương (công thức không vẽ được thì cả dòng rơi về chữ thường)
+_LENH_VE = {'le': r'\leq ', 'ge': r'\geq ', 'implies': r'\Rightarrow ', 'iff': r'\Leftrightarrow ', 'impliedby': r'\Leftarrow ',
+            'lvert': '|', 'rvert': '|', 'lVert': r'\| ', 'rVert': r'\| ', 'tg': r'\tan ', 'cotg': r'\cot ', 'arctg': r'\arctan ',
+            'displaystyle': '', 'textstyle': '', 'limits': '', 'nolimits': ''}
+_LENH_VE_RE = re.compile(r'\\(%s)(?![A-Za-z])\s*' % '|'.join(_LENH_VE))
+
+
+def _de_ve(expr: str) -> str:
+    r"""Viết lại bằng các lệnh matplotlib hiểu: \le → \leq, \implies → \Rightarrow, \bigl( → (, \frac12, \sqrt2 → đủ ngoặc."""
+    expr = _LENH_VE_RE.sub(lambda m: _LENH_VE[m.group(1)], expr)
+    expr = re.sub(r'\\(?:[bB]igg?[lrm]?)(?![A-Za-z])\s*', '', expr)
+    expr = re.sub(r'\\[tc]frac(?![A-Za-z])', r'\\frac', expr)
+    expr = re.sub(r'\\frac\s*(\d)\s*(\d)', r'\\frac{\1}{\2}', expr)
+    expr = re.sub(r'\\frac\s*(\d)\s*\{', r'\\frac{\1}{', expr)
+    expr = re.sub(r'\\frac\s*(\{[^{}]*\})(\d)', r'\\frac\1{\2}', expr)
+    return re.sub(r'\\sqrt\s*(\d)', r'\\sqrt{\1}', expr)
 
 
 def _render_latex(expr: str, fontsize: float, dpi: int = 180) -> Optional[tuple]:
@@ -33,6 +101,18 @@ def _render_latex(expr: str, fontsize: float, dpi: int = 180) -> Optional[tuple]
     cached = _latex_cache.get(key)
     if cached is not None:
         return cached
+    de_ve = _de_ve(expr)
+    for e in (expr, de_ve) if de_ve != expr else (expr,):
+        ra = _ve_cong_thuc(e, fontsize, dpi)
+        if ra:
+            if len(_latex_cache) > 2000:
+                _latex_cache.clear()
+            _latex_cache[key] = ra
+            return ra
+    return None
+
+
+def _ve_cong_thuc(expr: str, fontsize: float, dpi: int) -> Optional[tuple]:
     try:
         # OO API (Figure trực tiếp), KHÔNG dùng pyplot: pyplot giữ state toàn cục
         # không thread-safe — 2 export đồng thời sẽ lẫn hình của nhau.
@@ -53,18 +133,57 @@ def _render_latex(expr: str, fontsize: float, dpi: int = 180) -> Optional[tuple]
         img = PILImage.open(BytesIO(png))
         w_pt = img.width  * 72 / dpi
         h_pt = img.height * 72 / dpi
-        if len(_latex_cache) > 2000:
-            _latex_cache.clear()
-        _latex_cache[key] = (png, w_pt, h_pt)
         return png, w_pt, h_pt
     except Exception:
         return None
 
 
-def _math_paragraph(text: str, style, tmp_dir: str, fontsize: float = 11, prefix: str = ''):
+def _tran_o(rows) -> bool:
+    """Ảnh bảng (_render_table_png) chia cột đều nhau và không xuống dòng: ô dài hơn cột thì chữ đè lên ô bên cạnh."""
+    n = max(len(r) for r in rows)
+    cot = 72 * .775 * min(.1 + 1.6 * n, 9) / n                    # bề rộng một cột của ảnh, tính bằng pt
+    return any(len(_clean_table_cell(c)) * 6.3 > cot for r in rows for c in r)
+
+
+def _rong_cot(rows, fontsize: float, rong: float) -> list:
+    """Bề rộng (pt) các cột của bảng có câu dài: theo chữ trong cột, cả bảng không quá `rong`."""
+    n = max(len(r) for r in rows)
+    rows = [list(r) + [''] * (n - len(r)) for r in rows]
+    dai = lambda s: len(_clean_table_cell(s)) * fontsize * .55 + 14                            # noqa: E731
+    muon = [max(dai(r[j]) for r in rows) for j in range(n)]                                    # cả ô nằm trên một dòng
+    # từ hoặc công thức dài nhất trong cột: hẹp hơn thì tràn ra ngoài khung
+    can = [min(rong * .5, max(dai(x) for r in rows for x in re.findall(r'\$[^$]+\$|\S+', r[j]) or [''])) for j in range(n)]
+    if sum(muon) > rong:
+        du = max(rong - sum(can), 0) / max(sum(muon) - sum(can), 1)
+        muon = [max(28, c + (m - c) * du) for m, c in zip(muon, can)]
+        tong = sum(muon)
+        muon = [m * min(1, rong / tong) for m in muon]
+    return muon
+
+
+def _bang_chu(rows, style, tmp_dir: str, fontsize: float, rong: float):
+    """Bảng có câu dài trong ô (lý thuyết) → bảng thật, chữ tự xuống dòng, cột rộng theo chữ. Không dựng được → None (vẽ ảnh như cũ)."""
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Table
+    n = max(len(r) for r in rows)
+    rows = [list(r) + [''] * (n - len(r)) for r in rows]
+    muon = _rong_cot(rows, fontsize, rong)
+    o = ParagraphStyle('O', fontName=style.fontName.replace('-Italic', ''), fontSize=fontsize, leading=fontsize * 1.45)
+    try:
+        bang = Table([[_math_paragraph(c, o, tmp_dir, fontsize) for c in r] for r in rows], colWidths=muon, spaceBefore=4, spaceAfter=6,
+                     style=[('GRID', (0, 0), (-1, -1), .5, colors.black), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')])
+        bang.wrap(rong, 1e6)
+        bang.splitInRow = int(max(bang._rowHeights) > 600)   # hàng cao hơn một trang phải cắt ngang được, không thì cả file không xuất nổi
+        return bang
+    except Exception:
+        return None
+
+
+def _math_paragraph(text: str, style, tmp_dir: str, fontsize: float = 11, prefix: str = '', rong: float = 439):
     """
     Chuyển text có $...$ thành Paragraph với ảnh inline cho mỗi công thức.
-    prefix: HTML markup ghép vào đầu (ví dụ '<i>Lời giải: </i>').
+    prefix: HTML markup ghép vào đầu (ví dụ '<i>Lời giải: </i>'). rong: bề rộng tối đa của bảng (pt).
     Trả về list flowable (thường là 1 Paragraph).
 
     BẤT BIẾN: file PDF là bản học sinh cầm trên tay — không được để lọt bất kỳ
@@ -82,48 +201,108 @@ def _math_paragraph(text: str, style, tmp_dir: str, fontsize: float = 11, prefix
         from reportlab.platypus import Image as RLImage
         ra = []
         for loai, nd in khoi:
-            png = _render_table_png(nd, tmp_dir) if loai == 'table' else None
+            bang = _bang_chu(nd, style, tmp_dir, fontsize, rong) if loai == 'table' and _tran_o(nd) else None
+            png = _render_table_png(nd, tmp_dir) if loai == 'table' and not bang else None
             if png:
                 with PILImage.open(png) as im:
                     w, h = im.size
-                rong = min(16, 3.2 * max(len(r) for r in nd)) * cm
-                ra += ([] if ra else [Paragraph(prefix, style)] if prefix else []) + [RLImage(png, width=rong, height=rong * h / w)]
+                w_cm = min(16, 3.2 * max(len(r) for r in nd)) * cm
+                bang = RLImage(png, width=w_cm, height=w_cm * h / w)
+            if bang:
+                ra += ([] if ra else [Paragraph(prefix, style)] if prefix else []) + [bang]
             elif loai == 'table' or (nd or '').strip():
                 nd = nd if loai == 'text' else '; '.join(' '.join(r) for r in nd)
                 ra += _math_paragraph(nd, style, tmp_dir, fontsize, '' if ra else prefix)
         return ra
 
-    text = normalize_latex(text or '')
+    # Mỗi dòng của đề, của lời giải vẫn là một dòng (trước 01/01/2027 dồn thành một); **chữ đậm** in đậm.
+    # \x01 giữ chỗ công thức, \x03 … \x04 là đoạn đậm: đặt dấu xong mới dựng thẻ, nên thẻ <b> không bao giờ chéo với thẻ của công thức.
+    text = re.sub(r'[\x01-\x04]', '', re.sub(r'[ \t]*\n\s*', '\n', normalize_latex(text or '').strip()))
+    cong_thuc = []
 
-    if '$' not in text:
-        # Không có công thức bọc $ — nhưng AI vẫn có thể viết LaTeX trần
-        return [Paragraph(prefix + _xml(plain_if_latex(text)), style)]
+    def che(m):
+        cong_thuc.append(m.group(1) or m.group(2) or '')
+        return '\x01'
+    text = _DAM_RE.sub('\x03\\1\x04', _che_nhan(MATH_RE.sub(che, text)))
 
-    markup = prefix
-    last = 0
-    for m in MATH_RE.finditer(text):
-        markup += _xml(plain_if_latex(text[last:m.start()]))
-        expr = m.group(1) or m.group(2) or ''
+    def chu(s):                                             # LaTeX AI quên bọc $ → Unicode; cả đoạn một lượt (ngoặc có thể vắt dòng), giữ khoảng trắng hai đầu
+        ruot = s.strip()
+        s = s.replace(ruot, plain_if_latex(ruot), 1) if ruot else s
+        return ''.join('<b>' if x == '\x03' else '</b>' if x == '\x04' else _xml(_mo_nhan(x)) for x in re.split('([\x03\x04])', s))
+
+    def hinh(expr):
         result = _render_latex(expr, fontsize)
-        if result:
-            png, w_pt, h_pt = result
-            # uuid thay counter toàn cục — counter dùng chung từng làm 2 export
-            # đồng thời ghi đè file ảnh của nhau
-            fname = os.path.join(tmp_dir, f'math_{uuid.uuid4().hex[:12]}.png')
-            with open(fname, 'wb') as f:
-                f.write(png)
-            # Giữ nguyên tỉ lệ, chiều cao khớp với dòng chữ
-            scale = (fontsize * 1.4) / max(h_pt, 1)
-            w_s = min(w_pt * scale, 200)   # không rộng quá 200pt
-            h_s = h_pt * (w_s / max(w_pt * scale, 1)) * scale
-            h_s = max(h_s, fontsize * 1.2)
-            markup += f'<img src="{fname}" width="{w_s:.1f}" height="{h_s:.1f}" valign="middle"/>'
-        else:
-            # Render lỗi → hạ xuống Unicode đọc được, KHÔNG in LaTeX thô
-            markup += f'<i>{_xml(latex_to_plain(expr))}</i>'
-        last = m.end()
-    markup += _xml(plain_if_latex(text[last:]))
-    return [Paragraph(markup, style)]
+        if not result:                                      # Render lỗi → hạ xuống Unicode đọc được, KHÔNG in LaTeX thô
+            return f'<i>{_xml(latex_to_plain(expr))}</i>'
+        png, w_pt, h_pt = result
+        # uuid thay counter toàn cục — counter dùng chung từng làm 2 export đồng thời ghi đè file ảnh của nhau
+        fname = os.path.join(tmp_dir, f'math_{uuid.uuid4().hex[:12]}.png')
+        with open(fname, 'wb') as f:
+            f.write(png)
+        # Giữ nguyên tỉ lệ, chiều cao khớp với dòng chữ
+        scale = (fontsize * 1.4) / max(h_pt, 1)
+        w_s = min(w_pt * scale, 200)   # không rộng quá 200pt
+        h_s = h_pt * (w_s / max(w_pt * scale, 1)) * scale
+        h_s = max(h_s, fontsize * 1.2)
+        return f'<img src="{fname}" width="{w_s:.1f}" height="{h_s:.1f}" valign="middle"/>'
+
+    con = iter(cong_thuc)
+    markup = prefix + ''.join(hinh(next(con)) if x == '\x01' else chu(x) for x in re.split('(\x01)', text))
+    try:
+        return [Paragraph(markup.replace('\n', '<br/>'), style)]
+    except ValueError:                                      # thẻ hỏng: in chữ thường còn hơn cả file không xuất được
+        return [Paragraph(prefix + _xml(plain_if_latex(MATH_RE.sub(lambda m: latex_to_plain(m.group(1) or m.group(2) or ''), _mo_nhan(re.sub(r'[\x01-\x04]', ' ', text))))).replace('\n', '<br/>'), style)]
+
+
+# Chữ đậm **…**; "(*)", "(**)", "(***)" là số hiệu phương trình, không phải dấu chữ đậm: che đi trước khi tìm cặp
+_DAM_RE = re.compile(r'(?<!\*)\*\*(?=[^\s*])([^*\n]*[^\s*])\*\*(?!\*)')
+
+
+def _che_nhan(s: str) -> str:
+    s = re.sub(r'(?<=\d)\*\*(?=\d)', '\ue0f7', s)           # 10**3: luỹ thừa
+    return re.sub(r'\((\*{1,6})\)', lambda m: chr(0xE0F0 + len(m.group(1))), s)
+
+
+def _mo_nhan(s: str) -> str:
+    return re.sub('[\ue0f1-\ue0f6]', lambda m: '(' + '*' * (ord(m.group()) - 0xE0F0) + ')', s.replace('\ue0f7', '**'))
+
+
+_CT_RE = re.compile(r'\$\$[^$]+?\$\$|\$[^$\n]+?\$')
+
+
+def _che_ct(s: str) -> tuple:
+    """Công thức → \x01, số hiệu phương trình và luỹ thừa che đi: dấu ** còn lại chỉ là dấu chữ đậm. Trả thêm hàm mở lại."""
+    con = iter(_CT_RE.findall(s))
+    return _che_nhan(_CT_RE.sub('\x01', s.replace('\x01', ''))), lambda t: re.sub('\x01', lambda m: next(con), _mo_nhan(t))
+
+
+def chia_dam(s: str) -> str:
+    """Word, Azota, tài liệu bài tập ghi công thức và chữ thành từng mảnh riêng: "**v = $5$ m/s**" → "**v =** $5$ **m/s**" để mảnh nào cũng đủ cặp dấu."""
+    if '**' not in s or '$' not in s:
+        return s
+    t, mo = _che_ct(s)
+    dong = t.split('\n')
+    for i, d in enumerate(dong):
+        # mảnh nào cũng đủ cặp sẵn ("**Áp dụng **$F$** ta có:**"), cả dòng lẻ dấu, hay có ***: để nguyên
+        if all(x.count('**') % 2 == 0 for x in d.split('\x01')) or d.count('**') % 2 or '***' in d:
+            continue
+        dam = d.split('**')
+        for j in range(1, len(dam), 2):
+            dam[j] = ''.join(x if x == '\x01' or not x.strip() else re.sub(r'^(\s*)(.*?)(\s*)$', r'\1**\2**\3', x) for x in re.split('(\x01)', dam[j]))
+        dong[i] = ''.join(dam)
+    return mo('\n'.join(dong))
+
+
+def du_dam(s: str) -> str:
+    """Phương án đã bỏ nhãn hoặc tách từ khối chữ đậm: "không đổi**", "Không** đổi" → thêm lại dấu mở. Chỉ dùng lúc IN:
+    băm của mức độ đã duyệt và của khuôn đề tương tự tính trên chữ chưa sửa."""
+    t, mo = _che_ct(s)
+    if t.count('**') % 2 == 0:
+        return s
+    if re.search(r'\|\s*\*\*\s*$', t):                       # phương án là bảng, cả khối tô đậm
+        return mo(re.sub(r'\*\*\s*$', '', t))
+    return mo(re.sub(r'\*\*(\s*)\*\*', r'\1', '**' + t.lstrip())).strip()
+
 
 IMG_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data', 'uploads', 'images')
 
@@ -217,6 +396,8 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                 elif role == 'italic': font_italic = alias
             except Exception:
                 pass
+    # để <b>, <i> trong một đoạn ra đúng phông đậm, nghiêng ("Câu 1." từng in chữ thường)
+    pdfmetrics.registerFontFamily(font_name, normal=font_name, bold=font_bold, italic=font_italic, boldItalic=font_bold)
 
     PAGE_W, PAGE_H = A4
     LEFT = RIGHT = 2.5 * cm
@@ -301,7 +482,7 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
         story = []
         # Tiêu đề tài liệu
         if doc.title:
-            story.append(Paragraph(_xml(doc.title), style_title))
+            story.extend(_math_paragraph(doc.title, style_title, tmp_dir, fontsize=14))
         if settings.get('ma_de'):
             story.append(Paragraph(_xml(f"Mã đề: {settings['ma_de']}"), style_title))
         if doc.title or settings.get('ma_de'):
@@ -311,9 +492,10 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
         for section in doc.sections:
             sec_items = []
             if section.label:
-                sec_items.append(Paragraph(_xml(section.label), style_section))
+                sec_items.extend(_math_paragraph(section.label, style_section, tmp_dir, fontsize=13))
             if section.intro:
-                sec_items.append(Paragraph(_xml(section.intro), style_intro))
+                # lý thuyết, lời dẫn có công thức và bảng như đề (trước 31/12/2026 in nguyên "$\frac{…}$")
+                sec_items.extend(_math_paragraph(section.intro, style_intro, tmp_dir, fontsize=12))
             for img in getattr(section, 'images', None) or []:
                 img_path = _raster_path(os.path.join(IMG_DIR, img.filename), tmp_dir)
                 if img_path:
@@ -370,7 +552,7 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                 opt_imgs = _opt_images_for(q, len(q_options))
 
                 def _opt_cell(i, max_w):
-                    parts = _math_paragraph(q_options[i], style_opt, tmp_dir, fontsize=12)
+                    parts = _math_paragraph(du_dam(q_options[i]), style_opt, tmp_dir, fontsize=12, rong=max_w - 12)
                     for x in parts:                           # phương án có bảng số liệu: ảnh bảng vừa bề rộng ô
                         if isinstance(x, RLImage) and x.drawWidth > max_w:
                             x.drawWidth, x.drawHeight = max_w, x.drawHeight * max_w / x.drawWidth
@@ -394,6 +576,8 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
                             [_opt_cell(2, col_w * 0.92), _opt_cell(3, col_w * 0.92)],
                         ]
                         t = Table(tdata, colWidths=[col_w, col_w])
+                        t.wrap(CONTENT_W, 1e6)
+                        t.splitInRow = int(max(t._rowHeights) > 600)     # phương án dài hơn một trang phải cắt ngang được, không thì cả file không xuất nổi
                         t.setStyle(TableStyle([
                             ('VALIGN',  (0,0), (-1,-1), 'TOP'),
                             ('TOPPADDING',  (0,0), (-1,-1), 1),
@@ -442,13 +626,13 @@ def export_pdf(doc: Document, output_path: str, show_solutions: bool = True, set
 _MD_RE = re.compile(r'(\*\*[^*\n]+?\*\*|\*[^*\n]+?\*)')
 _TABLE_LINE_RE = re.compile(r'^\s*\|.*\|\s*$')
 # "|q1| = |q2|", "|F1 - F2| ≤ F ≤ |F1 + F2|": trị tuyệt đối đứng riêng một dòng, không phải bảng
-_TRI_TUYET_DOI_RE = re.compile(r'\|\s*(?:[=≈≠]|[<>≤≥][^|]*[<>≤≥=]\s*\|)|[=<>≤≥≈≠]\s*\||\\(?:left|right)\s*\|')
+_TRI_TUYET_DOI_RE = re.compile(r'\|\s*(?:[=≈≠]|[<>≤≥][^|]*[<>≤≥=]\s*\|)|[=<>≤≥≈≠]\s*\|(?!\s*(?:\||$))|\\(?:left|right)\s*\|')
 _TABLE_SEP_RE = re.compile(r'^\s*\|?[\s:|-]+\|?\s*$')  # dòng phân cách |---|---|
 
 
 def _add_md_runs(para, text: str, size: int, set_font_fn, bold_base: bool = False):
     """Parse **bold** và *italic* trong text, thêm runs tương ứng vào paragraph."""
-    for seg in _MD_RE.split(text):
+    for seg in map(_mo_nhan, _MD_RE.split(_che_nhan(text))):
         if not seg:
             continue
         if seg.startswith('**') and seg.endswith('**') and len(seg) > 4:
@@ -492,6 +676,16 @@ def _hang_bang(lines) -> list:
     return ra
 
 
+def tach_o(dong: str) -> list:
+    """Các ô của một hàng bảng. Chỉ bỏ một dấu | ở mỗi đầu: "||Chất rắn|Chất lỏng|" có ô đầu để trống."""
+    return re.sub(r'^\s*\||\|\s*$', '', dong).split('|')
+
+
+def _che_gach(dong: str) -> str:
+    """Dấu | của trị tuyệt đối nằm trong $…$, hay viết \\| ở ngoài, không phải vách ngăn ô: che thành \\x00."""
+    return re.sub(r'\$[^$\n]*\$|\\\|', lambda m: '\x00' if m.group(0) == '\\|' else m.group(0).replace('|', '\x00'), dong)
+
+
 def _split_md_tables(text: str):
     """
     Tách text thành các block: ('text', str) hoặc ('table', [rows]).
@@ -500,8 +694,7 @@ def _split_md_tables(text: str):
     """
     if not text or '|' not in text:
         return [('text', text)]
-    # dấu | của trị tuyệt đối nằm trong $…$ không phải vách ngăn ô
-    lines = [re.sub(r'\$[^$\n]*\$', lambda m: m.group(0).replace('|', '\x00'), ln) for ln in text.split('\n')]
+    lines = [_che_gach(ln) for ln in text.split('\n')]
     la_bang = _hang_bang(lines)
     blocks = []
     buf_text, buf_tbl = [], []
@@ -512,14 +705,14 @@ def _split_md_tables(text: str):
             buf_text.clear()
 
     def flush_tbl():
-        # bảng 1 hàng ≥ 3 ô ("| Tia Gamma | Tia X | A | … |" — thang sóng) cũng là bảng,
+        # bảng 1 hàng ≥ 2 ô ("| Tia Gamma | Tia X | A | … |" — thang sóng; "| Vật A | Vật B |") cũng là bảng,
         # không in nguyên dấu | ra Word
-        if len(buf_tbl) >= 2 or (len(buf_tbl) == 1 and buf_tbl[0].strip().count('|') >= 4 and not re.search(r'\|\s*(?:[+\-−–—×·⋅*:./]|và|hoặc|với)?\s*\|', buf_tbl[0])):
+        if len(buf_tbl) >= 2 or (len(buf_tbl) == 1 and buf_tbl[0].strip().count('|') >= 3 and not re.search(r'\|\s*(?:[+\-−–—×·⋅*:./]|và|hoặc|với)?\s*\|', buf_tbl[0])):
             rows = []
             for ln in buf_tbl:
                 if _TABLE_SEP_RE.match(ln) and set(ln.replace('|', '').replace(' ', '')) <= set(':-'):
                     continue  # bỏ dòng phân cách
-                cells = [c.strip().replace('\x00', '|') for c in ln.strip().strip('|').split('|')]
+                cells = [c.strip().replace('\x00', '|') for c in tach_o(ln)]
                 rows.append(cells)
             for i in range(1, max(len(rows), 2), HANG_MOI_ANH):       # bảng dài: cắt thành nhiều ảnh, ảnh nào cũng có hàng đầu
                 if rows:
@@ -542,6 +735,144 @@ def _split_md_tables(text: str):
     return blocks
 
 
+def _bang_thanh_chu(rows, dai=True):
+    """Câu Đúng–Sai dựng thành bảng (B4) → các dòng chữ, mỗi ý một dòng; bảng có câu dài mà chỉ có chữ ở MỘT cột là khung viền quanh một câu, một đoạn
+    (B7) → các dòng chữ. Bảng khác → None."""
+    y = y_dung_sai(rows)
+    if y or not dai:
+        return dong_cua_y(y) if y else None
+    so = [[tron(c) for c in r] for r in rows]
+    cot = [[r[j] for r in so if 1 < len(r) and j < len(r)] for j in range(max(map(len, so)))]
+    if any(o in _TICH for r in so for o in r) or sum(any(map(co_nhan, r)) for r in so) > 1 < len(cot) and any(all(map(o_trong, c)) for c in cot):
+        return None                                                                   # có ô đã đánh dấu; phiếu "a) Khối lượng (kg) | " để điền
+    if sum(any(co_chu(o) and not la_hinh(o) or re.search(r'…|\.{3}|_{3}', o) for o in c) for c in cot) > 1:        # dòng chấm: chỗ để điền
+        return None
+    return [d for r, x in zip(rows, so) for d in dong_trong_o(' '.join(c.strip() for c, o in zip(r, x) if not o_trong(o) or re.search(r'\w', o)))]
+
+
+def khoi_bang(text: str):
+    """Chia chữ thành từng khối liền nhau: (các dòng, các hàng của bảng); khối không phải bảng thì hàng là None. Bộ nhập đề (importer) cũng dùng."""
+    dong = text.split('\n')
+    for la_bang, nhom in itertools.groupby(zip(_hang_bang([_che_gach(x) for x in dong]), dong), key=lambda x: x[0]):
+        nhom = [x for _, x in nhom]
+        # bảng một hàng: hai ô; mẩu "| d) | … | | |" của bảng vắt trang; khung một ô "| đoạn văn |" (phải có hai từ liền nhau: "|x|" là trị tuyệt đối)
+        them = ['|---|---|'] if len(nhom) == 1 and (_che_gach(nhom[0]).count('|') == 3 or re.match(
+            r'\s*\|[\s*$(]*[a-h]\s*[.)]|\s*\|[^|]*[^\W\d_]{2,} [^\W\d_]{2,}[^|]*\|\s*$', _che_gach(nhom[0]))) else []
+        manh = [x for loai, x in _split_md_tables('\n'.join(nhom + them)) if loai == 'table'] if la_bang else []
+        yield nhom, [h for i, x in enumerate(manh) for h in x[i > 0:]] or None                            # ghép lại các mảnh HANG_MOI_ANH hàng
+
+
+def _tach_bang_dai(text: str, chuan) -> list:
+    """Như _split_md_tables(chuan(text)), nhưng bảng có câu dài trong ô đứng riêng: ('bang', các hàng còn nguyên chữ). chuan là hàm chuẩn hoá chữ:
+    không chạy trên hàng của bảng dài, vì bước tách "Câu n.", "A. B. C. D." xuống dòng làm gãy hàng."""
+    text = bo_dieu_khien(text)
+    if '|' not in text:
+        return _split_md_tables(chuan(text))
+    ra, chu = [], []
+
+    def xa():
+        ra.extend(_split_md_tables(chuan('\n'.join(chu))) if chu else [])
+        chu.clear()
+    for nhom, hang in khoi_bang(text):
+        dai = bool(hang) and _tran_o(hang)
+        thanh_chu = hang and _bang_thanh_chu(hang, dai)
+        if dai and thanh_chu is None:
+            xa()
+            ra.append(('bang', hang))
+        else:
+            chu += nhom if thanh_chu is None else thanh_chu
+    xa()
+    return ra
+
+
+def _bang_word(sau, rows, ghi, chuan, co: float, rong: float, thut: float = None, ke: str = 'auto', nen: str = 'EAF0FB', khuon: str = '<w:p/>'):
+    """Bảng có câu dài trong ô → bảng Word đặt ngay trước đoạn `sau`: chữ tự xuống dòng, cột rộng theo chữ, công thức giữ $…$ để VPT / AIOMT đổi
+    như phần còn lại. chuan(chữ) chuẩn hoá, ghi(đoạn, chữ) viết một dòng của ô; co cỡ chữ; rong, thut bề rộng và thụt lề, tính bằng pt
+    (thut None: căn giữa); ke, nen màu kẻ và nền hàng tiêu đề; khuon: XML của một đoạn trống trong ô."""
+    from copy import deepcopy
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+    from docx.text.paragraph import Paragraph
+    n = max(len(r) for r in rows)
+    dai = lambda o: max(map(len, map(_clean_table_cell, o)), default=0)                        # noqa: E731
+    # mỗi ô là danh sách dòng; hàng chỉ có một ô thì ô ấy trải hết bảng
+    o = [[dong_trong_o(c) for c in (r if len(r) == 1 else list(r) + [''] * (n - len(r)))] for r in rows]
+    du = [r for r in o if len(r) == n]
+    # dãy chấm cho học sinh điền xuống dòng được ở giữa nên không tính vào bề rộng cột
+    cot = _rong_cot([[re.sub(r'[….]{4,}|_{4,}', '… ', max(x, key=len, default='')) for x in r] for r in du], co, rong)
+    trai = min(rong, max((dai(r[0]) * co * .55 + 14 for r in o if len(r) < n), default=0))
+    w = [round(20 * c * max(1, trai / sum(cot))) for c in cot]
+    ngan = lambda x: 0 < dai(x) <= 40                                                          # noqa: E731
+    dau = len(o) > 1 and len(o[0]) == n > 1 and all(map(ngan, o[0])) and not re.match(r'\W*(?:\d+|[A-Za-z])\s*[/.)]', rows[0][0])
+    giua = [max((dai(r[j]) for r in du[dau:]), default=0) <= 14 for j in range(n)]             # cột số, kí hiệu, đơn vị: căn giữa
+    ten = [i == 0 and dau or len(r) < n and ngan(r[0]) and bool(re.search(r'[^\W\d_]{2}', re.sub(r'\$[^$]*\$', '', r[0][0]))) for i, r in enumerate(o)]
+
+    def o_xml(i, x, span):
+        return (f'<w:tc><w:tcPr><w:tcW w:w="{x}" w:type="dxa"/>' + f'<w:gridSpan w:val="{n}"/>' * span
+                + f'<w:shd w:val="clear" w:color="auto" w:fill="{nen}"/>' * ten[i] + f'<w:vAlign w:val="center"/></w:tcPr>{khuon}</w:tc>')
+    vien = ''.join(f'<w:{c} w:val="single" w:sz="4" w:space="0" w:color="{ke}"/>' for c in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'))
+    le = ''.join(f'<w:{c} w:w="{x}" w:type="dxa"/>' for c, x in (('top', 30), ('left', 100), ('bottom', 30), ('right', 100)))
+    bang = parse_xml(
+        f'<w:tbl {nsdecls("w")}><w:tblPr><w:tblW w:w="{sum(w)}" w:type="dxa"/>'
+        + ('<w:jc w:val="center"/>' if thut is None else f'<w:tblInd w:w="{round(thut * 20)}" w:type="dxa"/>')
+        + f'<w:tblBorders>{vien}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar>{le}</w:tblCellMar></w:tblPr>'
+        + '<w:tblGrid>' + ''.join(f'<w:gridCol w:w="{x}"/>' for x in w) + '</w:tblGrid>'
+        + ''.join('<w:tr>' + '<w:trPr><w:tblHeader/></w:trPr>' * (i == 0 and dau)
+                  + (''.join(o_xml(i, x, False) for x in w) if len(r) == n else o_xml(i, sum(w), True)) + '</w:tr>' for i, r in enumerate(o)) + '</w:tbl>')
+    sau._p.addprevious(bang)
+    for i, (tr, r) in enumerate(zip(bang.tr_lst, o)):
+        for j, (tc, x) in enumerate(zip(tr.tc_lst, r)):
+            trong = deepcopy(tc.p_lst[0])
+            for k, dong in enumerate(x):
+                if k:
+                    tc.append(deepcopy(trong))
+                p, chu = Paragraph(tc.p_lst[-1], sau._parent), chuan(dong)
+                if ten[i] or len(r) == n and giua[j]:
+                    p.alignment = 1
+                if ten[i] and '*' not in chu.replace('**', ''):                               # chữ đậm, công thức thì không
+                    chu = re.sub(r'(\$[^$]*\$)|([^$]+)', lambda m: m.group(1) or f'**{m.group(2)}**', chu.replace('**', ''))
+                ghi(p, chu)
+
+
+def _anh_bang(rows, tmp_dir: str, rong: float = 16) -> list:
+    """Bảng → ảnh, cho nơi không nhận bảng Word (Azota): [(đường dẫn, bề rộng in)], tính bằng cm, không quá `rong`. Bảng có câu dài trong ô dựng như
+    đường PDF (chữ 12 xuống dòng, cột rộng theo chữ) rồi chụp lại, cao quá một trang thì cắt thành nhiều ảnh."""
+    anh = _anh_bang_chu(rows, tmp_dir, rong) if _tran_o(rows) else []
+    png = None if anh else _render_table_png(rows, tmp_dir)
+    return anh or ([(png, min(rong, 3.2 * max(len(r) for r in rows)))] if png else [])
+
+
+def _anh_bang_chu(rows, tmp_dir: str, rong: float = 16, cao: float = 22, dpi: int = 200) -> list:
+    """Phần việc của _anh_bang cho bảng có câu dài; máy thiếu thư viện hay phông chữ → []."""
+    try:
+        from io import BytesIO
+        import fitz
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        from reportlab.pdfgen.canvas import Canvas
+        if 'TimesVN' not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont('TimesVN', r'C:\Windows\Fonts\times.ttf'))
+        CM = 72 / 2.54
+        ra, con = [], _bang_chu(rows, ParagraphStyle('A', fontName='TimesVN'), tmp_dir, 12, rong * CM)
+        while con:
+            bang, con = con, None
+            w, h = bang.wrap(rong * CM, 1e6)
+            if h > cao * CM and len(hai := bang.split(rong * CM, cao * CM)) == 2:
+                bang, con = hai
+                w, h = bang.wrap(rong * CM, 1e6)
+            pdf, duong = BytesIO(), os.path.join(tmp_dir, f'table_{uuid.uuid4().hex[:12]}.png')
+            c = Canvas(pdf, pagesize=(w + 2, h + 2))
+            bang.drawOn(c, 1, 1)
+            c.save()
+            with fitz.open('pdf', pdf.getvalue()) as f:
+                f[0].get_pixmap(dpi=dpi).save(duong)
+            ra.append((duong, min(rong, (w + 2) / CM)))
+        return ra
+    except Exception:
+        return []
+
+
 _CELL_SUP = {'^{2}': '²', '^2': '²', '^{3}': '³', '^3': '³', '^{-1}': '⁻¹',
              '^{o}': '°', '^\\circ': '°', '^{\\circ}': '°'}
 
@@ -555,7 +886,10 @@ def _clean_table_cell(s: str) -> str:
 
 
 def _render_table_png(rows, tmp_dir: str, dpi: int = 160):
-    """Vẽ bảng (list các list ô) thành PNG bằng matplotlib. Trả path hoặc None."""
+    """Vẽ bảng (list các list ô) thành PNG bằng matplotlib; bảng có câu dài trong ô thì chữ xuống dòng. Trả path hoặc None."""
+    anh = _anh_bang_chu(rows, tmp_dir, cao=9e3) if _tran_o(rows) else None
+    if anh:
+        return anh[0][0]
     try:
         # OO API — không dùng pyplot (state toàn cục, không thread-safe)
         from matplotlib.figure import Figure
@@ -600,6 +934,11 @@ def _format_exam_text(text: str) -> str:
     tô đậm đầu dòng. Trả về chuỗi có '\\n' để emit_field tách thành paragraph."""
     if not text:
         return text
+    if '|' in text:                                                  # hàng của bảng để nguyên: "| Câu | a) | b) | c) | d) |" từng bị xé thành năm dòng
+        dong = text.split('\n')
+        nhom = [(la_bang, '\n'.join(d for _, d in ds)) for la_bang, ds in itertools.groupby(zip(_hang_bang(dong), dong), key=lambda x: x[0])]
+        if any(la_bang for la_bang, _ in nhom):
+            return '\n'.join(t if la_bang else _format_exam_text(t) for la_bang, t in nhom)
     # 1) Câu/Bài/PHẦN dính cuối dòng trước → xuống dòng (giữ ** nếu có). TRỪ khi nằm
     #    trong danh sách số của câu dẫn: "…cho Câu 28 và Câu 29: …" từng bị ngắt thành
     #    dòng "Câu 29:" đứng TRƯỚC Câu 28 (Thầy báo "thứ tự câu bị đổi")
@@ -610,16 +949,16 @@ def _format_exam_text(text: str) -> str:
     text = re.sub(r'(?<=\S)[ \t]+(\*{0,2}(?:' + _EX_HEADER + r'))', _brk, text)
     # 2) Tách KHỐI đáp án A→B→C→D (đủ 4, đúng thứ tự) — an toàn, không nhầm "vật B."
     _opt = lambda L: r'\*{0,2}\(?' + L + r'\*{0,2}(?:\)|\s*\\?[.):])\*{0,2}[ \t]'
-    # [ \t]*\n?[ \t]* : nuốt xuống dòng sẵn có trước A. để không sinh dòng trống
+    # _dau: nuốt xuống dòng sẵn có trước A. để không sinh dòng trống. _noi: nội dung một phương án rồi khoảng trắng; chỉ dừng ở ĐẦU
+    # đoạn trắng, nếu không một dòng có 800 dấu cách liền nhau làm mất 8 giây (trước 01/01/2027)
+    _dau, _noi = r'(?<![ \t]{2})[ \t]*(?:\n[ \t]*)?(', r'(?:[ \t](?=\s+\S)|.*?\S))\s+(?=\S)('
     text = re.sub(
-        r'[ \t]*\n?[ \t]*(' + _opt('A') + r'.+?)\s+(' + _opt('B') + r'.+?)\s+('
-        + _opt('C') + r'.+?)\s+(' + _opt('D') + r')',
+        _dau + _opt('A') + _noi + _opt('B') + _noi + _opt('C') + _noi + _opt('D') + r')',
         lambda m: '\n' + m.group(1) + '\n' + m.group(2) + '\n' + m.group(3) + '\n' + m.group(4),
         text)
     _sub = lambda L: r'\*{0,2}' + L + r'\)(?:\*\*)?[ \t]'
     text = re.sub(
-        r'[ \t]*\n?[ \t]*(' + _sub('a') + r'.+?)\s+(' + _sub('b') + r'.+?)\s+('
-        + _sub('c') + r'.+?)\s+(' + _sub('d') + r')',
+        _dau + _sub('a') + _noi + _sub('b') + _noi + _sub('c') + _noi + _sub('d') + r')',
         lambda m: '\n' + m.group(1) + '\n' + m.group(2) + '\n' + m.group(3) + '\n' + m.group(4),
         text)
     # 3) Tô đậm đầu dòng: Câu/Bài, A./B./C./D., a)/b)/c)/d)
@@ -735,6 +1074,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
     def write_math_text(para, content, size, bold_base=False, underline=False):
         """Ghi text có $...$: giữ $...$ NGUYÊN VĂN (literal), phần ngoài xử lý **đậm**/*nghiêng*.
         underline=True → gạch chân toàn bộ (dùng cho phương án ĐÚNG ở bản đáp án)."""
+        content = chia_dam(content)
         sf = (lambda r, **kw: set_font(r, underline=underline, **kw)) if underline else set_font
         if '$' not in content:
             _add_md_runs(para, content, size, sf, bold_base)
@@ -750,11 +1090,13 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
     def write_letter_underline(para, content, size, bold_base=False):
         """Bản đáp án: GẠCH CHÂN CHỈ chữ cái đáp án đầu dòng (A/B/C/D hoặc a/b/c/d) + dấu .),
         phần nội dung còn lại ghi BÌNH THƯỜNG (không gạch). Bỏ ** bọc quanh nhãn nếu có."""
-        m = re.match(r'^(\s*)(?:\*\*)?\s*([A-Da-d])([.)])\s*(?:\*\*)?\s*(.*)$', content, re.DOTALL)
+        m = re.match(r'^(\s*)(\*\*)?\s*([A-Da-d])([.)])\s*(.*)$', content, re.DOTALL)
         if not m:
             write_math_text(para, content, size, bold_base, underline=True)
             return
-        lead, letter, sep, rest = m.group(1), m.group(2), m.group(3), m.group(4)
+        lead, dam, letter, sep, rest = m.groups()
+        if dam:                                      # "**B.** chữ" → chữ; "**B. chữ**" → **chữ**
+            rest = rest[2:].lstrip() if rest.startswith('**') else '**' + rest
         if lead:
             set_font(para.add_run(lead), size=size)
         set_font(para.add_run(letter + sep), bold=bold_base, size=size, underline=True)
@@ -773,11 +1115,19 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
         shd.set(qn('w:fill'), fill)
         pPr.append(shd)
 
+    def them_bang(rows, size, thut_cm=None):
+        """Bảng có câu dài trong ô → bảng Word thật + một đoạn mỏng sau nó (hai bảng sát nhau bị Word nhập làm một)."""
+        sau = docx.add_paragraph()
+        sau.paragraph_format.space_after = Pt(0)
+        sau.paragraph_format.line_spacing = Pt(6)
+        rong = (section_w.page_width - section_w.left_margin - section_w.right_margin) / Pt(1) - Cm(thut_cm or 0).pt
+        _bang_word(sau, rows, lambda p, t: write_math_text(p, t, size), prepare_word_math, size, rong, thut_cm and Cm(thut_cm).pt)
+
     def emit_field(text, size=12, indent_cm=None, lead_para=None, bold_base=False,
                    split_answers=True, correct_letter=None, correct_subs=None,
                    shade_fill=None):
         """
-        Ghi 1 trường text vào docx: Unicode Vật lý → LaTeX $...$ (text), bảng → ảnh.
+        Ghi 1 trường text vào docx: Unicode Vật lý → LaTeX $...$ (text), bảng ngắn → ảnh, bảng có câu dài → bảng Word.
         lead_para: paragraph có sẵn để ghi block text ĐẦU TIÊN (vd đã có 'Câu N.').
         split_answers=False → KHÔNG tách đáp án/dòng (dùng cho LỜI GIẢI: giữ cùng hàng).
         correct_letter/correct_subs → gạch chân dòng đáp án ĐÚNG (bản đáp án).
@@ -789,14 +1139,14 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
         # thức (AIOMT không chuyển được chữ có dấu, unwrap còn gỡ luôn $) rồi chuẩn
         # hoá theo mẫu — chuẩn hoá chạy theo từng dòng nên phải tách dòng trước,
         # nếu không "h = 20\nA. 2 s" thành "$h = 20\\text{A}$. 2 s" (A = Ampe).
-        text = prepare_word_math(
-            text, split_fn=_format_exam_text if split_answers else None)
-        if not text.strip() and lead_para is None:
-            return
+        khoi = _tach_bang_dai(text, lambda t: prepare_word_math(t, split_fn=_format_exam_text if split_answers else None))
         _ans_re = re.compile(r'^\s*\*{0,2}[A-Da-d][.)]')
         first = True
-        for kind, content in _split_md_tables(text):
-            if kind == 'table':
+        for kind, content in khoi:
+            if kind == 'bang':
+                them_bang(content, size, indent_cm)
+                first = False
+            elif kind == 'table':
                 png = _render_table_png(content, tmp_dir)
                 pi = docx.add_paragraph()
                 if indent_cm:
@@ -898,7 +1248,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
     title_para = docx.add_paragraph()
     title_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     title_para.paragraph_format.space_after = Pt(8)
-    r_title = title_para.add_run(doc.title)
+    r_title = title_para.add_run(bo_dieu_khien(doc.title))
     set_font(r_title, bold=True, size=14)
     if settings.get('ma_de'):                      # core/ma_de.py: đề nhiều mã
         p = docx.add_paragraph()
@@ -911,7 +1261,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
             p = docx.add_paragraph()
             p.paragraph_format.space_before = Pt(10)
             p.paragraph_format.space_after  = Pt(3)
-            r = p.add_run(section.label)
+            r = p.add_run(bo_dieu_khien(section.label))
             set_font(r, bold=True, size=13, color=(0x0F, 0x3D, 0x8E))
 
         if section.intro:
@@ -971,7 +1321,7 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
             # Đủ 4 phương án đều có hình (4 đồ thị) → LƯỚI 2×2: mỗi ô chữ A/B/C/D + hình;
             # còn lại → hình đặt ngay sau dòng phương án
             def _emit_opt(para, opt):
-                opt_txt = prepare_word_math(opt)
+                opt_txt = prepare_word_math(du_dam(opt))
                 if correct_letter and _opt_letter(opt) == correct_letter:
                     write_letter_underline(para, opt_txt, 12)
                 else:
@@ -992,6 +1342,9 @@ def export_word(doc: Document, output_path: str, show_solutions: bool = True, se
                     if any(loai == 'table' for loai, _ in khoi):       # phương án là một bảng số liệu
                         _emit_opt(po, ' '.join(x.strip() for loai, x in khoi if loai == 'text' and x.strip()))
                         for hang in [x for loai, x in khoi if loai == 'table']:
+                            if _tran_o(hang):
+                                them_bang(hang, 12, 0.8)
+                                continue
                             png = _render_table_png(hang, tmp_dir)
                             pb = docx.add_paragraph()
                             pb.paragraph_format.left_indent = Cm(0.8)

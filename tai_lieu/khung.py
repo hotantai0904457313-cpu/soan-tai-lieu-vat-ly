@@ -190,7 +190,11 @@ def dat_trang(d):
     st = d.styles['Normal']
     st.font.name, st.font.size = mau.PHONG, Pt(mau.CO_THAN)
     _phong_kieu(st, mau.PHONG)
-    chen(st.element.get_or_add_rPr(), el('lang', val='vi-VN', eastAsia='vi-VN'), _RPR)
+    rpr = st.element.get_or_add_rPr()
+    for ten in ('color', 'highlight', 'shd', 'b', 'i', 'u', 'caps', 'smallCaps', 'spacing', 'w', 'position'):
+        for x in rpr.findall(qn('w:' + ten)):   # kiểu Normal của file nguồn có màu / nét riêng: không để lan sang mẫu
+            rpr.remove(x)
+    chen(rpr, el('lang', val='vi-VN', eastAsia='vi-VN'), _RPR)
     pf = st.paragraph_format
     pf.space_before, pf.space_after, pf.line_spacing = Pt(0), Pt(0), mau.GIAN_DONG
     pf.widow_control = True

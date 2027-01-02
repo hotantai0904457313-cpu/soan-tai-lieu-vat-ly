@@ -6,6 +6,8 @@ from typing import List, Optional, Dict, Any
 import json
 import uuid
 
+from core.latex_normalize import bo_dieu_khien
+
 
 SECTION_TYPES = {
     'trac_nghiem_lua_chon': 'PHẦN I. TRẮC NGHIỆM LỰA CHỌN',
@@ -50,6 +52,20 @@ def clean_answer_lines_default(d) -> Dict[str, int]:
     return out
 
 
+class _SachChu:
+    """LaTeX viết một dấu "\\" trong JSON thành kí tự điều khiển ("\\frac" → "\\x0crac"): làm văng lỗi xuất Word, và strip() coi vài kí tự là
+    khoảng trắng nên cắt mất. Chữa ngay khi dựng câu, phần, tài liệu, để mọi đường xuất và mọi lời gọi AI đều nhận chữ sạch."""
+    _CHU = ()
+
+    def __post_init__(self):
+        for k in self._CHU:
+            v = getattr(self, k)
+            if isinstance(v, str):
+                setattr(self, k, bo_dieu_khien(v))
+            elif isinstance(v, list):
+                setattr(self, k, [bo_dieu_khien(x) if isinstance(x, str) else x for x in v])
+
+
 @dataclass
 class Image:
     id: str = field(default_factory=lambda: str(uuid.uuid4())[:8])
@@ -76,7 +92,8 @@ class Image:
 
 
 @dataclass
-class Question:
+class Question(_SachChu):
+    _CHU = ('text', 'options', 'sub_items', 'correct_answer', 'ai_solution', 'shared_context')
     id: str = field(default_factory=lambda: 'q_' + str(uuid.uuid4())[:8])
     number: int = 1
     text: str = ''
@@ -114,6 +131,9 @@ class Question:
     # Câu tạo bằng cách đổi số liệu (core/rut_khuon.py): băm câu gốc, khuôn, hạt giống, bộ số — đủ để dựng
     # lại đúng câu này. 'goc' = nội dung câu gốc khi câu mới ĐÃ THAY câu gốc trong tài liệu (để trả lại được).
     nguon_goc: Optional[Dict[str, Any]] = None
+    # Clip giải bài (core/kho_clip.py): {'chon': Thầy đã tick, 'ma': 'L10-B18-C001', 'bai': 'L10-B18', 'bam': băm đề lúc gắn mã};
+    # None = chưa đụng tới. Kho clip mới là nơi giữ sự thật: mất trường này thì app vẫn nhận ra câu trùng bằng nội dung.
+    clip: Optional[Dict[str, Any]] = None
 
     def ensure_option_images(self) -> List[List[Image]]:
         """Đưa option_images về đúng độ dài options (thêm [] / cắt bớt)."""
@@ -150,6 +170,7 @@ class Question:
             'kind': self.kind,
             'answer_lines': self.answer_lines,
             'nguon_goc': self.nguon_goc,
+            'clip': self.clip,
         }
 
     @staticmethod
@@ -171,6 +192,7 @@ class Question:
             kind=d.get('kind') if d.get('kind') in ('vi_du',) else '',
             answer_lines=clean_answer_lines(d.get('answer_lines')),   # tài liệu cũ không có → None
             nguon_goc=d.get('nguon_goc') if isinstance(d.get('nguon_goc'), dict) else None,
+            clip=d.get('clip') if isinstance(d.get('clip'), dict) else None,
         )
         q.shared_images = [Image.from_dict(i) for i in (d.get('shared_images') or [])]
         q.images = [Image.from_dict(i) for i in d.get('images', [])]
@@ -181,7 +203,8 @@ class Question:
 
 
 @dataclass
-class Section:
+class Section(_SachChu):
+    _CHU = ('label', 'intro')
     id: str = field(default_factory=lambda: 'sec_' + str(uuid.uuid4())[:8])
     type: str = 'khac'
     label: str = ''
@@ -218,7 +241,8 @@ class Section:
 
 
 @dataclass
-class Document:
+class Document(_SachChu):
+    _CHU = ('title', 'chapter', 'level_note')
     id: Optional[int] = None
     title: str = 'Tài liệu mới'
     subject: str = 'Vật lý'

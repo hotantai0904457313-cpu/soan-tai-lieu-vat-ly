@@ -2,6 +2,7 @@
 """BỘ SOÁT của đường đổi form (doi_form.py): nội dung không mất, hình không lệch.
 
     soat_noi_dung(dau_nguon, 'moi.docx', da_bo) → [chỗ sai]      so từng ký tự, từng công thức, từng hình, đúng thứ tự
+    soat_dai(chữ các khối đã cắt, chữ từng trang bản in gốc) → ([chỗ sai], [lưu ý])   phần cắt ra và bản in có cùng một dải trang?
     soat_hinh('moi.pdf') → ([chỗ sai], [lưu ý])                   nhìn trên trang in: rớt chân trang, lấn lề, đè chữ, đè nhau;
                                                                  dòng kẻ bị hình cắt ngắn; tiêu đề nằm lẻ cuối trang
 
@@ -12,6 +13,7 @@ import collections
 import difflib
 import hashlib
 import re
+import unicodedata
 
 import docx
 from docx.oxml.ns import qn
@@ -21,9 +23,30 @@ from . import mau
 _MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
 _OM = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
 _RI = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
+_DG = '{http://schemas.openxmlformats.org/drawingml/2006/diagram}'
+_DA = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
 _BO_QUA = re.compile(r'[\s\u00a0\u2002\u2003.…:;()\u2060▪•☐_]')
 # chữ do mẫu thêm vào hoặc thay thế: tiêu đề cột bảng Đúng–Sai ↔ ô Đ / S, ô "Đáp án", dòng họ tên
 _MAU = re.compile(r'(?:Họvàtên|Lớp|Đápán|Nộidung|Phátbiểu|Mệnhđề|Nhậnđịnh|Đúng|Sai|ĐS|DS|Đ|S|D|TÀILIỆUBÀITẬP)*')
+
+
+def doc_so_do(part, rel) -> list:
+    """Sơ đồ SmartArt (phần tử dgm:relIds) → [(nhãn, nội dung)] theo thứ tự; [] = không đọc được, hoặc không phải hai cấp."""
+    from lxml import etree
+    try:
+        g = etree.fromstring(part.rels[rel.get(_RI + 'dm')].target_part.blob)
+    except Exception:
+        return []
+    chu, loai = {}, {}
+    for p in g.iter(_DG + 'pt'):
+        chu[p.get('modelId')], loai[p.get('modelId')] = ''.join(t.text or '' for t in p.iter(_DA + 't')).strip(), p.get('type') or 'node'
+    con = {}
+    for c in sorted((c for c in g.iter(_DG + 'cxn') if c.get('type') in (None, 'parOf')), key=lambda c: int(c.get('srcOrd') or 0)):
+        con.setdefault(c.get('srcId'), []).append(c.get('destId'))
+    goc = next((k for k, v in loai.items() if v == 'doc'), None)
+    if goc is None or any(con.get(z) for x in con.get(goc, []) for z in con.get(x, [])):
+        return []
+    return [(chu.get(x, ''), ' '.join(filter(None, (chu.get(y, '') for y in con.get(x, []))))) for x in con.get(goc, [])]
 
 
 def _dau(part, goc, so=None) -> list:
@@ -53,6 +76,8 @@ def _dau(part, goc, so=None) -> list:
                 ra.extend(x.text or '')
             elif t.endswith('}OLEObject') and x.get(_RI + 'id'):
                 ra.append('O' + bam(x.get(_RI + 'id')))
+            elif t == _DG + 'relIds':
+                ra.extend(''.join(a + b for a, b in doc_so_do(part, x)))
             elif t.endswith('}blip') and x.get(_RI + 'embed'):
                 ra.append('H' + bam(x.get(_RI + 'embed')))
             di(x)
@@ -152,7 +177,9 @@ def _soat(nguon: list, moi: list, da_bo, ma_bo, cac_op) -> list:
             a = a.replace(x, '')
         for x, ds, truoc in ((a, mat, nguon[max(0, i1 - 14):i1]), (b, them, moi[max(0, j1 - 14):j1])):
             if x and not _MAU.fullmatch(x):
-                ds.append([x, _noi(c if len(c) == 1 else '◻' for c in truoc), j1])
+                # mấy hình liền nhau xếp lại trái → phải: xét từng hình, mất một hình vẫn thấy
+                for y in re.findall(r'H[0-9a-f]{10}', x) if re.fullmatch(r'(?:H[0-9a-f]{10}){2,}', x) else [x]:
+                    ds.append([y, _noi(c if len(c) == 1 else '◻' for c in truoc), j1])
     doi_cho = []
     # đổi chỗ trong phạm vi một câu (tên bài, hình nổi, ô đáp án): cùng một mẩu vừa mất vừa thêm
     for x in list(mat):
@@ -160,15 +187,15 @@ def _soat(nguon: list, moi: list, da_bo, ma_bo, cac_op) -> list:
         if y is not None and abs(y[2] - x[2]) > XA and len(re.sub(r'[OH][0-9a-f]{10}', '◻', x[0])) >= 12:
             doi_cho.append(f'ĐỔI CHỖ sang phần khác: "{re.sub(r"[OH][0-9a-f]{10}", "◻", x[0])[:80]}", vốn đứng sau "…{x[1]}"')
         if y is None:                                       # mẩu lớn chứa mẩu nhỏ: trừ đi phần chung
-            y = next((y for y in them if x[0] in y[0] or y[0] in x[0]), None)
-            if y is None:
-                continue
-            if x[0] in y[0]:
-                y[0] = y[0].replace(x[0], '', 1)
-                mat.remove(x)
-            else:
-                x[0] = x[0].replace(y[0], '', 1)
+            xa = float('inf')
+            while x[0] and (y := next((y for y in them if (x[0] in y[0] or y[0] in x[0]) and abs(y[2] - x[2]) <= xa), None)):
+                if x[0] in y[0]:
+                    y[0] = y[0].replace(x[0], '', 1)
+                    mat.remove(x)
+                    break
+                x[0] = x[0].replace(y[0], '', 1)            # còn dư thì trừ tiếp: tên bài và hình cạnh nó dời đi hai chỗ khác nhau
                 them.remove(y)
+                xa = XA
             continue
         mat.remove(x)
         them.remove(y)
@@ -187,6 +214,41 @@ def _soat(nguon: list, moi: list, da_bo, ma_bo, cac_op) -> list:
         if x and not _MAU.fullmatch(x):
             loi.append(f'THỪA sau "…{tr}": {x[:80]}')
     return loi
+
+
+def _chi_chu(s: str) -> str:
+    return ''.join(c for c in unicodedata.normalize('NFC', s).lower() if c.isalpha())
+
+
+def soat_dai(khoi: list, trang_in: list) -> tuple:
+    """Word chia trang lại giữa chừng thì phần cắt ra và bản in gốc là hai dải khác nhau: nội dung không mất chữ nào nhưng không
+    phải trang Thầy cần, và số dòng kẻ đếm trên bản in thành của chỗ khác. So hai chiều, chỉ xét hai đầu."""
+    ca_in = _chi_chu(' '.join(trang_in))
+    ds = []                                                 # (có trên bản in không, mẩu chữ liền dài nhất của khối, chữ cả khối)
+    for t in khoi:
+        m = max((_chi_chu(x) for x in t.split('\ufffc')), key=len, default='')
+        if len(m) >= 12:
+            ds.append((m[:30] in ca_in, m[:30], t))
+    if len(ds) < 8:
+        return [], []
+    if sum(x[0] for x in ds) < 0.5 * len(ds):
+        return [], ['Không đối chiếu được phần đã cắt với bản in gốc (chữ hai bên khác nhau quá nhiều): Thầy xem dòng đầu, dòng cuối đã lấy']
+    loi = []
+    # 10 đoạn đầu phải nằm ở HAI TRANG ĐẦU của bản in, 10 đoạn cuối ở hai trang cuối: tìm cả tài liệu thì lọt, vì lý thuyết
+    # hay chép lại hai lần (Chương 3 lớp 12, 27/12/2026)
+    for ten, dsx, tr in (('đầu', ds[:10], trang_in[:2]), ('cuối', ds[-10:], trang_in[-2:])):
+        gan = _chi_chu(' '.join(tr))
+        thieu = [t for _, m, t in dsx if m not in gan]
+        if len(thieu) > 0.5 * len(dsx):
+            loi.append(f'SAI DẢI TRANG: {len(thieu)}/{len(dsx)} đoạn {ten} của phần đã cắt không ở trang {ten} của bản in gốc, vd "{thieu[0][:60]}"')
+    ca_cat = _chi_chu(' '.join(khoi))
+    lap = collections.Counter(x for t in trang_in for x in {_chi_chu(y) for y in t.split('\n')})
+    for ten, t in (('đầu', trang_in[0]), ('cuối', trang_in[-1])):
+        dong = [x for x in map(_chi_chu, t.split('\n')) if len(x) >= 20 and lap[x] == 1]
+        thieu = [x for x in dong if x[:30] not in ca_cat]
+        if len(thieu) >= 5 and len(thieu) > 0.6 * len(dong):
+            loi.append(f'SAI DẢI TRANG: phần lớn chữ ở trang {ten} của bản in gốc không có trong phần đã cắt')
+    return loi, []
 
 
 def soat_hinh(duong_pdf: str) -> tuple:

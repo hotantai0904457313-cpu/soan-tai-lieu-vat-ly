@@ -1059,9 +1059,12 @@ def collect_page_figures(page, fig_dir: Path, page_no: int, lines=None,
                 drop_ids.append(b['id'])
         gem_boxes = [b for b in gem_boxes
                      if b['id'] not in drop_ids and b['id'] not in protected]
-        # Trang digital không có chữ → không phải việc của bộ trích xác định
+        # Trang digital không có chữ → không phải việc của bộ trích xác định, trừ trang mà ngoài đầu / chân
+        # trang chỉ còn một hình nhỏ (hình rớt sang trang riêng, 02/01/2027)
         if len(txt.strip()) < 50:
-            return [], drop_ids, protected
+            from core.pdf_scan import SCAN_FRAG_COVER_MIN, page_image_cover
+            if not txt.strip() or not 0 < page_image_cover(page) < SCAN_FRAG_COVER_MIN:
+                return [], drop_ids, protected
         H = page.rect.height
         grid_figs = [r for r in grid_figs
                      if not (r.y1 < H * HEADER_FRAC or r.y0 > H * FOOTER_FRAC)

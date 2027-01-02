@@ -32,6 +32,7 @@ import threading
 import unicodedata
 
 from core import bieu_thuc as B, dinh_tinh as L, hinh_khuon as H, nhom_tuong_tu as N, tuong_tu as T
+from core.dap_so import lam_tron
 from core.bieu_thuc import HAM
 from core.ai_solver import _SolveRoute
 
@@ -578,26 +579,6 @@ def _dang(lit, x):
             except (T.LoiBo, T.LoiKhuon, ValueError):
                 pass
     return None
-
-
-_CHU_SO = {'một': 1, 'hai': 2, 'ba': 3, 'bốn': 4, 'nhất': 1}
-_HANG = {'đơn vị': '.0', 'phần mười': '.1', 'phần chục': '.1', 'phần trăm': '.2', 'phần nghìn': '.3', 'phần ngàn': '.3'}
-_LAM_TRON = re.compile(r'(?:làm tròn|lấy|viết|ghi|tính)(?:(?![.?!;]\s)[^\n]){0,70}?(?:(?:đến|tới|ở|lấy)\s+(?:chữ số\s+)?(?:hàng\s+)?(đơn vị|phần (?:mười|chục|trăm|nghìn|ngàn))(?!\w)|(số nguyên)|(?:chữ số\s+)?thập phân\s+thứ\s+(nhất|hai|ba)'
-                       r'|(\d|một|hai|ba|bốn)\s+(?:chữ\s+)?số\s+(có nghĩa|sau dấu phẩy|(?:ở\s+)?(?:phần\s+)?thập phân))', re.I)
-
-
-def lam_tron(chu) -> str:
-    """Yêu cầu làm tròn ghi trong đề → dạng số ('.1', '~3'); '' nếu đề không nói. Nhiều chỗ thì lấy chỗ cuối."""
-    ds = list(_LAM_TRON.finditer(T.nfc(chu)))
-    if not ds:
-        return ''
-    hang, nguyen, thu_, n, loai = ds[-1].groups()
-    if hang or nguyen:
-        return _HANG[re.sub(r'\s+', ' ', hang.lower())] if hang else '.0'
-    if thu_:
-        return f'.{_CHU_SO[thu_.lower()]}'
-    n = _CHU_SO.get(n.lower()) or int(n)
-    return f'~{n}' if loai.lower() == 'có nghĩa' else f'.{n}'
 
 
 def _chu(x) -> str:

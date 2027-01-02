@@ -115,6 +115,62 @@ check("Câu 5. Phần đọc được dở dang" in note2,
 import shutil
 shutil.rmtree(fig, ignore_errors=True)
 
+# ── 5b. Trang chỉ còn một hình nhỏ của tài liệu chữ (02/01/2027) ──
+print("\n[5b] Trang chỉ có một hình: không gửi AI, không báo hỏng, hình nằm đúng trang")
+import fitz
+import shutil
+import tempfile
+from pathlib import Path
+
+import core.pdf_word_figures as pf
+
+
+def _ba_trang(f):
+    """Trang 1 và 3 có câu hỏi, trang 2 chỉ có hình + đầu trang + số trang."""
+    d = fitz.open()
+    px = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 60))
+    px.clear_with(90)
+    for k in range(3):
+        g = d.new_page()
+        g.insert_text((90, 50), "GV: Ho Tan Tai", fontsize=11)
+        g.insert_text((290, 800), str(k + 1), fontsize=11)
+        if k == 1:
+            g.insert_image(fitz.Rect(262, 111, 333, 300), pixmap=px, keep_proportion=False)
+            continue
+        for j in range(12):
+            g.insert_text((60, 110 + j * 22), f"Cau {k * 20 + j + 1}. Mot vat chuyen dong voi v = {j + 2} m/s, tim quang duong di duoc.", fontsize=11)
+    d.save(f)
+    d.close()
+
+
+_tam = Path(tempfile.mkdtemp())
+_goc = (p._read_page_checked, pf.collect_page_figures)
+try:
+    _pdf = _tam / "ba_trang.pdf"
+    _ba_trang(str(_pdf))
+    goi = []
+
+    def _ai_gia(idx, *a, **k):
+        goi.append(idx + 1)
+        return {"md": f"**Câu {idx * 10 + 1}.** Một vật chuyển động thẳng đều, tính quãng đường vật đi được trong thời gian đã cho.",
+                "failed": False, "note": "", "cache": False}
+
+    p._read_page_checked = _ai_gia
+    md, st = p._convert_via_hybrid(_pdf, _tam / "a", gemini_api_key="gia")
+    check(sorted(goi) == [1, 3], "AI chỉ đọc hai trang có chữ", f"đã gọi trang {sorted(goi)}")
+    check(st["failed_pages"] == [] and st["scan_pages"] == [], "không báo trang hỏng, không gắn nhãn scan", str(st))
+    pf.attach_figures(_pdf, _tam / "a", md)
+    t = Path(md).read_text(encoding="utf-8")
+    the = [m.start() for m in re.finditer(r"!\[[^\]]*\]\(", t)]
+    check(len(the) == 1 and t.index("Câu 1.") < the[0] < t.index("Câu 21."), "hình nằm giữa nội dung trang 1 và trang 3", f"{len(the)} hình")
+    goi.clear()
+    pf.collect_page_figures = lambda *a, **k: ([], [], [])
+    p._convert_via_hybrid(_pdf, _tam / "b", gemini_api_key="gia")
+    check(2 in goi, "không cắt được hình nào thì trang vẫn gửi AI đọc", f"đã gọi trang {sorted(goi)}")
+finally:
+    p._read_page_checked, pf.collect_page_figures = _goc
+    shutil.rmtree(_tam, ignore_errors=True)
+
 # ── 6. Mốc trang bị xoá trước khi dựng Word ──────────────────────
 print("\n[6] Mốc trang <!-- p2w:page=N --> không được lọt vào Word")
 tmp = p.MARKER_OUT / "_test_marker.md"

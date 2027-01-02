@@ -1221,6 +1221,290 @@ try:
     check('câu con "2.1" sau dòng kẻ của "Ví dụ 02" (số có 0 đứng đầu) vẫn thuộc ví dụ, phương án đúng kiểu', len(kieu(d9, 'K_DE')) == 1 and
           len(kieu(d9, 'K_PHUONG_AN')) == 1, [(x['kieu'], x['chu'][:20]) for x in d9])
 
+    # hình nổi neo ngay ở dòng đề mục: dời xuống đoạn chữ kế tiếp, không được rơi (Chương 3 lớp 12, 27/12/2026)
+    z = TaoDe()
+    z.doan('BÀI 5. ỨNG DỤNG CẢM ỨNG ĐIỆN TỪ', do_thi(4, 1), dam=True)
+    z.doan('I. LÝ THUYẾT', do_thi(4, 2), dam=True)
+    z.doan('1. Máy biến áp', dam=True)
+    for t_ in ('Gồm hai cuộn dây có số vòng khác nhau quấn trên một lõi kín, ghép cách điện với nhau.',) * 6:
+        z.doan(t_)
+    z.doan('DẠNG 1: BÀI TẬP MÁY BIẾN ÁP', do_thi(4, 3), dam=True)
+    for t_ in ('Hai cuộn dây được quấn trên cùng một lõi thép kĩ thuật điện, một cuộn nối với nguồn điện.',) * 6:
+        z.doan(t_)
+    z.doan('ĐỒ THỊ CỦA SUẤT ĐIỆN ĐỘNG', do_thi(4, 5), dam=True)
+    f_dm = os.path.join(TMP, 'de_muc_co_hinh.docx')
+    z.d.save(f_dm)
+    b_dm = DF._Dung(f_dm, None, 12)
+    f_dm2 = f_dm.replace('.docx', '_moi.docx')
+    b_dm.dung().save(f_dm2)
+    ps_ = DocxDoc(f_dm2).paragraphs
+    co_hinh_ = [p.text[:14] or p.style.name for p in ps_ for _ in p._p.findall('.//' + qn('a:blip'))]
+    check('hình nổi neo ở tên bài, mục La Mã, dạng, đề mục in hoa: không rơi hình nào', len(co_hinh_) == 4 and
+          SF.soat_noi_dung(b_dm.dau, f_dm2, b_dm.da_bo) == [], (co_hinh_, SF.soat_noi_dung(b_dm.dau, f_dm2, b_dm.da_bo)))
+    check('hình của đề mục cuối tài liệu (không còn đoạn chữ nào sau nó) in giữa trang', co_hinh_[-1:] == [mau.K_HINH], co_hinh_)
+
+    # đề mục vẽ bằng khung: tên bài đổi chỗ với số bài, nền bị bỏ (có khai), hình cạnh đó dời xuống dưới đề mục kế tiếp
+    nen_, h_ = 'H1111111111', 'H2222222222'
+    ng_ = [*'ỨNGDỤNGCẢMỨNG', *'BÀI5', nen_, h_, *'ILÝTHUYẾT', *'Máybiếnáplàthiếtbịbiếnđổiđiệnáp']
+    mo_ = [*'BÀI5', *'ỨNGDỤNGCẢMỨNG', *'ILÝTHUYẾT', h_, *'Máybiếnáplàthiếtbịbiếnđổiđiệnáp']
+    so_ = lambda m_: SF._soat(ng_, m_, [('nền', object())], [nen_], SF._op_neo(ng_, m_))
+    check('bộ soát: tên bài và hình cùng dời, mỗi thứ một chỗ → không báo oan', so_(mo_) == [], so_(mo_))
+    check('bộ soát: cũng chỗ đó mà hình mất thật → vẫn BẮT được', any('MẤT 1 khối' in x for x in so_([x for x in mo_ if x != h_])),
+          so_([x for x in mo_ if x != h_]))
+
+    # F11, F12 (Moment lực lớp 10, 29/12/2026): bảng không viền chỉ để xếp chỗ, sơ đồ SmartArt, đánh số lại, phương án theo câu
+    def o_bang(o, *dong, con=None):
+        """Ghi các dòng vào ô; con = số ô "Đáp án" của bảng con chèn sau dòng đầu."""
+        o._tc.remove(o.paragraphs[0]._p)
+        for n_, x_ in enumerate(dong):
+            q_ = o.add_paragraph()
+            for y_ in x_ if isinstance(x_, tuple) else (x_,):
+                z.them(y_, False, q_)
+            if con and not n_:
+                t_ = o.add_table(1, con)
+                t_.cell(0, 0).text = 'Đáp án:'
+
+    def so_do_word(p):
+        """Sơ đồ SmartArt "Bước 1 → …": chữ nằm ở phần dữ liệu riêng, không ở thân văn bản."""
+        DG_ = 'http://schemas.openxmlformats.org/drawingml/2006/diagram'
+        nut = lambda i_, t_: f'<dgm:pt modelId="{i_}"><dgm:t><a:p><a:r><a:t>{t_}</a:t></a:r></a:p></dgm:t></dgm:pt>'
+        noi = lambda a_, b_, n_: f'<dgm:cxn modelId="c{a_}{b_}" srcId="{a_}" destId="{b_}" srcOrd="{n_}" destOrd="0"/>'
+        xml = (f'<dgm:dataModel xmlns:dgm="{DG_}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dgm:ptLst><dgm:pt modelId="0" type="doc"/>'
+               + nut(3, 'Bước 2') + nut(1, 'Bước 1') + nut(2, 'Vẽ các lực') + nut(4, 'Viết quy tắc moment') + '</dgm:ptLst><dgm:cxnLst>'
+               + noi(0, 3, 1) + noi(0, 1, 0) + noi(1, 2, 0) + noi(3, 4, 0) + '</dgm:cxnLst></dgm:dataModel>')
+        rid_ = z.d.part.relate_to(Part(PackURI('/word/diagrams/data1.xml'), 'application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml',
+                                       xml.encode('utf-8'), z.d.part.package), RT.DIAGRAM_DATA)
+        p._p.append(parse_xml(f'<w:r {NS} xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:drawing><wp:inline><wp:extent '
+                              f'cx="4000000" cy="1500000"/><wp:docPr id="77" name="d"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                              f'<a:graphicData uri="{DG_}"><dgm:relIds xmlns:dgm="{DG_}" r:dm="{rid_}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>'))
+    z = TaoDe()
+    z.doan('I. LÝ THUYẾT', dam=True)
+    z.doan('Ví dụ 1: Một thanh nhẹ quay quanh trục O.')
+    z.doan('Dạng 1. VẬN DỤNG QUY TẮC MOMENT', dam=True)
+    z.doan(so_do_word)
+    z.doan('Ví dụ 1: Bập bênh cân bằng khi nào?')
+    z.doan('II. LUYỆN TẬP', dam=True)
+    z.doan('Câu 28: Moment lực đo bằng')
+    z.doan('A. N.m.\tB. N.\tC. m.\tD. J.')
+    t_ = z.d.add_table(1, 2)
+    o_bang(t_.cell(0, 0), 'Câu 1: (14.7 CTST): Lực 6 N, cánh tay đòn 2 m. Moment lực là', 'A. 3 N.m.\tB. 12 N.m.', 'C. 8 N.m.\tD. 6 N.m.')
+    o_bang(t_.cell(0, 1), (z.hinh('white', 3),))
+    z.doan('III. TRẢ LỜI NGẮN', dam=True)
+    t_ = z.d.add_table(2, 2)
+    o_bang(t_.cell(1, 0), 'Câu 4: Thanh dài 80 cm, tính lực căng dây.', '', 'Câu 7: Cánh cửa chịu moment 60 N.m, tính lực.', con=5)
+    o_bang(t_.cell(1, 1), (z.hinh('white', 3),))
+    t_ = z.d.add_table(4, 4)
+    for i_, x_ in enumerate(('', 'a', 'b', 'c')):
+        t_.cell(i_, 0).text, t_.cell(i_, 1).text = x_, 'Phát biểu' if not i_ else f'Nhận định thứ {i_} về ngẫu lực.'
+    f_xc = os.path.join(TMP, 'xep_cho.docx')
+    z.d.save(f_xc)
+
+    def dung_xc(**kw_):
+        b_ = DF._Dung(f_xc, None, 10, **kw_)
+        f_ = f_xc.replace('.docx', '_moi.docx')
+        b_.dung().save(f_)
+        return b_, DocxDoc(f_), SF.soat_noi_dung(b_.dau, f_, b_.da_bo, b_.ma_bo)
+    b_xc, d_xc, l_xc = dung_xc()
+    t_xc = [p.text for p in d_xc.paragraphs]
+    check('F11: bảng xếp chỗ trải thành câu của mẫu, không còn bảng nào, nội dung không mất', not d_xc.tables and l_xc == [] and
+          len(d_xc.element.body.findall('.//' + qn('a:blip'))) == 2, (len(d_xc.tables), l_xc))
+    vt_ = [next(i_ for i_, x_ in enumerate(t_xc) if x_.startswith(k_)) for k_ in ('Câu 4', 'Đáp án', 'Câu 7')]
+    check('F11: ô "Đáp án" chèn dưới Câu 4 vẫn ở Câu 4, không nhảy sang Câu 7', vt_ == sorted(vt_), t_xc)
+    check('F11: sơ đồ SmartArt thành mấy dòng chữ, đúng thứ tự bước', [x_ for x_ in t_xc if x_.startswith('Bước')] == [
+        'Bước 1: Vẽ các lực', 'Bước 2: Viết quy tắc moment'], t_xc)
+    check('bảng đúng/sai có hai cột để trống tiêu đề → các ý có ô Đ, S', sum(mau.O_VUONG in x_ for x_ in t_xc) == 3, t_xc)
+    check('mặc định KHÔNG đánh số lại', [x_.split('.')[0] for x_ in t_xc if x_.startswith(('Câu', 'Ví dụ'))] == [
+        'Ví dụ 1', 'Ví dụ 1', 'Câu 28', 'Câu 1', 'Câu 4', 'Câu 7'], t_xc)
+    b_xc, d_xc, l_xc = dung_xc(danh_so_lai=True, pa_doc=['II Câu 2'], cach_hinh=True)
+    t_xc = [p.text for p in d_xc.paragraphs]
+    check('F12: Câu chạy lại từ 1 sau mỗi đề mục, Ví dụ chạy suốt; bộ soát sạch, kể cả nhãn dính liền số "Câu 1: (14.7"', l_xc == [] and
+          [x_.split('.')[0] for x_ in t_xc if x_.startswith(('Câu', 'Ví dụ'))] == ['Ví dụ 1', 'Ví dụ 2', 'Câu 1', 'Câu 2', 'Câu 1', 'Câu 2'], (l_xc, t_xc))
+    check('F12: có bảng số cũ → số mới', ('Câu 28', 'Câu 1') in b_xc.doi_so and ('Câu 1', 'Câu 2') in b_xc.doi_so, b_xc.doi_so)
+    check('F10: "II Câu 2" → chỉ câu đó mỗi phương án một dòng', 'B. 12 N.m.' in t_xc and any('A. N.m.\tB. N.' in x_ for x_ in t_xc), t_xc)
+    dau_ = list(b_xc.dau)
+    b_xc.doi_dau('Câu2', 'Câu9')
+    check('F12: số in ra khác bảng số mới → bộ soát BẮT được', SF.soat_noi_dung(b_xc.dau, f_xc.replace('.docx', '_moi.docx')) != [] and
+          SF.soat_noi_dung(dau_, f_xc.replace('.docx', '_moi.docx')) == [])
+
+    # Chỉ câu bằng lời ("III trả lời ngắn Câu 3-6"), thêm dòng kẻ cho câu chưa có dòng, thay bản cũ (29/12/2026)
+    noi_ = {'so_muc': 'iii', 'ten_muc': 'luyện tập dạng 1, 2', 'dang': '', 'phan': '', 'so_con': '3', 'ten_con': 'câu trắc nghiệm trả lời ngắn (1,5 điểm)'}
+    dung_ = lambda k_, nhan_='Câu 5', n_=noi_: DF._Dung._trung(k_, nhan_, n_)
+    check('chỉ câu: mục La Mã, tên đề mục, số đề mục con, dải số, nhiều số đều nhận', all(map(dung_, (
+        'Câu 5', 'câu 3-6', 'Câu 3, 4,5', 'III Câu 5', 'III trả lời ngắn Câu 3-6', 'trả lời ngắn Câu 5', 'III.3 Câu 5', 'Câu 1, 4 – 6'))))
+    check('chỉ câu: khác mục, khác phần, khác số, khác loại nhãn thì không nhận', not any(map(dung_, (
+        'IV Câu 5', 'III đúng sai Câu 5', 'Câu 6-9', 'Dạng 1 Câu 5', 'PHẦN II Câu 5', 'Bài 5', 'III.2 Câu 5', 'Dạng 2'))) and
+        dung_('Dạng 2 Bài 3', 'Bài 3', {**noi_, 'dang': 'dạng 2'}) and dung_('VD 2', 'Ví dụ 2') and dung_('PHẦN II Câu 5', 'PHẦN II Câu 5', {**noi_, 'phan': 'phần ii'}))
+    kieu_xc = lambda d_: [(p_.style.name, p_.text[:6]) for p_ in d_.paragraphs]
+    b_xc, d_xc, l_xc = dung_xc(danh_so_lai=True)
+    check('báo câu trả lời ngắn chưa có dòng kẻ', b_xc.chua_ke() == [('III', 'Câu 1, 2')], b_xc.chua_ke())
+    b_xc, d_xc, l_xc = dung_xc(danh_so_lai=True, dong={'III Câu 1-2': 3})
+    k_xc = kieu_xc(d_xc)
+    vt_ = [i_ for i_, x_ in enumerate(k_xc) if x_[0] == mau.K_DONG_CHAM]
+    da_ = next(i_ for i_, x_ in enumerate(k_xc) if x_[1] == 'Đáp án')
+    check('thêm dòng kẻ cho câu chưa có dòng: đúng số, ngay sau ô "Đáp án", câu sau cũng đủ, bộ soát sạch', len(vt_) == 6 and l_xc == [] and
+          vt_[0] - da_ in (1, 2) and vt_[2] == vt_[0] + 2 and k_xc[vt_[2] + 1][1] == 'Câu 2.' and [x_[1:] for x_ in b_xc.doi_dong] == [(0, 3), (0, 3)] and
+          b_xc.chua_ke() == [], (k_xc[da_ - 1:], b_xc.doi_dong))
+    b_xc, d_xc, l_xc = dung_xc(danh_so_lai=True, dong={'Câu 1': 2, 'III Câu 9': 2})
+    check('chỉ thiếu mục mà trùng nhiều câu, hoặc không có câu đó: báo rõ, KHÔNG đoán', not any(x_[0] == mau.K_DONG_CHAM for x_ in kieu_xc(d_xc)) and
+          any('trùng 2 câu' in x_ for x_ in b_xc.ghi_chu) and any('không thấy câu số 9' in x_ for x_ in b_xc.ghi_chu), b_xc.ghi_chu)
+
+    # hình của câu đúng / sai đứng cạnh các ý, ô Đ / S không rơi xuống dòng riêng; đề trắc nghiệm được đứng ở trang trước
+    z = TaoDe()
+    z.doan('I. LUYỆN TẬP', dam=True)
+    z.doan('Câu 1: Moment lực đo bằng')
+    z.doan('A. N.m.\tB. N.\tC. m.\tD. J.')
+    z.doan('Câu 2: Tác dụng một moment ngẫu lực để quay bánh xe như hình:')
+    t_ = z.d.add_table(4, 3)
+    for i_, x_ in enumerate(('a. Ngẫu lực này làm bánh xe quay theo chiều ngược chiều kim đồng hồ.', 'b. Cặp lực đã cho là hai lực song song, ngược chiều và khác độ lớn.',
+                             'c. Trong hình a), độ lớn của lực bằng 30 N.', 'd. Tác dụng ngẫu lực vào vị trí như ở hình a) để có lợi hơn về lực.')):
+        t_.cell(i_, 0).text = x_
+    z.them(z.hinh('gray', 8.5), False, t_.cell(0, 2).paragraphs[0])
+    f_bx = os.path.join(TMP, 'banh_xe.docx')
+    z.d.save(f_bx)
+    b_bx = DF._Dung(f_bx, None, 10, cach_hinh=True)
+    d_bx = b_bx.dung()
+    y_bx = [p_ for p_ in d_bx.paragraphs if p_.style.name == mau.K_Y]
+    check('câu đúng/sai có hình to: hình nổi cạnh các ý, không chiếm riêng một hàng', len(y_bx) == 4 and y_bx[0]._p.find('.//' + qn('wp:anchor')) is not None and
+          not any(p_.style.name == mau.K_HINH for p_ in d_bx.paragraphs), [(p_.style.name, p_.text[:20]) for p_ in d_bx.paragraphs])
+    check('bốn ý dừng cùng một mép để ô Đ, S thẳng cột', len({p_.paragraph_format.right_indent for p_ in y_bx}) == 1 and y_bx[0].paragraph_format.right_indent is not None)
+    de_bx = next(p_ for p_ in d_bx.paragraphs if p_.text.startswith('Câu 1.'))
+    check('đề trắc nghiệm không bị buộc đi liền phương án (được đứng cuối trang trước)', not de_bx.paragraph_format.keep_with_next)
+
+    # lưu bản mới thì thay bản cũ máy đã giao; Thầy đã sửa tay thì giữ
+    import tai_lieu._app as AP_
+    cu_kho, AP_.kho_doc_san = AP_.kho_doc_san, lambda: os.path.join(TMP, 'du_lieu', 'doc_san')
+    try:
+        os.makedirs(os.path.join(TMP, 'du_lieu'))
+        giao_ = os.path.join(TMP, 'giao_lai')
+        os.makedirs(giao_)
+
+        def giao_lan(chu_):
+            f_ = os.path.join(TMP, 'ban_moi.pdf')
+            with open(f_, 'w', encoding='utf-8') as t_:
+                t_.write(chu_)
+            g_ = []
+            return os.path.basename(DF._giao(f_, giao_, 'Bài', g_)), g_
+        lan1, lan2 = giao_lan('một'), giao_lan('hai')
+        doc_ = lambda n_: open(os.path.join(giao_, n_), encoding='utf-8').read()
+        check('giao lại: bản cũ chưa ai sửa → thay luôn, chỉ còn một file', lan1 == ('Bài.pdf', []) and lan2[0] == 'Bài.pdf' and 'Đã thay' in lan2[1][0] and
+              os.listdir(giao_) == ['Bài.pdf'] and doc_('Bài.pdf') == 'hai', (lan1, lan2, os.listdir(giao_)))
+        with open(os.path.join(giao_, 'Bài.pdf'), 'a', encoding='utf-8') as t_:
+            t_.write(' Thầy sửa tay')
+        lan3 = giao_lan('ba')
+        check('Thầy đã sửa tay bản cũ → giữ nguyên, bản mới lưu "(1)" và có báo', lan3[0] == 'Bài (1).pdf' and doc_('Bài.pdf') == 'hai Thầy sửa tay' and
+              'giữ lại' in lan3[1][0], (lan3, os.listdir(giao_)))
+    finally:
+        AP_.kho_doc_san = cu_kho
+
+    # Word hỏng ngang không kèm lí do → tự thử lại; máy không có Word thì không thử
+    XP2, goi2 = importlib.import_module('tai_lieu.xuat_pdf'), []
+    goi_that, ngu_that = XP2.goi_word, XP2.time.sleep
+
+    def goi_gia(ma_, ts_, han_):
+        goi2.append(1)
+        if len(goi2) == 1 or khong_co_word:
+            return '{"ok": false, "loi": "%s", "so_trang": null}' % ('khong_word' if khong_co_word else '')
+        with open(ts_[1], 'wb') as f_:
+            f_.write(b'%PDF')
+        return '{"ok": true, "loi": "", "so_trang": 2}'
+    XP2.goi_word, XP2.time.sleep, khong_co_word = goi_gia, lambda s_: None, False
+    try:
+        r_ = XP2.xuat_pdf(f_bx, os.path.join(TMP, 'thu_lai.pdf'))
+        check('xuất PDF: Word hỏng một lần thì tự thử lại', (r_['ok'], r_['so_trang'], len(goi2)) == (os.name == 'nt', 2 if os.name == 'nt' else None, 2 if os.name == 'nt' else 0), (r_, goi2))
+        goi2.clear()
+        khong_co_word = True
+        r_ = XP2.xuat_pdf(f_bx, os.path.join(TMP, 'thu_lai.pdf'))
+        check('xuất PDF: máy không có Word thì báo ngay, không thử lại', not r_['ok'] and len(goi2) <= 1, (r_, goi2))
+    finally:
+        XP2.goi_word, XP2.time.sleep = goi_that, ngu_that
+
+    XT2 = importlib.import_module('tai_lieu.xem_trang')
+    with fitz.open() as f_:
+        for dong_ in (60, 6):
+            pg_ = f_.new_page()
+            for i_ in range(dong_):
+                pg_.insert_text((40, 70 + 12 * i_), 'dong chu thu %d cua trang' % i_)
+        f_.save(os.path.join(TMP, 'trang_cuoi.pdf'))
+    check('trang cuối gần trống → nhắc thử dồn bớt một trang', [n_ for n_, ly_ in XT2.trang_can_xem(os.path.join(TMP, 'trang_cuoi.pdf')) if any('thử dồn' in x_ for x_ in ly_)] == [2],
+          XT2.trang_can_xem(os.path.join(TMP, 'trang_cuoi.pdf')))
+
+    # F8: Word mở file ra dùng số trang đã lưu, đếm lại thì khác. Word giả: `tam` / `chot` = vị trí đầu từng trang ở hai lượt đếm
+    import types
+    from tai_lieu.xuat_pdf import MO_WORD
+
+    def cat_gia(a_, b_, luu, tam, chot, sau_in=None):
+        """Chạy đúng đoạn mã _CON với Word giả → (kết quả, dấu cắt, [(trang đầu, trang cuối) mỗi lần in])."""
+        lan = {'bang': tam}
+        dau_, in_ = {}, []
+        VT = lambda s: types.SimpleNamespace(Start=s, Information=lambda _: max(p for p, x in lan['bang'].items() if x <= s))
+
+        class TaiLieu:
+            Bookmarks = types.SimpleNamespace(Add=lambda ten, r: dau_.__setitem__(ten, r.Start))
+            Repaginate = lambda s: None
+            SaveAs2 = Close = lambda s, *a, **k: None
+            Range = lambda s, x, y: VT(x)
+            GoTo = lambda s, _1, _2, p: VT(lan['bang'][min(p, max(lan['bang']))])
+
+            def ComputeStatistics(s, _):
+                lan['bang'] = lan.get('cuoi') or chot
+                return len(lan['bang'])
+
+            def ExportAsFixedFormat(s, _p, _k, _o, _f, _r, x, y):
+                in_.append((x, y))
+                if sau_in and len(in_) == 1:
+                    lan['bang'] = lan['cuoi'] = sau_in
+        w_ = types.SimpleNamespace(Documents=types.SimpleNamespace(Open=lambda *a, **k: TaiLieu()), Quit=lambda *_: None,
+                                   ActiveWindow=types.SimpleNamespace(View=types.SimpleNamespace(Type=7)))
+        cu_, ra_ = (sys.argv, sys.stdout, sys.modules.get('pythoncom')), io.StringIO()
+        sys.modules['pythoncom'] = types.SimpleNamespace(CoInitialize=lambda: None)
+        sys.argv, sys.stdout = ['-c', 'v', 'r', 'p', str(a_), str(b_), str(luu)], ra_
+        try:
+            exec(compile(DF._CON.replace(MO_WORD, ''), '_CON', 'exec'), {'mo_word': lambda: w_})
+        finally:
+            sys.argv, sys.stdout = cu_[:2]
+            if cu_[2] is None:
+                del sys.modules['pythoncom']
+            else:
+                sys.modules['pythoncom'] = cu_[2]
+        import json as _j
+        return _j.loads(ra_.getvalue()), dau_, in_, w_.ActiveWindow.View.Type
+    chot_ = {p: 100 * p for p in range(1, 181)}            # 180 trang, trang p bắt đầu ở 100p
+    tam_ = {p: 100 * (p if p <= 90 else max(90, p - 2)) for p in range(1, 183)}     # file lưu 182 trang: từ trang 92 trở đi lệch 2
+    k_, d_, i_, v_ = cat_gia(165, 171, 182, tam_, chot_)
+    check('F8: file lưu 182 trang, Word đếm lại 180 → lấy theo số trang Thầy thấy, cắt và in cùng một dải', k_['ok'] and k_['lech'] == 2 and
+          d_ == {'TLCATDAU': 16300, 'TLCATCUOI': 17000} and i_ == [(163, 169)] and v_ == 3, (k_, d_, i_, v_))
+    k_, d_, i_, _ = cat_gia(20, 25, 182, tam_, chot_)
+    check('F8: dải đứng trước chỗ lệch → số trang giữ nguyên', k_['lech'] == 0 and d_ == {'TLCATDAU': 2000, 'TLCATCUOI': 2600} and i_ == [(20, 25)], (k_, d_, i_))
+    k_, d_, i_, _ = cat_gia(181, 182, 182, tam_, chot_)
+    check('F8: hai trang cuối theo số Thầy thấy (Word đếm lại không còn số đó) vẫn lấy được', k_['ok'] and i_ == [(179, 180)] and
+          d_ == {'TLCATDAU': 17900}, (k_, d_, i_))
+    k_, d_, i_, _ = cat_gia(165, 171, 180, chot_, chot_)
+    check('F8: hai lượt đếm như nhau → không đụng gì', k_['lech'] == 0 and i_ == [(165, 171)] and d_ == {'TLCATDAU': 16500, 'TLCATCUOI': 17200}, (k_, d_, i_))
+    k_, d_, i_, _ = cat_gia(165, 171, 182, {**tam_, 165: 16350}, chot_)
+    check('F8: chỗ Thầy thấy không phải đầu trang ở lượt đếm sau → không đoán độ lệch', k_['lech'] == 0 and i_ == [(165, 171)], (k_, i_))
+    k_, d_, i_, _ = cat_gia(165, 171, 180, chot_, chot_, sau_in={p: 100 * p + 7 for p in range(1, 181)})
+    check('F8: in xong trang bị xê dịch → đánh dấu và in lại cho khớp', len(i_) == 2 and d_ == {'TLCATDAU': 16507, 'TLCATCUOI': 17207}, (d_, i_))
+    k_ = cat_gia(500, 510, 182, tam_, chot_)[0]
+    check('F8: trang không có trong file → báo, không lấy bừa trang cuối', not k_['ok'] and '180' in k_['loi'], k_)
+    f_app = os.path.join(TMP, 'so_trang.docx')
+    with zipfile.ZipFile(f_app, 'w') as zf_:
+        zf_.writestr('docProps/app.xml', '<Properties><Pages>182</Pages></Properties>')
+    check('F8: đọc số trang đã lưu trong file; file không ghi thì 0', DF._trang_da_luu(f_app) == 182 and
+          DF._trang_da_luu(os.path.join(TMP, 'khong_co.docx')) == 0)
+
+    # chốt "sai dải trang": phần cắt ra phải là đúng các trang đã in
+    lt_ = [f'Mục {t_}: nội dung lý thuyết của phần này được chép lại hai lần trong tài liệu' for t_ in 'abcdefghijkl']
+    lt_ = [x.replace('Mục ' + c_, 'Mục ' + c_ * 14) for x, c_ in zip(lt_, 'abcdefghijkl')]
+    cau_ = [f'Câu hỏi {c_ * 16} về hiện tượng cảm ứng điện từ trong thực tế' for c_ in 'mnopqrstuvxy' * 2]
+    in_trang = lambda ds_: ['\n'.join(ds_[i_:i_ + 9]) for i_ in range(0, len(ds_), 9)]
+    check('dải trang đúng → bộ soát im lặng', SF.soat_dai(lt_ + cau_, in_trang(lt_ + cau_)) == ([], []))
+    l_dai = SF.soat_dai(lt_ + cau_, in_trang(cau_ + lt_))[0]
+    check('cắt lệch dải trang → LỖI, kể cả khi lý thuyết chép lại ở cuối bản in', any('SAI DẢI TRANG' in x and 'đầu' in x for x in l_dai), l_dai)
+    l_dai = SF.soat_dai(cau_[:12], in_trang(lt_ + cau_[:12]))[0]
+    check('bản in có trang mà phần cắt không có → LỖI', any('trang đầu của bản in' in x for x in l_dai), l_dai)
+    check('chữ hai bên không đối chiếu được (phông lạ) → chỉ nhắc, không báo lỗi oan', SF.soat_dai(lt_ + cau_, ['\x01\x02 ???'] * 4)[0] == [] and
+          len(SF.soat_dai(lt_ + cau_, ['\x01\x02 ???'] * 4)[1]) == 1)
+
     # không có Word: vẫn ra file Word, nói rõ phần CHƯA soát; đòi cắt trang thì báo lỗi
     goc_cat, goc_pdf = DF.cat_trang, DF.xuat_pdf
 
@@ -1231,6 +1515,8 @@ try:
         r_kw = DF.doi_form(f_cu, os.path.join(TMP, 'form_khong_word'), khoi=11)
         check('không có Word: ra file Word, không có PDF, ghi rõ 2 việc CHƯA làm', r_kw['pdf'] is None and os.path.exists(r_kw['docx'])
               and r_kw['loi'] == [] and sum('CHƯA' in x for x in r_kw['ghi_chu']) == 2 and r_kw['so_dong_ke'] == 7, r_kw['ghi_chu'])
+        check('báo cáo ghi dòng đầu, dòng cuối của phần đã lấy', r_kw['pham_vi'][0].startswith('BÀI 16. LỰC') and
+              r_kw['pham_vi'][1] == 'Hết phần luyện tập.', r_kw['pham_vi'])
         try:
             DF.doi_form(f_cu, os.path.join(TMP, 'form_khong_word'), trang=(1, 2))
             check('không có Word mà đòi cắt trang: báo lỗi', False)

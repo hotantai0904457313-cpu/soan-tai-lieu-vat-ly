@@ -19,15 +19,18 @@ công thức ghi $...$ như đường Xuất Word (Thầy chạy AIOMT rồi m�
 Đáp án: Thầy chọn tay (q.correct_answer) THẮNG lời giải AI. Không xác định được →
 không đánh dấu + ghi chú, KHÔNG đoán. q.correct_answer theo dạng câu:
   trắc nghiệm 'B' · đúng/sai 'ĐSĐ?' (? = theo lời giải AI) · trả lời ngắn '1,9'.
+Trả lời ngắn: Azota chỉ nhận số nguyên, số thập phân → đáp số 20π, 1/3 được đổi ra số (core/dap_so.py).
 """
 import os
 import re
 import shutil
 import tempfile
 
+from core.dap_so import chot, doc_dap_so, norm_num as _norm_num
 from core.document_model import Document
-from core.exporter import (IMG_DIR, _add_md_runs, _khoi_phuong_an, _split_md_tables, _render_table_png,
+from core.exporter import (IMG_DIR, _add_md_runs, _anh_bang, _khoi_phuong_an, _tach_bang_dai, chia_dam, du_dam,
                            _raster_path, _opt_images_for)
+from core.latex_normalize import bo_dieu_khien, viet_hoa
 
 FONT = 'Times New Roman'
 TEXT_W = 17.5                         # A4 21 cm − lề trái 2 − lề phải 1,5
@@ -51,7 +54,7 @@ _SRC_LV = re.compile(r'^\s*\*{0,2}(?:(?:câu|bài)\s*\d+\s*)?\(\s*(NB|TH|VD|VDC|
                      r'\s*[.:)]?\s*\*{0,2}\s*', re.I)
 # Dòng mở đầu bằng nhãn phương án / ý, "Câu n", "PHẦN", "Đáp án:", "Lời giải" — Azota
 # sẽ hiểu nhầm cấu trúc → nối vào dòng trước (chỉ đổi chỗ xuống dòng, không đổi chữ)
-_RISKY_LINE = re.compile(r'^\s*\*{0,3}\s*(?:\(?[A-Da-d]\s*\*{0,2}\s*[.)](?!\d)|câu\s*\d+\s*[.:]'
+_RISKY_LINE = re.compile(r'^\s*\*{0,3}\s*(?:\(?[A-Da-d]\s*\*{0,2}\s*(?:\)|\.(?!\d))|câu\s*\d+\s*[.:]'
                          r'|ph[ầa]n\s+[ivx]+\b|đáp\s*án\s*:|lời\s*giải)', re.I)
 _MATH_SPLIT = re.compile(r'(\$\$[^$]+?\$\$|\$[^$\n]+?\$)')
 
@@ -61,28 +64,10 @@ _MC_AI = re.compile(r'(?i:ch[oọ]n|đáp\s*án(?:\s*đúng)?(?:\s*là)?)\s*(?i:
 # "Sai số" là thuật ngữ đo lường, không phải kết luận Sai
 _TF_AI = re.compile(r'(?<!\w)([a-d])\s*\)?\s*[:\-–]?\s*\**\s*'
                     r'((?i:đúng(?!\w)|sai(?!\w)(?!\s+số))|Đ(?!\w)|S(?!\w))')
-_SHORT_AI = re.compile(
-    r'(?<!\w)(?i:đáp\s*số|đáp\s*án|đs)\s*[:=]?\s*\$?\s*'
-    r'(?:[A-Za-z\\][\w{}\\ ]{0,20}?\s*(?:=|\\approx|≈)\s*)?'
-    r'(?:\\approx|≈|=)?\s*([-−]?\s*\d+(?:[.,]\d+(?!\d)(?!\s*\^))*)'
-    r'(\s*(?:\.|\\cdot|\\times|×)\s*10\s*\^)?')
 _SHORT_OK = re.compile(r'-?\d+(?:,\d+)?')
 
 
 # ── đáp án ────────────────────────────────────────────────────────
-
-def _norm_num(s: str) -> str:
-    """'1.9' → '1,9' · '1.200' → '1200' (dấu chấm ngăn nghìn) · '−12' → '-12'."""
-    s = (s or '').replace('−', '-').replace(' ', '')
-    if '.' in s and ',' in s:
-        return s.replace('.', '')
-    if '.' in s:
-        head, *tail = s.lstrip('-').split('.')
-        if tail and head not in ('', '0') and all(len(t) == 3 for t in tail):
-            return s.replace('.', '')
-        return s.replace('.', ',')
-    return s
-
 
 def ai_mcq(sol: str) -> str:
     found = _MC_AI.findall(sol or '')
@@ -97,12 +82,34 @@ def ai_tf(sol: str) -> list:
 
 
 def ai_short(sol: str) -> tuple:
-    """→ (đáp án, dạng khoa học 'a.10^n' hay không)."""
-    found = list(_SHORT_AI.finditer(sol or ''))
-    if not found:
+    """→ (con số lời giải ghi, còn phải đổi hay không). Đáp số còn π, căn, phân số, a.10^n, câu chữ → cờ True: không được
+    lấy làm đáp án, dùng dap_so_ngan() để đổi. Dạng a.10^n vẫn trả phần a."""
+    d = doc_dap_so(sol)
+    if not d:
         return '', False
-    m = found[-1]
-    return _norm_num(m.group(1)), bool(m.group(2))
+    if d.kieu == 'thang':
+        return d.so, False
+    return _norm_num(d.kh[0]) if d.kh else '', True
+
+
+def dap_so_ngan(sol: str, de: str = '') -> tuple:
+    """Đáp án Azota của câu trả lời ngắn: số nguyên hoặc số thập phân (core/dap_so.py) → (đáp án, [ghi chú])."""
+    d = doc_dap_so(sol)
+    if not d:
+        return '', []
+    (so, nhac), chu = d.xet(de), _gon_dap_so(d.chu)
+    if not so:
+        return '', [f'đáp số "{chu}" chưa phải một con số: nhập đáp án ở bảng này, hoặc bấm Giải lại câu này']
+    if so != d.so:
+        nhac = f'lời giải ra {chu}, app đổi thành {so}' + (f' ({nhac})' if nhac else ' (làm tròn theo đề)' if d.kieu == 'thang' else '')
+    return so, [x for x in (nhac, *d.ghi) if x]
+
+
+def _gon_dap_so(s: str) -> str:
+    from core.latex_normalize import latex_to_plain
+    s = re.sub(r'\^\s*([-−–]?\d{2,})', r'^{\1}', s)        # 10^23 viết không ngoặc: cả 23 là số mũ
+    s = re.sub(r'\s+', ' ', latex_to_plain(s).replace('$', '').replace('**', '')).strip(' .;')
+    return s if len(s) <= 60 else s[:59].rstrip() + '…'
 
 
 def manual_tf(s: str):
@@ -162,6 +169,7 @@ def kind_for_level(sec, q):
 
 def _strip_label(s: str) -> str:
     m = _LABEL_RE.match(s or '')
+    # Đừng đổi kết quả ở đây: băm của mức độ đã duyệt và của khuôn đề tương tự tính trên chữ này. Dấu đậm lẻ thì exporter.du_dam lo lúc in
     return (s[m.end():] if m else (s or '')).strip()
 
 
@@ -169,7 +177,8 @@ def _img_missing(img) -> bool:
     return not img.filename or not os.path.exists(os.path.join(IMG_DIR, img.filename))
 
 
-def _plan_question(sec, q, kind, n, co_muc=True):
+def _plan_question(sec, q, kind, n, co_muc=True, doi_so=True):
+    """doi_so: đáp án Thầy gõ ở câu trả lời ngắn ("20π", "1/3") đưa về số; clip làm từ câu tự luận thì giữ nguyên chữ Thầy."""
     from core.importer import split_options_from_text
     from core.shared_stem import context_for
 
@@ -224,21 +233,30 @@ def _plan_question(sec, q, kind, n, co_muc=True):
     elif kind == 'short':
         if q.sub_items:
             it['text'] = '\n'.join([it['text']] + list(q.sub_items))
-        ai, sci = ai_short(q.ai_solution)
+        # yêu cầu làm tròn có thể nằm ở tên phần, lời dẫn của phần, dữ liệu chung hoặc ngay trong đề (chỗ sau thắng)
+        it['de'] = de = '\n'.join(x for x in (sec.label, sec.intro, ctx, it['text']) if x)
+        ai, ghi = dap_so_ngan(q.ai_solution, de)
         man = (q.correct_answer or '').strip()
         if man and re.fullmatch(r'[-−]?\d+(?:[.,]\d+)*', man.replace(' ', '')):
             man = _norm_num(man)
-        it['ai_answer'], it['answer'] = ai, man or ('' if sci else ai)
-        it['source'] = 'thay' if man else ('ai' if ai and not sci else '')
+        elif man and doi_so:                               # Thầy gõ "20π", "1/3": cũng đưa về số
+            doi, ghi_tay = dap_so_ngan('Đáp số: ' + man, de)
+            if doi:
+                notes.append(ghi_tay[0].replace('lời giải ra', 'Thầy ghi') if ghi_tay else f'Thầy ghi {man}, dùng {doi}')
+                man = doi
+        it['ai_answer'], it['answer'] = ai, man or ai
+        it['source'] = 'thay' if man else ('ai' if ai else '')
         ans = it['answer']
+        if not man:
+            notes += ghi
         if not ans:
-            notes.append('lời giải AI ra dạng khoa học (a.10ⁿ) — nhập đáp án ≤ 4 ký tự'
-                         if sci else 'chưa có đáp án — nhập ở bảng này')
+            if not ghi:
+                notes.append('chưa có đáp án — nhập ở bảng này')
         elif not _SHORT_OK.fullmatch(ans):
             notes.append(f'đáp án "{ans}" không phải số')
         elif len(ans) > 4:
             notes.append(f'đáp án "{ans}" dài hơn 4 ký tự (phiếu Azota chỉ có 4 ô)')
-        if man and ai and not sci and man != ai:
+        if man and ai and man != ai:
             notes.append(f'Thầy ghi {man}, lời giải AI ra {ai} — đang dùng {man}')
 
     else:  # essay: ý a), b)… của câu tự luận nằm trong đề
@@ -333,7 +351,7 @@ def default_title(doc: Document) -> str:
     t = (doc.title or '').strip()
     if not t or re.fullmatch(r'[0-9a-fA-F_\-]{8,}', t) or t == 'Tài liệu mới':
         return 'ĐỀ KIỂM TRA'
-    return t.upper()
+    return viet_hoa(t)
 
 
 # ── ghi file Word ─────────────────────────────────────────────────
@@ -353,17 +371,10 @@ def _fit_w(img, max_w: float, max_h: float) -> float:
     return max_w
 
 
-_CTRL_LATEX = {'\x0c': '\\f', '\x08': '\\b', '\x07': '\\a', '\x0b': '\\v'}
-
-
 def _clean_ctrl(s: str) -> str:
-    """Ký tự điều khiển làm python-docx ném lỗi (XML không chứa được). Thường do LaTeX
-    một dấu '\\' bị đọc thành escape: \\frac → form feed + 'rac' → khôi phục lại lệnh."""
-    s = re.sub('[\x07\x08\x0b\x0c]', lambda m: _CTRL_LATEX[m.group(0)], s or '')
-    # Tab chỉ dùng để ngăn phương án (Azota tách phương án theo tab): \text, \times,
-    # \theta, \tau, \tan bị đọc thành tab → khôi phục; tab lạc còn lại → dấu cách
-    s = re.sub(r'\t(?=(?:ext|imes|heta|au\b|an\b|riangle|ilde|frac))', r'\\t', s)
-    return re.sub(r'[\x00-\x08\x0e-\x1f\x7f]', '', s.replace('\r', '').replace('\t', ' '))
+    """Ký tự điều khiển → lệnh LaTeX nó vốn là (bo_dieu_khien; document_model đã chữa lúc dựng câu, đây là lưới thứ hai). Tab chỉ dùng
+    để ngăn phương án (Azota tách phương án theo tab): tab lạc trong chữ → dấu cách."""
+    return bo_dieu_khien(s).replace('\r', '').replace('\t', ' ')
 
 
 def _join_risky(lines: list) -> list:
@@ -440,7 +451,7 @@ class _Writer:
     def inline(self, p, text):
         """1 dòng: $...$ giữ NGUYÊN VĂN (AIOMT chuyển), ngoài công thức xử lý **đậm**/*nghiêng*."""
         sf = lambda r, bold=False, italic=False, size=12: self.font(r, bold, italic, size)
-        for part in _MATH_SPLIT.split(text):
+        for part in _MATH_SPLIT.split(chia_dam(text)):
             if not part:
                 continue
             if part.startswith('$') and part.endswith('$') and len(part) > 2:
@@ -470,25 +481,27 @@ class _Writer:
         "Câu n." / "Lời giải:"); bảng Markdown → ảnh; dòng dễ làm Azota hiểu nhầm → nối."""
         from core.latex_normalize import prepare_word_math
         from docx.shared import Cm
-        text = prepare_word_math(_clean_ctrl(text))
-        for kind, content in _split_md_tables(text):
-            if kind == 'table':
-                png = _render_table_png(content, self.tmp)
-                p = self.para('center')
-                if png:
-                    p.add_run().add_picture(
-                        png, width=Cm(min(16, 3.2 * max(len(r) for r in content))))
-                else:
-                    self.inline(p, ' | '.join(' ; '.join(r) for r in content))
+        truoc = lead                                 # đoạn chữ gần nhất, kể cả khi đã có bảng đứng giữa
+        for kind, content in _tach_bang_dai(_clean_ctrl(text), prepare_word_math):
+            if kind != 'text':
+                anh = _anh_bang(content, self.tmp)
+                for png, rong in anh:
+                    self.para('center').add_run().add_picture(png, width=Cm(rong))
+                if not anh:
+                    self.inline(self.para('center'), ' | '.join(' ; '.join(r) for r in content))
+                lead = None                          # chữ đứng sau bảng phải ở dưới bảng, không ghi ngược lên cạnh "Câu n."
                 continue
             lines = [ln.strip() for ln in content.split('\n') if ln.strip()]
             for ln in _join_risky(lines):
+                if lead is None and truoc is not None and _RISKY_LINE.match(ln):
+                    lead = truoc                     # sau bảng là "a) …", "Đáp án: …": đứng riêng thì Azota hiểu nhầm, ghi vào đoạn trước bảng
                 if lead is not None:
                     lead.add_run(' ')
                     self.inline(lead, ln)
                     lead = None
                 else:
-                    self.inline(self.para(), ln)
+                    truoc = self.para()
+                    self.inline(truoc, ln)
 
     def options(self, items, labels, marked):
         """Phương án / ý xếp 4 / 2 / 1 mỗi dòng bằng tab (đề thật Thầy dùng: dòng bắt đầu
@@ -497,11 +510,11 @@ class _Writer:
         from core.latex_normalize import prepare_word_math
         bang = []                                               # bảng số liệu nằm trong phương án: tách ra để in thành ảnh cạnh nhãn
         for i, (t, imgs) in enumerate(items):
-            khoi = _khoi_phuong_an(_clean_ctrl(t), True)
+            khoi = _khoi_phuong_an(du_dam(_clean_ctrl(t)), True)
             bang.append([x for loai, x in khoi if loai == 'table'])
             if bang[i]:
                 items = [*items[:i], (' '.join(x.strip() for loai, x in khoi if loai == 'text' and x.strip()), imgs), *items[i + 1:]]
-        texts = [prepare_word_math(_clean_ctrl(t)).replace('\n', ' ') for t, _ in items]
+        texts = [prepare_word_math(du_dam(_clean_ctrl(t))).replace('\n', ' ') for t, _ in items]
         wid = [_plain_width(t) + sum(_fit_w(im, 6, 4.5) + 0.2 for im in imgs)
                for t, (_, imgs) in zip(texts, items)]
         mx = max(wid) if wid else 0
@@ -520,10 +533,10 @@ class _Writer:
                     p.add_run(' ')
                     self.picture(p, im, min(_fit_w(im, 6, 4.5), cw - 1.2))
                 for hang in bang[k]:
-                    png = _render_table_png(hang, self.tmp)
-                    if png:
-                        p.add_run(' ').add_picture(png, width=Cm(min(14, 3.2 * max(len(r) for r in hang))))
-                    else:
+                    anh = _anh_bang(hang, self.tmp, 14)
+                    for png, rong in anh:
+                        p.add_run(' ').add_picture(png, width=Cm(rong))
+                    if not anh:
                         self.inline(p, ' ; '.join(' , '.join(r) for r in hang))
 
     def solution(self, sol):
@@ -570,7 +583,7 @@ class _Writer:
         sol = q.ai_solution if self.with_sol else ''
         hinh = q.solution_images if self.with_sol else []
         if kind == 'short':
-            self.solution(sol)
+            self.solution(chot(sol, it['de']))
             self.pictures_block(hinh)
             pa = self.para(None)
             self.bold(pa, 'Đáp án:')

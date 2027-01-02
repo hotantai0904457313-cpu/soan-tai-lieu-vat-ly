@@ -6,6 +6,7 @@ import re, time, random
 from typing import Generator
 from core.document_model import Document, Question
 from core.shared_stem import context_for
+from core.dap_so import chot, lam_tron
 
 THEORY_TYPES  = {'trac_nghiem_lua_chon', 'dung_sai', 'ly_thuyet'}
 
@@ -55,9 +56,16 @@ QUY TẮC CÔNG THỨC (BẮT BUỘC):
 _SECTION_FORMAT_HINT = {
     'trac_nghiem_lua_chon': 'Trắc nghiệm → kết luận "=> Chọn X" cùng hàng kết quả cuối',
     'dung_sai':             'Đúng/Sai → TRƯỜNG HỢP 2: đoạn văn ≤3 dòng, kết luận "a) Đúng, b) Sai,..." ở dòng cuối',
-    'tra_loi_ngan':         'Trả lời ngắn → TRƯỜNG HỢP 1: kết luận "=> Đáp số: <số + đơn vị>" cùng hàng kết quả cuối',
+    'tra_loi_ngan':         'Trả lời ngắn → TRƯỜNG HỢP 1: ',
     'tu_luan':              'Tự luận → TRƯỜNG HỢP 1: các dòng biểu thức liên tục, đáp số ở cuối',
 }
+
+# Câu trả lời ngắn: phiếu Azota chỉ nhận số nguyên hoặc số thập phân, 4 ô (Thầy chốt 01/01/2027). AI viết lệch thì
+# core/dap_so.chot vẫn đổi ra số sau khi giải. Phần khác không dặn: tự luận vẫn ghi √2, π.
+DAN_TRA_LOI_NGAN = ('dòng cuối BẮT BUỘC là "=> Đáp số: <số> <đơn vị>", trong đó <số> là MỘT số nguyên hoặc số thập phân '
+                    'dùng dấu phẩy, tối đa 4 ký tự; KHÔNG để π, căn, phân số hay a.10^n mà tính ra số '
+                    '(20π → 62,8; 1/3 → 0,33); đề ghi cách làm tròn hoặc đơn vị thì theo đúng đề; đề hỏi x trong x.10^n thì <số> là x')
+_SECTION_FORMAT_HINT['tra_loi_ngan'] += DAN_TRA_LOI_NGAN
 
 
 def _build_full_prompt(doc: Document, only_ids: set = None) -> tuple[str, dict]:
@@ -90,6 +98,8 @@ def _build_full_prompt(doc: Document, only_ids: set = None) -> tuple[str, dict]:
         hint = _SECTION_FORMAT_HINT.get(section.type)
         if hint:
             sec_head.append(f"(Định dạng lời giải: {hint})")
+        if section.type == 'tra_loi_ngan' and lam_tron(section.intro):      # cách làm tròn ghi ở lời dẫn của phần
+            sec_head.append(f"(Quy ước chung của phần: {section.intro.strip()})")
         head_written = False
         printed_groups = set()
         first_gnum = gnum + 1                   # [CÂU n] của câu đầu phần
@@ -1047,6 +1057,11 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
               for s in doc.sections for q in s.questions if q.id in so_cua}
     can = {qid: HG.can_hinh(de) for qid, de in de_cua.items()}
     figures, hinh_loi = {}, {}
+    # Câu trả lời ngắn: {q.id: tên phần + lời dẫn của phần + đề} — nơi ghi cách làm tròn đáp số
+    ngan = {q.id: '\n'.join(x for x in (s.label, s.intro, de_cua[q.id]) if x)
+            for s in doc.sections if s.type == 'tra_loi_ngan' for q in s.questions if q.id in so_cua}
+    quy_uoc = {q.id: x for s in doc.sections if s.type == 'tra_loi_ngan' for x in [' '.join(y.strip() for y in (s.label, s.intro) if lam_tron(y))]
+               if x for q in s.questions}
 
     def _tach_hinh(got):
         for qid in list(got):
@@ -1057,6 +1072,8 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
                 hinh_loi[qid] = loi
             if not got[qid]:
                 del got[qid]
+            elif qid in ngan:                       # đáp số còn π, căn, phân số → ghi thêm số thập phân
+                got[qid] = chot(got[qid], ngan[qid])
         return got
 
     def _text_task(ids):
@@ -1067,7 +1084,10 @@ def _solve_events(doc: Document, model: str, gemini_key: str = '', claude_key: s
 
     def _img_task(qid):
         q, ctx, imgs = img_items[qid]
-        them = {'them': HG.dan_ve({q.number: can[qid]})} if can.get(qid) else {}
+        dan = '\n\n(Câu trả lời ngắn: ' + DAN_TRA_LOI_NGAN + ')' if qid in ngan else ''
+        if qid in quy_uoc:
+            dan += f'\n(Quy ước chung của phần: {quy_uoc[qid]})'
+        them = {'them': dan + (HG.dan_ve({q.number: can[qid]}) if can.get(qid) else '')} if dan or can.get(qid) else {}
         sol = _vision_solve_one(q, vision_model, niner_key, niner_url, gemini_key,
                                 scope_text, ctx, imgs, skip_router=route.router_off(),
                                 claude_key=claude_key, notices=route.notices, **them)

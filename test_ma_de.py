@@ -600,7 +600,7 @@ E14 = de_day()
 cau(E14, 'k1').correct_answer, cau(E14, 'k3').correct_answer, cau(E14, 'e1').correct_answer = '=2+3', '= 5 cm', '=> 5 m/s'
 MD.ghi_bang(MD.lap(E14, ['=1', '2'], 1), os.path.join(TMP, 'bang.xlsx'))
 x = [o for ws in openpyxl.load_workbook(os.path.join(TMP, 'bang.xlsx')) for h in ws.iter_rows() for o in h]
-check('đáp án, mã đề bắt đầu bằng "=": là chữ, không ô nào thành công thức (Excel sẽ không mở được file)', not any(o.data_type == 'f' for o in x) and {'=2+3', '= 5 cm', '=> 5 m/s', '=1'} <= {o.value for o in x}, [o.value for o in x if o.data_type == 'f'])
+check('đáp án, mã đề bắt đầu bằng "=": là chữ, không ô nào thành công thức (Excel sẽ không mở được file)', not any(o.data_type == 'f' for o in x) and {'=2+3', '5', '=> 5 m/s', '=1'} <= {o.value for o in x} and '= 5 cm' not in {o.value for o in x}, [o.value for o in x if o.data_type == 'f'])
 MD.ghi_bang(RG, os.path.join(TMP, 'ghep.xlsx'))
 g = [h[0] for h in openpyxl.load_workbook(os.path.join(TMP, 'ghep.xlsx'))['Đáp án'].iter_rows(values_only=True)][1:]
 exporter.export_word(Document.from_dict(RG['ma'][0]['document']), os.path.join(TMP, 'ghep.docx'), False, dict(ST))

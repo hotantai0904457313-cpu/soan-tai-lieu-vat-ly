@@ -8,6 +8,12 @@ DB_PATH = os.path.join(DATA_DIR, 'documents.db')
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
 LOGO_PATH = os.path.join(STATIC_DIR, 'logo.png')
 
+# App dựng video của Thầy: chức năng Clip giải bài gọi công cụ và cất kho clip ở đây (core/kho_clip.py)
+VIDEO_STUDIO = os.environ.get('VIDEO_STUDIO') or r'D:\VideoStudio'
+KHO_CLIP = os.environ.get('KHO_CLIP') or os.path.join(VIDEO_STUDIO, 'clip_bai_tap')
+# Khoá Google và quyền vào kênh YouTube của Thầy (bước 4 của Clip giải bài): nằm trong data/, git bỏ qua
+KHOA_YT = os.environ.get('CLIP_YT_KHOA') or os.path.join(DATA_DIR, 'youtube_khoa.json')
+
 # Stylesheet MathML -> OMML của Office (dùng khi xuất Word có Equation thật).
 # Để rỗng -> core/latex_omml.py tự dò tìm trong Program Files.
 MML2OMML_XSL = r'C:\Program Files\Microsoft Office\root\Office16\MML2OMML.XSL'

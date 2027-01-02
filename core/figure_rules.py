@@ -700,11 +700,20 @@ def first_content_page(doc) -> Optional[int]:
     return out
 
 
+def _trang_goc(page) -> int:
+    """Chỉ số trang (từ 0) trong tệp Thầy chọn: nhập một dải trang thì tệp đem đọc là bản đã cắt (importer.subset_pdf)."""
+    m = re.match(r'vatly-trang-goc:([\d,]+)$', (page.parent.metadata or {}).get('keywords') or '')
+    so = m.group(1).split(',') if m else []
+    return int(so[page.number]) - 1 if page.number < len(so) else page.number
+
+
 def is_cover_page(page) -> bool:
     """Trang BÌA (ảnh tác giả, logo, tên bộ đề): nằm trong 2 trang đầu, TRƯỚC trang có
     câu hỏi đầu tiên, ít chữ. Giữ chữ (tiêu đề) nhưng không lấy hình."""
     try:
         doc = page.parent
+        if _trang_goc(page) > 1:
+            return False
         fc = first_content_page(doc)
         if fc is None or page.number >= fc or page.number > 1:
             return False
@@ -867,8 +876,13 @@ def figure_rects(page, extra_tables=()) -> list:
     chữ. extra_tables: vùng bảng mà bên gọi đã cắt riêng (không lấy lại thành hình)."""
     from core import pdf_word_figures as W
     try:
-        if len((page.get_text('text') or '').strip()) < 50:
-            return []
+        chu = (page.get_text('text') or '').strip()
+        if len(chu) < 50:
+            # Trang chỉ còn đầu trang, số trang và một hình (hình rớt sang trang riêng) vẫn phải lấy hình;
+            # không có chữ nào, hay ảnh phủ kín trang (bản scan có dấu chìm) thì không
+            from core.pdf_scan import SCAN_IMG_COVER_MIN, page_image_cover
+            if not chu or not 0 < page_image_cover(page) < SCAN_IMG_COVER_MIN:
+                return []
     except Exception:
         return []
     if is_cover_page(page) or is_blank_page(page):

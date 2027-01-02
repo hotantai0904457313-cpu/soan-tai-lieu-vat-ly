@@ -45,6 +45,7 @@ def check(name, cond, extra=''):
 
 
 TMP = tempfile.mkdtemp(prefix='tl_app_test_')
+GIAO = tempfile.mkdtemp(prefix='tl_app_giao_')          # thay cho thư mục Tải về thật
 K = {k: _chuan(v) for k, v in vars(mau).items() if k.startswith('K_') and isinstance(v, str)}
 
 
@@ -200,6 +201,7 @@ try:
     A.get_settings = lambda: dict(cai_dat)
     A.update_settings = lambda d: cai_dat.update({k: str(v) for k, v in d.items()})
     A.copy_to_destinations = lambda path, s: (da_chep.append(os.path.basename(path)) or ['(thử) Downloads'])
+    A._save_dirs = lambda s: [('save_dir', GIAO)]          # phần Đ (đổi form) chép file bằng đường này
     c = A.app.test_client()
     mau_doc = mau_thu.tai_lieu_mau()
     jd = mau_doc.to_dict()
@@ -348,7 +350,7 @@ try:
             f.new_page().insert_text((72, 90), 'Trang thu')
             f.save(duong)
         return {'pdf': duong, 'docx': None, 'khoi': kw['khoi'], 'so_trang_goc': 28, 'so_trang': 1, 'so_dong_ke': 216, 'loi': [], 'ghi_chu': [],
-                'can_xem': [(1, ['trống 40% cuối trang'])], 'da_bo': [('chữ rác không nhìn thấy', 'abc'), ('khối rỗng', '')], 'doc_san': {'ok': True, 'so_cau': 140, 'so_hinh': 47}}
+                'pham_vi': ['BÀI 16. LỰC', 'Câu 9'], 'can_xem': [(1, ['trống 40% cuối trang'])], 'da_bo': [('chữ rác không nhìn thấy', 'abc'), ('khối rỗng', '')], 'doc_san': {'ok': True, 'so_cau': 140, 'so_hinh': 47}}
     DF.doi_form = df_gia
 
     def doi(ten='Lớp 11 – Bài 16.docx', **form):
@@ -369,10 +371,14 @@ try:
         check('trả số liệu, trang nên xem, ảnh; không lộ đường dẫn máy chủ', k.get('so_trang') == 1 and k['can_xem'][0][0] == 1 and k['anh']
               and k['da_bo'][0] == {'ly_do': 'chữ rác không nhìn thấy', 'n': 1, 'chu': ['abc']}
               and TMP not in json.dumps(v) and 'duong' not in json.dumps(v), v)
+        check('trả dòng đầu, dòng cuối đã lấy để Thầy đối chiếu dải trang; giao diện có hiện', k.get('pham_vi') == ['BÀI 16. LỰC', 'Câu 9'] and
+              'k.pham_vi' in open(os.path.join(APP, 'static', 'app.js'), encoding='utf-8').read(), k.get('pham_vi'))
         check('tải được PDF và ảnh, tên lạ thì 404', c.get(f'/api/doi-form/{vid}/pdf').data[:4] == b'%PDF'
               and c.get(f'/api/doi-form/{vid}/{k["anh"][0]}').status_code == 200 and c.get(f'/api/doi-form/{vid}/goc.docx').status_code == 404)
         _, v2 = doi()
-        check('chạy lần nữa không đè file lần trước', v2['kq']['files'][0]['name'] != '' and goi_df[-1]['trang'] is None)
+        check('chạy lần nữa không đè file lần trước; file giao nằm ở thư mục thử, không lọt ra Tải về thật',
+              len({k['files'][0]['name'], v2['kq']['files'][0]['name'], *os.listdir(GIAO)}) == 2 and v2['kq']['saved_to'] == [GIAO]
+              and goi_df[-1]['trang'] is None, (v2, os.listdir(GIAO)))
         check('bộ máy báo lỗi → câu báo rõ, việc sau vẫn chạy', doi(trang='99')[1].get('loi') == 'file chỉ có 28 trang' and 'kq' in doi()[1])
         check('nhập sai: .doc, trang ngược, tỉ lệ hình lạ → 400', [doi(**x)[0] for x in (
             {'ten': 'a.doc'}, {'trang': '9-3'}, {'trang': 'abc'}, {'hinh': 'Câu 5=9'}, {'hinh': 'Câu 5'})] == [400] * 5)
@@ -403,6 +409,7 @@ try:
           'q.levels[id] = { level: L, hash: info.lv.hash };' in js)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
+    shutil.rmtree(GIAO, ignore_errors=True)
 
 print(f'{ok} PASS, {fail} FAIL')
 sys.exit(1 if fail else 0)

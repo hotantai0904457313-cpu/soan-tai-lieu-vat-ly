@@ -37,6 +37,8 @@ SCAN_RAW_TEXT_MAX = 800     # CHỐT AN TOÀN: text thô nhiều hơn mức này
 SCAN_IMG_COVER_MIN = 0.70   # độ phủ HỢP (union) của ảnh raster → scan ảnh nguyên trang
 SCAN_INK_DRAW_MIN = 40      # số nét vẽ → scan ghép mảnh / scan dạng vector outline
 SCAN_EMPTY_TEXT_MAX = 20    # "trang không có chữ" cho luật ghép mảnh
+SCAN_FRAG_COVER_MIN = 0.12  # trang còn dòng đầu / chân trang bằng chữ thật mà ảnh che ít hơn mức này: chỉ là
+                            # một hình lẻ hay logo chìm của tài liệu chữ, không phải scan (02/01/2027)
 
 COVER_GRID = 32             # lưới lấy mẫu tâm ô khi đo độ phủ (1024 điểm/trang)
 
@@ -188,8 +190,14 @@ def page_image_cover(page, grid: int = COVER_GRID) -> float:
 
 
 def page_is_scan(page, boiler: set) -> bool:
+    """Trang này là ảnh chụp/scan (cần đọc bằng Vision) hay trang chữ thật?"""
+    return page_kind(page, boiler) == 'scan'
+
+
+def page_kind(page, boiler: set) -> str:
     """
-    Trang này là ảnh chụp/scan (cần đọc bằng Vision) hay trang chữ thật?
+    'scan' | 'hinh' (trang của tài liệu chữ mà ngoài đầu / chân trang chỉ còn một hình nhỏ: không có
+    chữ nào để đọc, chỉ cần cắt hình) | '' (trang chữ, trang trắng).
 
     Thứ tự xét đặt chốt an toàn lên trước để không bao giờ gắn nhãn scan cho
     một trang chữ thật, và để thoát sớm cho rẻ.
@@ -197,31 +205,37 @@ def page_is_scan(page, boiler: set) -> bool:
     try:
         raw, eff = page_texts(page, boiler)
     except Exception:
-        return False
+        return ''
 
     # 1. Có chữ thật đáng kể → KHÔNG phải scan. `raw` là chốt phòng trường hợp
     #    bộ lọc boilerplate cắt oan nội dung của tài liệu nhiều trang giống nhau.
     if len(eff) >= SCAN_TEXT_MAX or len(raw) >= SCAN_RAW_TEXT_MAX:
-        return False
+        return ''
 
     # 2. Ảnh phủ gần hết trang → scan ảnh nguyên trang (ca phổ biến nhất)
-    if page_image_cover(page) >= SCAN_IMG_COVER_MIN:
-        return True
+    cover = page_image_cover(page)
+    if cover >= SCAN_IMG_COVER_MIN:
+        return 'scan'
 
     # 3. Scan ghép mảnh: hầu như không có chữ nhưng trang đầy ảnh vụn hoặc nét vẽ.
     #    Đòi `eff` gần như rỗng để trang trắng thật (không ảnh, không nét) không bị tính.
+    #    Một hình rớt sang trang riêng (trang 20 tệp "Lực cản và lực nâng": đầu trang, hình vectơ, số trang)
+    #    thì vẫn là trang chữ; trang không có chữ nào (raw rỗng) thì xét như cũ.
+    hinh = False
     if len(eff) <= SCAN_EMPTY_TEXT_MAX:
         try:
             if page.get_images(full=True):
-                return True
+                if not raw or cover >= SCAN_FRAG_COVER_MIN:
+                    return 'scan'
+                hinh = cover > 0 and not eff
         except Exception:
             pass
         try:
             if len(page.get_drawings()) >= SCAN_INK_DRAW_MIN:
-                return True
+                return 'scan'
         except Exception:
             pass
-    return False
+    return 'hinh' if hinh else ''
 
 
 def analyze_pdf(pdf_path, page_indices: list | None = None,
@@ -254,11 +268,12 @@ def analyze_pdf(pdf_path, page_indices: list | None = None,
         idxs = list(range(n)) if page_indices is None else [
             i for i in page_indices if 0 <= i < n]
 
-        scan_pages = []
+        scan_pages, figure_pages = [], []
         for i in idxs:
             try:
-                if page_is_scan(doc[i], boiler):
-                    scan_pages.append(i)
+                k = page_kind(doc[i], boiler)
+                if k:
+                    (scan_pages if k == 'scan' else figure_pages).append(i)
             except Exception:
                 continue
 
@@ -272,6 +287,7 @@ def analyze_pdf(pdf_path, page_indices: list | None = None,
             "coverage": round(coverage, 3),
             "is_digital": coverage >= _DIGITAL_COVERAGE,
             "scan_pages": scan_pages,
+            "figure_pages": figure_pages,
             "is_scan_doc": bool(checked) and len(scan_pages) == checked,
             "boilerplate": sorted(boiler)[:12],
         }

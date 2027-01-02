@@ -731,6 +731,68 @@ def main():
     check(drop == [1] and prot == [], 'ảnh Gemini đè lên bảng Đúng-Sai → bỏ, không còn được "bảo vệ"')
     d2.close()
 
+    # ── Hình đứng trước câu đầu, hình rớt sang trang riêng, nhập một dải trang (02/01/2027) ──
+    from core import importer as imp, figure_rules as fr
+    tam = tempfile.mkdtemp()
+    goc_dir, imp.IMG_DIR = imp.IMG_DIR, tam
+    try:
+        f6 = os.path.join(tam, 'sau_trang.pdf')
+        d6 = fitz.open()
+        px = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 60))
+        mau = 40
+
+        def trang(chu, hinh=None):
+            nonlocal mau
+            g = d6.new_page()
+            g.insert_text((60, 40), 'GV: Ho Tan Tai', fontsize=10)
+            g.insert_text((290, 815), str(g.number + 1), fontsize=10)
+            for j, c in enumerate(chu):
+                g.insert_text((60, 90 + 22 * j), c, fontsize=11)
+            if hinh:
+                mau += 25
+                px.clear_with(mau)
+                g.insert_image(fitz.Rect(*hinh), pixmap=px, keep_proportion=False)
+        doan = ['Luc can cua chat luu phu thuoc hinh dang va toc do cua vat khi chuyen dong.'] * 6
+        cau = lambda n: [f'Câu {n}. Mot vat so {n} roi trong khong khi, luc can thay doi the nao khi toc do tang?',
+                         'A. Tang dan theo toc do cua vat.', 'B. Giam dan theo toc do cua vat.']
+        trang(['BO DE ON TAP VAT LI'], (100, 200, 400, 500))          # 1: bìa
+        trang(doan)
+        trang(doan)
+        trang([], (120, 100, 420, 420))                               # 4: chỉ có hình của lý thuyết, không chữ
+        trang(['II. De tren lop'] + cau(1) + cau(2))
+        trang(cau(3))
+        trang([], (262, 111, 333, 300))                               # 7: hình của câu 3 rớt sang trang riêng
+        d6.save(f6)
+        check([bool(fr.figure_rects(p)) for p in d6] == [False, False, False, True, False, False, True],
+              'trang chỉ có một hình vẫn lấy được hình, trang bìa thì không')
+        d6.close()
+        f47 = os.path.join(tam, 'dai_4_7.pdf')
+        imp.subset_pdf(f6, f47, '4-7')
+        fb = imp.import_pdf(f47)
+        fb = fb[0] if isinstance(fb, tuple) else fb
+        check(len(fb._fig_meta['fig_owner']) == 2, 'nhập trang 4-7: trang đầu dải không bị coi là bìa')
+        ss = [{'type': 'trac_nghiem_lua_chon', 'label': 'II. De tren lop', 'questions': [
+            {'number': n, 'text': cau(n)[0][7:], 'options': cau(n)[1:]} for n in (1, 2, 3)]}]
+        bq, bo, bk = imp._collect_fallback_images(fb)
+        # bản đọc thường có gắn nhầm hình đứng trước câu đầu vào một câu nào đó thì cũng không được lấy theo
+        dau = [f for f, o in fb._fig_meta['fig_owner'].items() if o < 0]
+        bk = {**bk, ('tu_luan', 99): ([imp.Image(filename=f) for f in dau], [])}
+        kq = imp._json_to_document({'sections': ss}, 'x', bq, bo, img_by_key=bk, img_by_pos=imp._align_fallback_images(ss, fb))
+        cho = {}
+        for sec in kq.sections:
+            for im in sec.images:
+                cho.setdefault(im.filename, []).append('lời dẫn')
+            for q in sec.questions:
+                for im in q.images:
+                    cho.setdefault(im.filename, []).append(q.number)
+        check(sorted(map(str, cho.values())) == ["['lời dẫn']", '[3]'],
+              'hình trước câu đầu chỉ ở lời dẫn (không gắn thêm vào câu cuối), hình rớt trang về đúng câu 3')
+    finally:
+        imp.IMG_DIR = goc_dir
+        for x in os.listdir(tam):
+            os.remove(os.path.join(tam, x))
+        os.rmdir(tam)
+
     # dọn ảnh do bài test sinh ra trong data/uploads/images
     from core.importer import IMG_DIR
     for s in doc.sections:

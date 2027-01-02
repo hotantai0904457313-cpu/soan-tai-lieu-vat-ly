@@ -365,4 +365,5 @@ def tieu_de_cua(doc, tieu_de=None) -> str:
     t = (tieu_de if tieu_de is not None else (doc.title or '')).strip()
     if not t or t == 'Tài liệu mới' or re.fullmatch(r'[0-9a-fA-F_\-]{8,}', t):
         return 'TÀI LIỆU BÀI TẬP'
-    return t.upper() if tieu_de is None else t
+    from ._app import viet_hoa
+    return viet_hoa(t) if tieu_de is None else t

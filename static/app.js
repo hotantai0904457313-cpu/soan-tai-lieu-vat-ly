@@ -163,7 +163,8 @@ async function onFileSelectedAuto(input) {
   await onFileSelectedAny(input, kind);
 }
 
-let pendingPdfFile = null;   // file PDF đang chờ chọn trang
+let pendingPdfFile = null;   // file PDF / Word đang chờ chọn trang
+let pendingPdfTong = 0;      // số trang của file đó; 0: chưa biết (Word chỉ biết sau khi đổi sang PDF)
 
 async function onFileSelectedAny(input, fileType) {
   const file = input.files[0];
@@ -174,35 +175,58 @@ async function onFileSelectedAny(input, fileType) {
 
 // Bắt đầu nhập một file đã biết loại (từ ô chọn file hoặc kéo-thả ở màn hình bắt đầu)
 async function beginImport(file, fileType) {
-  // PDF → mở modal chọn trang trước khi import
-  if (fileType === 'pdf') {
-    pendingPdfFile = file;
-    $('import-page-fname').textContent = file.name;
-    $('import-page-enable').checked = false;
-    importTogglePageRange(false);
-    if ($('import-pages')) $('import-pages').value = '';
-    $('import-page-modal').classList.add('show');
-    return;
-  }
-  await handleFileImport(file, fileType);
+  if (fileType !== 'pdf' && fileType !== 'word') return handleFileImport(file, fileType);
+  // PDF, Word → hỏi trang trước: tài liệu nhiều bài mà chỉ cần một bài thì khỏi đọc cả tệp
+  pendingPdfFile = file;
+  pendingPdfTong = 0;
+  $('import-page-fname').textContent = file.name;
+  $('import-page-tong').textContent = '';
+  $('import-pages').value = '';
+  importXetTrang();
+  $('import-page-modal').classList.add('show');
+  $('import-pages').focus();
+  if (fileType === 'word') return;
+  const fd = new FormData();
+  fd.append('file', file);
+  let n = 0;
+  try { n = (await (await fetch('/api/import/so-trang', { method: 'POST', body: fd })).json()).so_trang || 0; } catch { /* không đếm được thì Thầy vẫn gõ được, máy chủ xét sau */ }
+  if (pendingPdfFile !== file || !n) return;          // Thầy đã đổi sang tệp khác, hoặc đã bấm nhập
+  pendingPdfTong = n;
+  $('import-page-tong').textContent = `tệp có ${n} trang`;
+  const o = $('import-pages');
+  if (!o.value) { o.value = n > 1 ? `1-${n}` : '1'; if (document.activeElement === o) o.select(); }
+  importXetTrang();
 }
 
-function importTogglePageRange(checked) {
-  const box = $('import-page-input');
-  if (box) box.style.display = checked ? 'flex' : 'none';
-  if (!checked && $('import-pages')) $('import-pages').value = '';
+// Dải trang Thầy gõ có dùng được không → câu báo lỗi, '' nếu được. Luật đầy đủ ở core/importer.dai_trang
+function importLoiTrang(s, tong) {
+  for (const m of s.toLowerCase().replace(/\s*(?:–|—|−|->|đến|tới)\s*/g, '-').split(/[,;]|(?<=\d)\s+(?=\d)/).filter(x => x.trim())) {
+    const k = m.trim().match(/^(?:trang\s*)?(\d{1,5})(?:\s*-\s*(\d{1,5}))?$/);
+    if (!k) return 'Thầy gõ số trang như 5-12 hoặc 1-3, 7.';
+    const a = +k[1], b = +(k[2] || k[1]);
+    if (a > b) return `Dải ${a}-${b} bị ngược, Thầy gõ trang nhỏ trước.`;
+    if (a < 1 || (tong && b > tong)) return tong ? `Tệp có ${tong} trang, không có trang ${a < 1 || a > tong ? a : b}.` : 'Trang đầu tiên là trang 1.';
+  }
+  return '';
+}
+
+function importXetTrang() {
+  const loi = importLoiTrang($('import-pages').value, pendingPdfTong), word = pendingPdfFile && fileKind(pendingPdfFile) === 'word', chu = $('import-page-chu');
+  chu.classList.toggle('can', !!loi);
+  chu.textContent = loi || 'Chỉ cần một bài thì gõ trang của bài đó, ví dụ 5-12 hoặc 1-3, 7. Để trống là nhập cả tệp.'
+    + (word ? ' Với tệp Word, máy phải đổi sang PDF trước nên lâu hơn một chút.' : ' Ít trang thì đọc nhanh hơn.');
+  $('import-page-nut').disabled = !!loi;
+  return !loi;
 }
 
 async function confirmImportPdf() {
   const file = pendingPdfFile;
   if (!file) { closeModal('import-page-modal'); return; }
-  let pageRange = '';
-  if ($('import-page-enable') && $('import-page-enable').checked) {
-    pageRange = ($('import-pages').value || '').trim();
-  }
+  if (!importXetTrang()) return;
+  const trang = $('import-pages').value.trim();
   closeModal('import-page-modal');
   pendingPdfFile = null;
-  await handleFileImport(file, 'pdf', pageRange);
+  await handleFileImport(file, fileKind(file), trang);
 }
 
 async function handleFileImport(file, fileType, pageRange = '') {
@@ -265,7 +289,10 @@ async function handleFileImport(file, fileType, pageRange = '') {
     };
     const label = methodLabels[data.import_method] || '';
     const qc = countQuestions(data.document);
-    showToast(`Đã nhập: ${file.name}${qc ? ' (' + qc + ' câu)' : ''}${label}`, 'success', 4000);
+    // Lời giải, đáp án in sẵn trong tệp (core/giai_san.py)
+    const coSan = [[data.so_loi_giai, 'lời giải'], [data.so_dap_an, 'đáp án']].filter(x => x[0]).map(x => x.join(' ')).join(', ');
+    state.giaiSan = { doc: data.document, so: data.so_loi_giai || 0 };
+    showToast(`Đã nhập: ${file.name}${qc ? ' (' + qc + ' câu)' : ''}${label}${coSan ? '. Lấy được ' + coSan + ' có sẵn trong tệp' : ''}`, 'success', coSan ? 8000 : 4000);
     if (data.import_warning) showToast(data.import_warning, 'warning', 15000);
 
     const btnInfo = $('btn-doc-info');
@@ -1011,6 +1038,7 @@ function buildQuestionCard(q, secIdx, qIdx) {
   actions.appendChild(btnToggle);
   head.appendChild(num);
   head.appendChild(textDiv);
+  head.appendChild(clipTick(q));           // ô "Làm clip" (static/clip.js)
   head.appendChild(actions);
   card.appendChild(head);
 
@@ -1305,6 +1333,7 @@ function markUnsaved() {
   updateUnsavedIndicator();
   tlSchedule();              // đề / lời giải vừa đổi → soát lại số dòng + mức độ trên thẻ câu
   ctxStatusSoon();           // ngăn phải: đáp án / lời giải / hình của câu đang chọn
+  clipDocDoi();              // câu đang tick "Làm clip": đề / đáp án vừa đổi (static/clip.js)
 }
 
 // Thanh trên: tên tài liệu đang mở + "Chưa lưu" / "Đã lưu lúc …"
@@ -1782,6 +1811,11 @@ async function solveAll() {
   if (!state.isOnline) { showToast('Không có kết nối internet', 'error'); return; }
   if (state.isSolving) { showToast('AI đang giải — vui lòng chờ...', 'warning'); return; }
   if (!hoiThieuHinh(tlAllQuestions())) return;
+  // Lời giải Thầy đã có sẵn trong tệp: đừng để AI lẳng lặng ghi đè
+  if (state.giaiSan?.so && state.giaiSan.doc === state.currentDoc) {
+    if (!confirm(`Tệp này có sẵn ${state.giaiSan.so} lời giải. AI giải cả đề sẽ thay hết các lời giải đó.\n\nBấm OK để AI giải lại từ đầu, Huỷ để giữ lời giải của tệp (câu nào thiếu thì giải riêng câu đó).`)) return;
+    state.giaiSan = null;
+  }
   state.isSolving = true;
 
   showAIStatus('AI đang giải bài...');
@@ -1941,12 +1975,14 @@ async function solveOne(q, card, btn) {
                              shared_images: g.leader.shared_images || [], group_id: '' })
     : q;
 
-  // Tạo doc tạm chỉ có 1 section với 1 câu
+  // Tạo doc tạm chỉ có 1 section với 1 câu. Phần Trả lời ngắn phải nói rõ với AI: đáp số là số nguyên / thập phân (Azota)
+  const sec = (state.currentDoc?.sections || []).find(s => (s.questions || []).includes(q));
+  const ngan = sec?.type === 'tra_loi_ngan';
   const miniDoc = {
     title: state.currentDoc?.title || '',
     // Giữ phạm vi kiến thức — thiếu dòng này thì giải từng câu mất ràng buộc
     ai_scope: state.currentDoc?.ai_scope || {},
-    sections: [{ id: 'tmp', type: 'khac', label: '', intro: '',
+    sections: [{ id: 'tmp', type: ngan ? 'tra_loi_ngan' : 'khac', label: ngan ? sec.label || '' : '', intro: ngan ? sec.intro || '' : '',
                   questions: [sendQ], is_theory: false }]
   };
 
@@ -3447,6 +3483,7 @@ function formKetQua(st, id, k) {
   const dong = (cls, h) => { const x = el('div', cls, h); st.appendChild(x); return x; };
   dong('', `<b>${k.so_trang_goc || '?'} trang gốc → ${k.so_trang || '?'} trang</b> · ${k.so_dong_ke} dòng kẻ` +
     (k.khoi ? ` · khối ${k.khoi}` : ' · chưa rõ khối, Thầy chọn ở ô Khối rồi đổi lại'));
+  if ((k.pham_vi || []).length === 2) dong('az-muted', `Đã lấy từ: “${escHtml(k.pham_vi[0])}” đến: “${escHtml(k.pham_vi[1])}”`);
   if (k.loi.length) {
     dong('tl-kq-bad', `${ic('canh-bao')} Máy đối chiếu thấy ${k.loi.length} chỗ sai, Thầy xem trước khi in:`);
     k.loi.slice(0, 8).forEach(x => dong('az-note', escHtml(x)));
@@ -3926,6 +3963,7 @@ function ctxRender() {
     quick.appendChild(bTra);
   }
   body.appendChild(quick);
+  clipNgan(body, q);
 
   body.appendChild(el('div', 'ctx-sec', 'Dòng kẻ và mức độ'));
   const meta = el('div', 'q-meta');
@@ -3993,7 +4031,7 @@ async function ttGoi(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .catch(e => { throw new Error(ttLoi(e)); });
   const d = await r.json().catch(() => ({ error: 'Máy chủ trả lời không hợp lệ' }));
-  if (d.error) throw new Error(d.error);
+  if (d.error) throw Object.assign(new Error(d.error), { dang_nhap: d.dang_nhap });
   return d;
 }
 

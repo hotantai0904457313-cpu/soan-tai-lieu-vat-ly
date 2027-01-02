@@ -53,6 +53,10 @@ try:
     except Exception:
         pass
     d = w.Documents.Open(vao, ConfirmConversions=False, ReadOnly=True, AddToRecentFiles=False, NoEncodingDialog=True)
+    try:
+        w.ActiveWindow.View.Type = 3                        # trang in: Word mở ở chế độ đọc thì đếm trang theo màn hình
+    except Exception:
+        pass
     d.Repaginate()
     kq['so_trang'] = int(d.ComputeStatistics(2))
     d.ExportAsFixedFormat(ra, 17, OpenAfterExport=False, OptimizeFor=0, CreateBookmarks=0, BitmapMissingFonts=True)
@@ -128,7 +132,11 @@ def xuat_pdf(duong_docx: str, duong_pdf: str, thoi_han: int = 180) -> dict:
         vao, ra = os.path.join(tmp, 'vao.docx'), os.path.join(tmp, 'ra.pdf')
         chep_khong_nen(duong_docx, vao)
         try:
-            kq = json.loads(goi_word(_CON, [vao, ra], thoi_han).splitlines()[-1])
+            for lan in (1, 2):                              # Word thỉnh thoảng hỏng ngang không kèm lí do, lần sau lại chạy (gặp 29/12/2026)
+                kq = json.loads(goi_word(_CON, [vao, ra], thoi_han).splitlines()[-1])
+                if (kq['ok'] and os.path.exists(ra)) or kq['loi'] in _LOI:
+                    break
+                time.sleep(2)
         except subprocess.TimeoutExpired:
             return {'ok': False, 'loi': f'Word không trả lời sau hai lần, mỗi lần {thoi_han} giây: chưa xuất PDF.', 'so_trang': None}
         except Exception as e:

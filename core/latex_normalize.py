@@ -1192,6 +1192,13 @@ _LATEX_TO_SYM[r'\!'] = ''
 # Khớp lệnh DÀI trước (\varphi trước \phi, \Rightarrow trước \rightarrow)
 _LATEX_SYM_RE = re.compile(
     '|'.join(re.escape(k) for k in sorted(_LATEX_TO_SYM, key=len, reverse=True)))
+# Bảng đảo từ _SYM chỉ có MỘT tên lệnh cho mỗi ký hiệu. Mũi tên, dấu so sánh viết bằng tên khác mà thiếu ở
+# đây thì bước 8 bỏ dấu \ rồi in ra chữ: "A \to B" → "A to B", "v \ge 1500" → "v ge 1500". Tên ngắn nên phải
+# khớp trọn lệnh (\le không ăn đầu \left) → đổi NGAY đầu hàm, khi "\to\vec{F}" chưa bị gỡ thành "\toF⃗"
+_TEN_KHAC = {'to': '→', 'longrightarrow': '→', 'uparrow': '↑', 'downarrow': '↓', 'le': '≤', 'ge': '≥', 'ne': '≠',
+             'implies': '⇒', 'iff': '⇔', 'gg': '≫', 'll': '≪', 'rvert': '|', 'ell': 'ℓ', 'prime': '′',
+             'dots': '…', 'ldots': '…', 'cdots': '…', 'quad': ' ', 'qquad': ' '}
+_TEN_KHAC_RE = re.compile(r'\\(%s)(?![A-Za-zÀ-ỹ])' % '|'.join(_TEN_KHAC))
 
 # CHỈ dùng chữ số và dấu — ký tự mũ/chỉ số dạng CHỮ (ₘ ₐ ₓ ⁿ) thiếu glyph
 # trong Times New Roman → PDF hiện ô vuông. Chữ giữ dạng ^n / _max cho chắc.
@@ -1208,6 +1215,25 @@ _GREEK_CHARS = set(_GREEK)      # {'α','β','Δ',...} — chữ cái, khác to�
 # Gồm cả ^ _ vì bước phân số chạy TRƯỚC bước đổi mũ/chỉ số: lúc đó "v_0^2"
 # vẫn còn dạng thô, thiếu chúng thì bị bọc ngoặc thừa → "(v₀²)/2g".
 _SIMPLE_TERM = r'[0-9A-Za-zÀ-Ỹà-ỹ₀-₉⁰-⁹¹²³°.,⃗^_]+'
+# Ngoặc của chỉ số / số mũ nằm trong \frac{}, \sqrt{}, \vec{} ("\frac{v}{t_{1}}") tạm viết bằng hai mã Unicode bỏ
+# trống này, để luật "ruột không có ngoặc nhọn" khớp được từ trong ra ngoài
+_MO, _DONG = '\ufdd0', '\ufdd1'
+_NGOAC_MU_RE = re.compile(r'([\^_])\s*\{([^{}]*)\}')
+# t_{khô}, 10^{-3}: vẫn là một hạng tử, khỏi thêm ngoặc; e^{-λt} thì không
+_MU_GON_RE = re.compile('[\\^_]\ufdd0[-−+]?[0-9A-Za-zÀ-ỹ₀-₉⁰-⁹¹²³., ]*\ufdd1')
+# Lệnh chỉ đổi kiểu chữ, đóng khung, đội mũ góc: chữ thường chỉ giữ phần ruột
+_KIEU_CHU = (r'(?:text|textbf|textit|textrm|textsf|mbox|mathrm|mathbf|mathit|mathsf|mathcal|mathscr|mathbb|boldsymbol|bm|operatorname|'
+             r'boxed|widehat)')
+# Hệ / khối nhiều dòng: chữ thường không dựng được ngoặc lớn → viết trên một dòng
+_HE_RE = re.compile(r'(?:\\left\s*(?:\\\{|\[|\.)\s*)?\\begin\s*\{(cases|array|[pbvBV]?matrix|aligned|align\*?|gathered|gather\*?|split|'
+                    r'eqnarray\*?)\}\s*(?:\{[lcr| ]*\})?(.*?)\\end\s*\{\1\}(?:\s*\\right\s*(?:\\\}|\]|\.))?', re.S)
+
+
+def _he_mot_dong(m) -> str:
+    r"""\begin{cases} a \\ b \end{cases} → a; b. Khối chỉ để canh lề (aligned…) thì nối liền: dòng sau đã mở bằng dấu =."""
+    hang = [re.sub(r'\s*(?<!\\)&\s*', ' ', h).strip() for h in re.split(r'\\\\(?:\s*\[[^\]]*\])?', m.group(2))]
+    return (' ' if re.match(r'align|gather|split|eqn', m.group(1)) else '; ').join(h for h in hang if h)
+
 
 # Có dấu hiệu LaTeX thật (lệnh \abc, ^{..}, _{..}) — dùng để biết đoạn text
 # thường có lẫn LaTeX trần (AI đôi khi quên bọc $)
@@ -1232,6 +1258,28 @@ def _script_chars(s: str, table: dict) -> str | None:
     return ''.join(out)
 
 
+_NGOAC = r'\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}'             # {…} lồng tới ba tầng
+_CT_TRONG_TEN_RE = re.compile(r'\$\$(.+?)\$\$|\$([^$]+)\$|\\[A-Za-z]+(?:\s*' + _NGOAC + r')*(?:\s*[_^]\s*(?:' + _NGOAC + r'|\w))*', re.S)
+
+
+def viet_hoa(s: str) -> str:
+    """Tên đề viết hoa, trừ công thức và chữ Hy Lạp: "Sóng có $\\lambda$" → "SÓNG CÓ $\\lambda$", "tần số góc ω" → "TẦN SỐ GÓC ω"
+    (in hoa cả lệnh thì thành \\LAMBDA; in hoa ω thì thành Ω, là ôm)."""
+    s = re.sub(r'\\\[(.+?)\\\]', r'$$\1$$', re.sub(r'\\\((.+?)\\\)', r'$\1$', s or ''))
+    s = wrap_bare_latex(s) if '\\' in s else s
+    hoa = lambda t: re.sub('[^\u0370-\u03ff\u00b5]+', lambda m: m.group().upper(), t)  # noqa: E731
+    ra, cuoi = [], 0
+    for m in _CT_TRONG_TEN_RE.finditer(s):
+        ra += [hoa(s[cuoi:m.start()]), m.group(0)]
+        cuoi = m.end()
+    return ''.join(ra) + hoa(s[cuoi:])
+
+
+def ten_khong_latex(s: str) -> str:
+    """Tên đề dùng làm tên file: công thức thành chữ thường ("$\\lambda = \\frac{v}{f}$" → "λ = v/f")."""
+    return _CT_TRONG_TEN_RE.sub(lambda m: latex_to_plain(m.group(1) or m.group(2) or m.group(0)), s or '')
+
+
 def latex_to_plain(expr: str) -> str:
     r"""Hạ biểu thức LaTeX xuống chữ Unicode đọc được — lưới an toàn cho PDF.
 
@@ -1242,48 +1290,60 @@ def latex_to_plain(expr: str) -> str:
         return ''
     s = expr
 
-    # 1) Bỏ delimiter còn sót
+    # 1) Bỏ delimiter còn sót; hệ nhiều dòng về một dòng
     s = s.replace('$$', '').replace('$', '')
+    s = _HE_RE.sub(_he_mot_dong, s)
+    s = re.sub(r'\\lvert(?![A-Za-z])\s*', '|', s)
+    s = re.sub(r'\^\s*(?:\\prime(?![A-Za-z])|\{\s*\\prime\s*\})', '′', s)
     s = re.sub(r'\\[\[\]()]', '', s)
-    s = re.sub(r'\\(?:left|right|big|Big|bigg|Bigg)\s*', '', s)
+    #    \left \right \bigl… là ngoặc co giãn; \right ở đầu \rightarrow là tên lệnh khác, không được bỏ
+    s = re.sub(r'\\(?:left|right|[bB]igg?[lrm]?)(?![A-Za-z])\s*', '', s)
+    s = _TEN_KHAC_RE.sub(lambda m: _TEN_KHAC[m.group(1)], s)
 
-    # 2) Gỡ lớp bọc chữ thường: \text{...} \mathrm{...} \mathbf{...}
-    for _ in range(4):
-        s2 = re.sub(r'\\(?:text|textbf|textit|mathrm|mathbf|mathit|mathsf|operatorname)'
-                    r'\s*\{([^{}]*)\}', r'\1', s)
-        if s2 == s:
-            break
-        s = s2
+    #    \frac12, \sqrt2, \vec P: viết đủ ngoặc cho các luật dưới
+    s = re.sub(r'\\([dt]?frac)[ \t]*(\d)[ \t]*(\d)', r'\\\1{\2}{\3}', s)
+    s = re.sub(r'\\([dt]?frac)[ \t]*(\d)[ \t]*(?=\{)', r'\\\1{\2}', s)
+    s = re.sub(r'\\sqrt[ \t]*(\d)', r'\\sqrt{\1}', s)
+    s = re.sub(r'\\(vec|overrightarrow|overline|bar|tilde|hat|sqrt|%s)[ \t]+([A-Za-z0])(?![A-Za-z0-9])' % _KIEU_CHU, r'\\\1{\2}', s)
 
-    # 3) Vectơ: \vec{F} → F⃗ (dấu mũi tên tổ hợp, hiển thị đúng trên PDF)
-    for _ in range(3):
-        s2 = re.sub(r'\\(?:vec|overrightarrow)\s*\{([^{}]*)\}', '\\1\u20d7', s)
-        if s2 == s:
-            break
-        s = s2
+    def _boc(x):                         # thêm ngoặc khi có nhiều hạng tử
+        return x if re.fullmatch(_SIMPLE_TERM, _MU_GON_RE.sub('', x) or '0') else '(' + x + ')'
 
-    # 4) Căn: \sqrt[3]{x} → ∛(x) · \sqrt{x} → √x (bỏ ngoặc khi chỉ 1 hạng tử)
+    def _vec(m):                         # \vec{F_{1}}: mũi tên nằm trên F, không nằm trên số 1
+        goc = re.match(r'\s*([A-Za-z])(?=\s*_)', m.group(1))
+        return goc.group(1) + '\u20d7' + m.group(1)[goc.end():] if goc else m.group(1) + '\u20d7'
+
+    def _dau_tren(m):                    # \tilde{\nu} → ν̃; gạch trên TỪNG kí tự vì \overline{v^2} khác \overline{v}^2
+        ruot = latex_to_plain(m.group(2).replace(_MO, '{').replace(_DONG, '}'))
+        if m.group(1) in ('overline', 'bar') or not ruot:
+            return re.sub(r'([^\s_^])', '\\1\u0305', ruot)
+        return ruot[:1] + ('\u0303' if m.group(1) == 'tilde' else '\u0302') + ruot[1:]
+
     def _sqrt(m):
-        idx, body = m.group(1), m.group(2)
-        sym = {'3': '∛', '4': '∜'}.get((idx or '').strip(), '√')
-        simple = re.fullmatch(_SIMPLE_TERM, body or '')
-        return sym + (body if simple else '(' + body + ')')
-    for _ in range(4):
-        s2 = re.sub(r'\\sqrt\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}', _sqrt, s)
-        if s2 == s:
-            break
-        s = s2
+        return {'3': '∛', '4': '∜'}.get((m.group(1) or '').strip(), '√') + _boc(m.group(2))
 
-    # 5) Phân số: \frac{a}{b} → a/b, thêm ngoặc khi tử/mẫu có nhiều hạng tử
-    def _frac(m):
-        a, b = m.group(1).strip(), m.group(2).strip()
-        wrap = lambda x: x if re.fullmatch(_SIMPLE_TERM, x) else '(' + x + ')'
-        return wrap(a) + '/' + wrap(b)
-    for _ in range(5):
-        s2 = re.sub(r'\\(?:d|t)?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}', _frac, s)
-        if s2 == s:
-            break
-        s = s2
+    # 2–5) Gỡ từ TRONG ra ngoài, lặp tới khi hết (trước 31/12/2026 mỗi luật chỉ chạy một lượt nên "\frac{v}{t_{1}}"
+    #      ra "fracvt₁", "\sqrt{\frac{a}{b}}" ra "sqrta/b")
+    for _ in range(60):
+        truoc = s
+        s = _NGOAC_MU_RE.sub(lambda m: m.group(1) + _MO + m.group(2) + _DONG, s)
+        # 2) lớp đổi kiểu chữ: \text{...} \mathrm{...} \mathcal{...}
+        s = re.sub(r'\\' + _KIEU_CHU + r'\s*\{([^{}]*)\}', r'\1', s)
+        # 3) vectơ: \vec{F} → F⃗ (dấu mũi tên tổ hợp); trung bình: \overline{T} → T̅
+        s = re.sub(r'\\(?:vec|overrightarrow)\s*\{([^{}]*)\}', _vec, s)
+        s = re.sub(r'\\(overline|bar|tilde|hat)\s*\{([^{}]*)\}', _dau_tren, s)
+        s = re.sub(r'\\xrightarrow\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}', r' →(\1) ', s)
+        # 4) căn: \sqrt{2gh} → √2gh khi chỉ một hạng tử, nhiều hạng tử thì √(a + b); \sqrt[3]{x} → ∛x
+        s = re.sub(r'\\sqrt\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}', _sqrt, s)
+        # 5) phân số: \frac{a}{b} → a/b
+        s = re.sub(r'\\[dt]?frac\s*\{([^{}]*)\}(?:\s*\{([^{}]*)\}|(\d))',      # cả \frac{\pi}2
+                   lambda m: _boc(m.group(1).strip()) + '/' + _boc((m.group(2) or m.group(3) or '').strip()), s)
+        if s == truoc:                   # kẹt vì ngoặc nhọn thừa bên trong: 1{,}5 · {{v}_{0}} · {}^{14}_{6}C → bỏ ngoặc đó, làm tiếp
+            if '\\' in s:
+                s = re.sub(r'(\\[dt]?frac\s*|\}\s*)?(?<!\\)\{([^{}]*)\}', lambda m: m.group(0) if m.group(1) else m.group(2), s)
+            if s == truoc:
+                break
+    s = s.replace(_MO, '{').replace(_DONG, '}')
 
     # 6) Ký hiệu & chữ Hy Lạp (khớp lệnh dài trước).
     #    Khoảng trắng sau lệnh là dấu KẾT THÚC TÊN LỆNH, không phải space thật:
@@ -1300,13 +1360,16 @@ def latex_to_plain(expr: str) -> str:
     s = _LATEX_SYM_RE.sub(_sym, s)
     s = re.sub(r'\x00 ?', '', s)
 
-    # 7) Mũ / chỉ số → ký tự Unicode; không đổi được thì giữ ^ _ cho dễ đọc
+    # 7) Mũ / chỉ số → ký tự Unicode; không đổi được thì giữ ^ _ cho dễ đọc.
+    #    Ruột rỗng ("\vec{F}_{}", "v^{}" AI để sót) → bỏ cả dấu
     def _sup(m):
-        body = m.group(1) or m.group(2)
-        return _script_chars(body, _SUP_CHARS) or ('^' + body)
+        body = m.group(1) if m.group(2) is None else m.group(2)
+        if len(body) > 1 and body[0] not in '°(' and re.search(r'[-−+/·]', body) and not _script_chars(body, _SUP_CHARS):
+            return '^(' + body + ')'     # 2^{-\frac{t}{T}} → 2^(-t/T); "2⁻t/T" đọc ra số khác
+        return (_script_chars(body, _SUP_CHARS) or ('^' + body)) if body.strip() else ''
     def _sub(m):
-        body = m.group(1) or m.group(2)
-        return _script_chars(body, _SUB_CHARS) or ('_' + body)
+        body = m.group(1) if m.group(2) is None else m.group(2)
+        return (_script_chars(body, _SUB_CHARS) or ('_' + body)) if body.strip() else ''
     for _ in range(3):
         s2 = re.sub(r'\^\s*(?:\{([^{}]*)\}|([0-9A-Za-z+\-°]))', _sup, s)
         s2 = re.sub(r'_\s*(?:\{([^{}]*)\}|([0-9A-Za-z+\-]))', _sub, s2)
@@ -2209,6 +2272,60 @@ _T_CHU_KI_RE = re.compile(
     r'\\mathrm\{T\}(?=\s*\$)', re.IGNORECASE)
 
 
+# LaTeX viết MỘT dấu "\" trong JSON bị đọc thành kí tự điều khiển: \beta → \x08 + "eta", \frac → \x0c + "rac"… File Word (XML) không
+# chứa được các kí tự đó: python-docx văng lỗi, hỏng cả lượt xuất. Tab và \r còn là khoảng trắng thật: ngoài $…$ chỉ nhận đuôi chắc chắn.
+_HET_LENH = r'(?![A-Za-z])'
+_DIEU_KHIEN_RE = re.compile(
+    '\x07(?=(?:lpha|pprox(?:eq)?|ngle|rc(?:sin|cos|tan|cot)|rg|st|symp|cute|leph|malg)' + _HET_LENH + ')|'
+    '\x08(?=(?:eta|ar|egin|oxed|ox|inom|igg?[lrm]?|ig(?:circ|cup|cap|oplus|otimes|star|triangle(?:up|down))|ullet|ot|m|f|oldsymbol|reve|ackslash|ecause|mod|'
+    'etween|lack(?:square|triangle)|owtie|eth)' + _HET_LENH + ')|'
+    '\x0b(?=(?:ec|ar(?:phi|epsilon|theta|nothing|rho|sigma|pi|kappa|propto|Delta)|dots|ert|ee|line|dash)' + _HET_LENH + ')|'
+    '\x0c(?=(?:rac|orall|rown|box|lat|rak|allingdotseq)' + _HET_LENH + ')|'
+    '\t(?=(?:ext(?:bf|it|rm|color)?|ilde|frac) *\\{|(?:imes|heta|au|riangle|herefore)(?![^\\W\\d_])|an *[\\\\({^\\d]|anh[\\\\({^\\d])|'
+    '\r(?=ho(?![^\\W\\d_])|ight *[)\\]}|\\\\.]|ight(?:arrow|leftharpoons|harpoonup))')
+_DIEU_KHIEN_TRONG_RE = re.compile('\t(?=(?:ext|ilde|frac|anh?|o|op|ag|binom|riangleq|hickapprox)' + _HET_LENH + '|g(?= *[\\\\({^α-ω]))|'
+                                  '\r(?=(?:angle|ceil|floor|vert|brace|brack|m|oot|ight(?:leftharpoons)?)' + _HET_LENH + ')')      # trong $…$
+_LENH_DAU = {'\x07': '\\a', '\x08': '\\b', '\x0b': '\\v', '\x0c': '\\f', '\t': '\\t', '\r': '\\r'}
+_LA_RE = re.compile('[\x00-\x1f\x7f]')
+_CONG_THUC_RE = re.compile(r'\$\$.+?\$\$|\$[^$\n]+\$|\\\(.+?\\\)|\\\[.+?\\\]', re.S)
+_DUOI_N_RE = re.compile(r'(?:(e(?![).:])|u|i)|eq|abla|otin|ot|mid|earrow|warrow|exists)(?![^\W\d_])')          # \ne, \nu, \nabla… bị đọc thành xuống dòng
+_DAU_CT_RE = re.compile(r'\\\$|\$\$|\$|\\[()\[\]]')
+
+
+def _gay_giua_cong_thuc(truoc: str, sau: str) -> bool:
+    r""""$x " ⏎ "e 0$": dòng trên còn một công thức chưa đóng, dòng dưới là phần đuôi của \ne, \neq, \nu… Chữ u, i, e đứng một mình có thể là biến thật."""
+    m, dong = _DUOI_N_RE.match(sau), ''
+    for t in _DAU_CT_RE.findall(truoc) if m else []:
+        if not dong:
+            dong = {'$': '$', '$$': '$$', '\\(': '\\)', '\\[': '\\]'}.get(t, '')                     # dấu sẽ đóng công thức ấy
+        elif t == dong:
+            dong = ''
+    if not dong or dong not in sau:
+        return False
+    return not m.group(1) or not (truoc.rstrip().endswith('\\\\') or re.search('[À-ỹ]', sau[:sau.index(dong)])          # xuống dòng của hệ phương trình; lời văn
+                                  or dong != '$' and re.match(r'\w\s*=', sau))
+
+
+def bo_dieu_khien(text: str) -> str:
+    """Kí tự điều khiển về đúng lệnh LaTeX nó vốn là; kí tự lạ thì bỏ. Tab, xuống dòng giữ nguyên. Chạy lại lần nữa ra y hệt."""
+    if not text or not _LA_RE.search(text):
+        return text or ''
+    lenh = lambda m: _LENH_DAU[m.group(0)]  # noqa: E731
+    dong = []
+    for d in text.split('\n'):
+        if dong and _gay_giua_cong_thuc(dong[-1], d):
+            dong[-1] += '\\n' + d
+        else:
+            dong.append(d)
+    text = '\n'.join(dong)
+    for _ in range(4):                                                    # "\tan\theta": đổi \theta xong mới nhận ra \tan
+        cu, text = text, _DIEU_KHIEN_RE.sub(lenh, text)
+        text = _CONG_THUC_RE.sub(lambda m: _DIEU_KHIEN_TRONG_RE.sub(lenh, m.group(0)), text)
+        if text == cu:
+            break
+    return re.sub('[\x00-\x08\x0e-\x1f\x7f]', '', re.sub('[\x0b\x0c]', ' ', text))
+
+
 def prepare_word_math(text: str, split_fn=None) -> str:
     """Chuỗi chuẩn hoá công thức DÙNG CHUNG cho mọi đường xuất Word (AIOMT, VPT):
     bọc LaTeX trần → Unicode→LaTeX → gỡ $ bọc nhầm → [tách dòng] → bỏ dấu
@@ -2216,7 +2333,7 @@ def prepare_word_math(text: str, split_fn=None) -> str:
     to_mau_standard sinh thêm) → \\text{} thành \\mathrm{}."""
     # \mathrm{cm} đã có (AI viết, hoặc chạy lại lần 2) → \text{} để các luật đơn vị
     # xử lý thống nhất; bước cuối đổi lại
-    text = _MATHRM_SIMPLE_RE.sub(r'\\text{\1}', text or '')
+    text = _MATHRM_SIMPLE_RE.sub(r'\\text{\1}', bo_dieu_khien(text))
     # Khối $$ nhiều dòng về một dòng TRƯỚC mọi bước làm việc theo dòng; tên hàm chữ thẳng
     text = fix_func_names(flatten_display_blocks(text))
     # Khôi phục mũ / chỉ số bẹp TRƯỚC, rồi gom công thức Unicode thành cả cụm (L3, L4)

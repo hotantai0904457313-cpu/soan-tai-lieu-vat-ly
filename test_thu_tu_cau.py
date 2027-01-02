@@ -6,7 +6,9 @@ trang 7 "… 57, 42, 58" (AI bỏ sót 58, bù theo số → 58 nhảy lên trư
 Câu 4 vắt sang trang 2 bị cắt thành ẢNH.
 Chạy: python test_thu_tu_cau.py
 """
+import json
 import os
+import re
 import sys
 import tempfile
 
@@ -16,7 +18,9 @@ if sys.stdout:
 
 from core.importer import (_order_like_source, split_mixed_sections,
                            _merge_vision_sections, _fill_missing_from_regex,
-                           _fill_missing_cau, ds_table_to_subitems, plain_ds_tables)
+                           _fill_missing_cau, ds_table_to_subitems, plain_ds_tables,
+                           _cho_hinh_roi, _json_to_document)
+from core import importer
 from core.document_model import Document, Section, Question
 
 OK = FAIL = 0
@@ -152,6 +156,33 @@ q = Question(number=2, text='Câu hỏi\n| a) Nhận định đã có sẵn ở 
              sub_items=['a) Nhận định đã có sẵn ở ý', 'b) Ý hai'])
 ds_table_to_subitems(q, True)
 check('không nhân đôi ý đã có', len(q.sub_items) == 2 and '|' not in q.text, (q.sub_items, q.text))
+LUOI = 'Cho đồ thị.\n| a) Vật **không** đổi chiều. | b) Vật đứng yên. |\n| c) Vật nhanh dần. | **d) Vật chậm dần.** |\nHết.'
+q = Question(number=3, text=LUOI)
+check('lưới "a) | b)" của phần Đúng–Sai → 4 ý', ds_table_to_subitems(q, True) and q.text == 'Cho đồ thị.\nHết.'
+      and q.sub_items == ['a) Vật **không** đổi chiều.', 'b) Vật đứng yên.', 'c) Vật nhanh dần.', 'd) Vật chậm dần.'], (q.text, q.sub_items))
+q = Question(number=3, text=LUOI)
+check('… phần khác thì để nguyên (có thể là chú thích hình)', not ds_table_to_subitems(q, False) and q.text == LUOI, q.text)
+for dau, con in (('**Phát biểu** | **Đ** | **S**', ''), ('Nội dung các phát biểu | Đúng (Đ) | Sai (S)', ''), ('Nhận định | Đúng/Sai', ''), ('Khí lý tưởng | Đ | S', '\nKhí lý tưởng')):
+    n = dau.count('|') + 1
+    q = Question(number=5, text=f'Đề bài.\n| {dau} |\n{"|---" * n}|\n' + '\n'.join(f'| **{x})** Nhận định {x} đủ dài |' + ' |' * (n - 1) for x in 'abcd') + '\n| Ghi chú: đánh dấu x |')
+    ds_table_to_subitems(q, True)
+    check(f'tiêu đề "{dau}" → bỏ, chỉ giữ chữ là câu dẫn', q.text == f'Đề bài.{con}\nGhi chú: đánh dấu x' and q.sub_items == [f'{x}) Nhận định {x} đủ dài' for x in 'abcd'], (q.text, q.sub_items))
+Y4 = ['Hai điện tích có $|q_1| = |q_2|$ thì đẩy nhau.', 'Lực giảm bốn lần.', 'Độ lớn $F = k\\frac{|q_1q_2|}{r^2}$.', 'Lực tăng.']
+for ten, bang in (('nhãn "a" đứng ô riêng', '| Ý | Nội dung | Đúng | Sai |\n|---|---|---|---|\n' + '\n'.join(f'| {x} | {y} | | |' for x, y in zip('abcd', Y4))),
+                  ('nhãn "(a)" đứng ô riêng, ô tích', '\n'.join(f'| ({x}) | {y} | ☐ | ☐ |' for x, y in zip('abcd', Y4))),
+                  ('nhãn dính liền, chữ có trị tuyệt đối', '| Phát biểu | Đ | S |\n|---|---|---|\n' + '\n'.join(f'| {x}) {y} | | |' for x, y in zip('abcd', Y4))),
+                  ('lưới, nhãn đứng ô riêng', f'| a) | {Y4[0]} | b) | {Y4[1]} |\n| c) | {Y4[2]} | d) | {Y4[3]} |'),
+                  ('cả bốn ý trong một ô', '| ' + '<br>'.join(f'{x}) {y}' for x, y in zip('abcd', Y4)) + ' |'),
+                  ('đã đánh dấu: dấu không vào chữ của ý', '| Phát biểu | Đ | S |\n|---|---|---|\n' + '\n'.join(f'| {x}) {y} | {"x |" if x in "bd" else "| x"} |' for x, y in zip('abcd', Y4)))):
+    q = Question(number=6, text=f'Đề bài.\n{bang}\nHết.')
+    ds_table_to_subitems(q, True)
+    check(f'bảng ý {ten} → đủ bốn ý, đúng thứ tự', q.text == 'Đề bài.\nHết.' and q.sub_items == [f'{x}) {y}' for x, y in zip('abcd', Y4)], (q.text, q.sub_items))
+HINH = 'Xét hai trạng thái:\n| a) Thanh nhựa trước khi cọ xát | b) Thanh nhựa sau khi cọ xát |'
+q = Question(number=6, text=HINH, sub_items=['a) Vật nhanh dần', 'b) Vật đứng yên'])
+check('câu đã có ý khác hẳn: chú thích hình dạng "a) … | b) …" còn nguyên trong đề', not ds_table_to_subitems(q, True) and q.text == HINH and len(q.sub_items) == 2, (q.text, q.sub_items))
+KH = 'Kí hiệu:\n| a | gia tốc của vật | m/s² |\n| b | bề rộng khe | mm |'
+q = Question(number=6, text=KH)
+check('bảng kí hiệu "a | gia tốc | m/s²" của phần Đúng–Sai không đụng', not ds_table_to_subitems(q, True) and q.text == KH, q.text)
 d = Document()
 d.sections = [Section(type='dung_sai', label='Đúng sai', questions=[Question(
     number=1, text='Đề\n| a) Một nhận định đủ dài | Đ | S |\n| b) Hai nhận định đủ dài | | |')])]
@@ -206,6 +237,86 @@ DAP = goc_md().replace('**Câu 5.**', 'Đáp án: ......\n\n**Câu 5.**')
 r, th = _order_like_source(doc_ai(DUNG, bo=(5,)), DAP)
 check('dòng "Đáp án: ..." để điền ở giữa đề không phải phần lời giải', th == ['Câu 5'], th)
 check('file không có câu nào đánh số → để yên', _order_like_source(doc_ai(GOM), 'Đề bài') == (doc_ai(GOM), []))
+
+print('— File Word: mỗi hình chỉ ở đúng một chỗ, là chỗ nó đứng trong file gốc (02/01/2027) —')
+WORD = """ {{IMG_1}} TRƯỜNG THPT
+
+Hai lực cân bằng là hai lực cùng tác dụng vào một vật, cùng giá, cùng độ lớn và ngược chiều. {{IMG_2}}
+
+**Ví dụ 1.** Kéo một cái hòm trên sàn nhà như hình bên, lực ma sát trượt cản trở chuyển động là bao nhiêu? {{IMG_3}}
+
+**Câu 1.** Một vật trượt trên mặt phẳng nằm ngang thì lực ma sát trượt có chiều thế nào?
+
+**A.** cùng chiều chuyển động **B.** ngược chiều chuyển động
+
+**Câu 2.** Độ lớn của phản lực mà mặt bàn tác dụng lên quyển sách nằm yên bằng bao nhiêu?
+
+ {{IMG_4}}
+
+**Câu 3.** Khi bôi dầu mỡ vào các ổ trục thì lực ma sát giữa các chi tiết thay đổi ra sao?
+
+ {{IMG_5}} **Câu 4.** Đồ thị nào biểu diễn lực ma sát trượt theo áp lực của vật lên mặt sàn?
+
+**A.** {{IMG_6}} **B.** {{IMG_7}}
+
+**PHẦN II**
+
+**Câu 1.** Một vật trượt trên mặt phẳng nằm ngang thì lực ma sát trượt có chiều thế nào? Vẽ lại hình. {{IMG_8}}
+"""
+ANH = {n: f'h{n}.png' for n in range(1, 9)}
+DAT = {'h1.png': None, 'h2.png': 'lời dẫn', 'h3.png': 'Kéo', 'h4.png': 'Độ', 'h5.png': 'Đồ', 'h6.png': 'Đồ A', 'h7.png': 'Đồ B', 'h8.png': 'Một Vẽ'}
+
+
+def doc_word(bo=(), them=False, mat=()):
+    """AI giả chép đúng file, trừ: bo = thẻ hình bị rơi, them = một mục thừa, mat = câu bị sót (số thứ tự trong phần I)."""
+    def t(x):
+        return re.sub(r'\{\{IMG_(\d+)\}\}', lambda m: '' if int(m.group(1)) in bo else m.group(0), x)
+    k = [dict(x.groupdict()) for x in re.finditer(r'(?:C[âa]u|Ví dụ) (?P<so>\d+)\.\*\* (?P<t>.*?)(?= *\*\*A\.|\n\n *(?:\{\{IMG_5\}\} )?\*\*|\Z)'
+                                                      r'(?P<o>(?:\s*\*\*[AB]\.\*\* [^*\n]+)*)', WORD, re.S)]
+    qs = [Q(int(x['so']), t(x['t'].strip()), [f'{a}. {t(b).strip()}' for a, b in re.findall(r'\*\*([AB])\.\*\* ([^*\n]+)', x['o'])]) for x in k]
+    assert len(qs) == 6, len(qs)
+    qs[4]['text'] = t('{{IMG_5}} ') + qs[4]['text']
+    p1, p2 = [q for i, q in enumerate(qs[:5]) if i not in mat], qs[5:]
+    if them:
+        p1.insert(1, Q(1, '', ['A. lớn hơn.', 'B. nhỏ hơn.']))
+    data = {'sections': [{'type': 'ly_thuyet', 'label': '', 'intro': t(WORD.split('**Ví')[0].split('THPT')[1].strip()), 'questions': []},
+                         {'type': 'trac_nghiem_lua_chon', 'label': 'PHẦN I', 'questions': p1},
+                         {'type': 'tu_luan', 'label': 'PHẦN II', 'questions': p2}]}
+    data['sections'], _ = _order_like_source(data['sections'], WORD)
+    return _json_to_document(data, 't', {}, [], ph_map=ANH, hinh_roi=_cho_hinh_roi(data['sections'], WORD, ANH))
+
+
+def cho_hinh(doc):
+    """{tệp hình: [những chỗ hình đang hiện]}"""
+    ra = {}
+    for s in doc.sections:
+        for im in s.images or []:
+            ra.setdefault(im.filename, []).append('lời dẫn')
+        for q in s.questions:
+            ten = q.text.split(' ')[0] + (' Vẽ' if 'Vẽ lại' in q.text else '')
+            for im in list(q.images) + list(q.shared_images or []):
+                ra.setdefault(im.filename, []).append(ten)
+            for c, l in zip('ABCD', q.option_images):
+                for im in l:
+                    ra.setdefault(im.filename, []).append(f'{ten} {c}')
+    return ra
+
+
+importer._looks_like_logo_file = lambda fn, goc=importer._looks_like_logo_file: fn == 'h1.png' or goc(fn)
+dung = {k: [v] for k, v in DAT.items() if v}
+check('AI giữ đủ thẻ: câu không có hình không nhận hình của câu khác', cho_hinh(doc_word(bo=(1,))) == dung, cho_hinh(doc_word(bo=(1,))))
+check('… AI thêm một mục thừa', cho_hinh(doc_word(bo=(1,), them=True)) == dung, cho_hinh(doc_word(bo=(1,), them=True)))
+roi = cho_hinh(doc_word(bo=range(1, 9), them=True))
+check('AI làm rơi mọi thẻ: hình vẫn về đúng câu (ví dụ, hai câu trùng lời, lý thuyết), logo đầu đề bỏ',
+      roi == {**dung, 'h6.png': ['Đồ'], 'h7.png': ['Đồ']}, roi)
+check('AI rơi một thẻ của câu đang có thẻ khác', cho_hinh(doc_word(bo=(1, 5))) == dung, cho_hinh(doc_word(bo=(1, 5))))
+mat = cho_hinh(doc_word(bo=(1, 4), mat=(2,)))
+check('AI bỏ sót hẳn một câu: hình của câu ấy không mất, nằm ở câu liền trước', mat == {**dung, 'h4.png': ['Một']}, mat)
+chu = json.dumps(doc_word(bo=(1,)).to_dict(), ensure_ascii=False)
+check('thẻ hình trong lời dẫn không in ra chữ', '{{IMG_' not in chu)
+d = importer._parse_markdown_as_document(WORD.replace('Ví dụ 1', 'Câu 9').replace('Hai lực', 'PHẦN I. LÝ THUYẾT\n\nHai lực'), 't', ANH)
+check('đường tách câu không dùng AI: mỗi hình đúng một chỗ, hết thẻ trong chữ',
+      cho_hinh(d) == dung and '{{IMG_' not in json.dumps(d.to_dict()), cho_hinh(d))
 
 print('— Phần lẫn nhiều dạng câu → tách ở chỗ đổi dạng —')
 
